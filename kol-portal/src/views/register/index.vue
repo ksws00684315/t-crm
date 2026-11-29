@@ -423,7 +423,7 @@ watch(code, () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(32px, 6vw, 88px);
+  gap: var(--tcrm-registration-layout-gap);
   width: 100%;
   max-width: 1108px;
 }
@@ -441,28 +441,31 @@ watch(code, () => {
   gap: var(--tcrm-space-2);
   align-items: center;
   color: var(--tcrm-color-text);
-  font-size: var(--tcrm-font-size-brand);
   font-weight: 700;
+}
+#app .register-brand__identity span {
+  font-size: var(--tcrm-font-size-brand) !important;
+  line-height: var(--tcrm-line-height-brand) !important;
 }
 .register-brand__art {
   width: 100%;
   max-width: 420px;
   mix-blend-mode: multiply;
+  filter: drop-shadow(var(--tcrm-registration-illustration-shadow));
 }
 .register-brand__art img {
   display: block;
   width: 100%;
   height: auto;
-  object-fit: contain;
-  filter: drop-shadow(var(--tcrm-registration-illustration-shadow));
+  mask-image: radial-gradient(ellipse at center, black 58%, transparent 74%);
   animation: register-float 6s ease-in-out infinite;
 }
-.register-brand__slogan {
+#app .register-brand__slogan {
   max-width: 400px;
   margin: 0;
   color: var(--tcrm-color-text);
-  font-size: var(--tcrm-font-size-registration-slogan);
-  line-height: 1.25;
+  font-size: var(--tcrm-font-size-registration-slogan) !important;
+  line-height: 1.25 !important;
   font-weight: 700;
 }
 @keyframes register-float {
