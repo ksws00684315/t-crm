@@ -380,6 +380,8 @@ const zhCN: MessageSchema = {
     countryPlaceholder: "国家/地区"
   },
   register: {
+    slogan: "加入 {siteName}，开启你的达人之旅",
+    alreadyHaveAccount: "已有账号？",
     title: "达人注册",
     subtitle: "完善资料，加入受邀的工作空间",
     invitedBy: "受邀加入：{name}",

@@ -385,6 +385,8 @@ const enUS = {
     countryPlaceholder: "Country/region"
   },
   register: {
+    slogan: "Join {siteName}, start your creator journey",
+    alreadyHaveAccount: "Already have an account?",
     title: "Creator registration",
     subtitle: "Complete your profile to join the invited workspace",
     invitedBy: "Invited by {name}",

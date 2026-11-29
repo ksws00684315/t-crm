@@ -20,6 +20,9 @@ function select(value: LocaleId): void {
     class="locale-switch"
     @update:model-value="select"
   >
+    <template v-if="$slots.prefix" #prefix>
+      <slot name="prefix" />
+    </template>
     <el-option v-for="id in SUPPORTED_LOCALES" :key="id" :value="id" :label="t(`locale.${id}`)" />
   </el-select>
 </template>
