@@ -382,7 +382,8 @@ onMounted(load);
 }
 .order-band__field {
   gap: var(--tcrm-space-1);
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .order-product {
   display: grid;
