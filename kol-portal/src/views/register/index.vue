@@ -158,7 +158,7 @@ watch(code, () => {
 </script>
 
 <template>
-  <AuthShell :title="t('register.title')">
+  <AuthShell :title="t('register.title')" gradient>
     <p class="register-subtitle">{{ t("register.subtitle") }}</p>
     <p v-if="linkedCode && linkState === 'invalid' && !previewError" class="register-invalid">
       {{ t("register.invalidLink") }}

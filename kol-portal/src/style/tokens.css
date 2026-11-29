@@ -11,6 +11,9 @@
   --tcrm-color-primary-text: #2457d6;
   --tcrm-color-on-primary: #ffffff;
   --tcrm-color-page: #f5f6f8;
+  --tcrm-auth-background: linear-gradient(135deg, #e6efff 0%, #f5f7fa 50%, #e8f0fe 100%);
+  --tcrm-auth-glow-top-left: radial-gradient(circle, rgb(100 150 255 / 15%) 0%, transparent 70%);
+  --tcrm-auth-glow-bottom-right: radial-gradient(circle, rgb(74 114 255 / 10%) 0%, transparent 70%);
   --tcrm-color-card: #ffffff;
   --tcrm-color-muted: #f0f2f5;
   --tcrm-color-border: #e2e5ea;
