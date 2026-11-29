@@ -9,6 +9,7 @@ import com.tcrm.admin.order.mapper.RefundMapper;
 import com.tcrm.admin.order.model.OrderDO;
 import com.tcrm.admin.order.model.OrderItemDO;
 import com.tcrm.admin.order.model.RefundDO;
+import com.tcrm.admin.product.api.ProductAccessApi;
 import com.tcrm.admin.security.api.CurrentKolContext;
 import com.tcrm.admin.security.api.KolAccountDTO;
 import com.tcrm.admin.shared.BusinessException;
@@ -33,6 +34,7 @@ public class KolOrderService {
   private static final List<String> STATUSES =
       List.of("UNPAID", "PAID", "SHIPPED", "RECEIVED", "COMPLETED", "CLOSED", "UNKNOWN");
 
+  private final ProductAccessApi products;
   private final OrderMapper orders;
   private final OrderItemMapper orderItems;
   private final RefundMapper refunds;
@@ -44,7 +46,9 @@ public class KolOrderService {
       OrderItemMapper orderItems,
       RefundMapper refunds,
       CurrentKolContext current,
-      CommissionOrderStateApi commissionStates) {
+      CommissionOrderStateApi commissionStates,
+      ProductAccessApi products) {
+    this.products = products;
     this.orders = orders;
     this.orderItems = orderItems;
     this.refunds = refunds;
@@ -107,6 +111,15 @@ public class KolOrderService {
                 .in(OrderItemDO::getOrderId, orderIds)
                 .eq(OrderItemDO::getKolId, kol.id())
                 .orderByAsc(OrderItemDO::getId));
+    Map<Long, String> images = new HashMap<>();
+    for (var product :
+        products.listProducts(
+            lines.stream()
+                .map(OrderItemDO::getProductId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()))) {
+      images.put(product.id(), product.imageUrl());
+    }
     Map<Long, CommissionOrderStateApi.ItemCommissionStateDTO> statesByItem =
         commissionStates
             .listByOrderItemIds(kol.id(), lines.stream().map(OrderItemDO::getId).toList())
@@ -146,7 +159,8 @@ public class KolOrderService {
                                     money(item.getRefundAmount()),
                                     settlementStatus(order, state),
                                     state == null ? null : state.rateSnapshot(),
-                                    state == null ? null : state.commissionAmount());
+                                    state == null ? null : state.commissionAmount(),
+                                    images.get(item.getProductId()));
                               })
                           .toList();
                   return new KolOrderDTO(

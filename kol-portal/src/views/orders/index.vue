@@ -9,11 +9,15 @@ import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
 import { formatInstant } from "@/utils/format";
-import { localDateRangeToUtc, recentLocalDateRange, type OrderRangeDays } from "@/utils/orders";
+import { localDateRangeToUtc, recentLocalDateRange } from "@/utils/orders";
 
 defineOptions({ name: "OrdersPage" });
 const { t } = useI18n();
-const range = ref<OrderRangeDays | "custom">(30);
+const periods = ["live", "week", "rolling", "day", "month", "custom", "all"] as const;
+type Period = (typeof periods)[number];
+const range = ref<Period>("rolling");
+const day = ref("");
+const month = ref("");
 const dates = ref<[string, string]>(recentLocalDateRange(30));
 const customDates = ref<[Date, Date] | null>(null);
 const orderNo = ref("");
@@ -118,8 +122,7 @@ function statusType(value: string) {
 function currentFilter() {
   const [orderFrom, orderTo] = localDateRangeToUtc(...dates.value);
   return {
-    orderFrom,
-    orderTo,
+    ...(range.value === "all" ? {} : { orderFrom, orderTo }),
     ...(orderNo.value.trim() ? { orderNo: orderNo.value.trim() } : {}),
     ...(productName.value.trim() ? { productName: productName.value.trim() } : {}),
     ...(status.value ? { orderStatus: status.value } : {})
@@ -144,28 +147,57 @@ async function load() {
   }
 }
 
-function updateRange(value: OrderRangeDays | "custom") {
+function dateValue(date: Date) {
+  return recentLocalDateRange(7, date)[1];
+}
+function setDay(value: string) {
+  if (value) dates.value = [value, value];
+}
+function setMonth(value: string) {
+  if (!value) return;
+  const [year, monthNumber] = value.split("-").map(Number);
+  dates.value = [value + "-01", dateValue(new Date(year, monthNumber, 0))];
+}
+function updateRange(value: Period) {
   range.value = value;
-  if (value !== "custom") dates.value = recentLocalDateRange(value);
+  day.value = dateValue(new Date());
+  month.value = day.value.slice(0, 7);
+  if (value === "month") setMonth(month.value);
+  else if (value === "day" || value === "live") setDay(day.value);
+  else if (value === "week" || value === "rolling")
+    dates.value = recentLocalDateRange(value === "week" ? 7 : 30);
+  if (value === "custom") customDates.value = null;
 }
 function updateCustom(value: [Date, Date] | null) {
   customDates.value = value;
-  if (!value) {
-    updateRange(30);
-    return;
+  if (value) dates.value = [dateValue(value[0]), dateValue(value[1])];
+}
+const canShift = computed(() => ["week", "rolling", "day", "month"].includes(range.value));
+const canAdvance = computed(() => dates.value[1] < dateValue(new Date()));
+function shiftPeriod(direction: number) {
+  const [year, m, start] = dates.value[0].split("-").map(Number);
+  if (range.value === "month") {
+    month.value = dateValue(new Date(year, m - 1 + direction, 1)).slice(0, 7);
+    setMonth(month.value);
+  } else {
+    const days = range.value === "week" ? 7 : range.value === "rolling" ? 30 : 1;
+    const first = start + direction * days;
+    dates.value = [
+      dateValue(new Date(year, m - 1, first)),
+      dateValue(new Date(year, m - 1, first + days - 1))
+    ];
+    day.value = dates.value[1];
   }
-  dates.value = value.map(
-    date =>
-      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
-  ) as [string, string];
+  search();
 }
 function search() {
+  if (range.value === "custom" && !customDates.value) return;
   appliedFilter = currentFilter();
   page.value = 1;
   void load();
 }
 function reset() {
-  range.value = 30;
+  range.value = "rolling";
   dates.value = recentLocalDateRange(30);
   customDates.value = null;
   orderNo.value = "";
@@ -187,21 +219,59 @@ onMounted(load);
   <section class="orders-page">
     <ListSearch @search="search" @reset="reset">
       <template #primary>
-        <el-form-item :label="t('orders.dateRange')"
-          ><el-select :model-value="range" @change="updateRange"
-            ><el-option :label="t('orders.last7Days')" :value="7" /><el-option
-              :label="t('orders.last30Days')"
-              :value="30" /><el-option :label="t('orders.last90Days')" :value="90" /><el-option
-              :label="t('orders.customRange')"
-              value="custom" /></el-select
-        ></el-form-item>
-        <el-form-item v-if="range === 'custom'" :label="t('orders.customRange')"
-          ><el-date-picker
+        <div class="order-period">
+          <span class="order-filter-label">{{ t("orders.dateRange") }}</span>
+          <el-button-group>
+            <el-button
+              v-for="period in periods"
+              :key="period"
+              :type="range === period ? 'primary' : undefined"
+              :plain="range === period"
+              @click="updateRange(period)"
+              >{{ t(`orders.periods.${period}`) }}</el-button
+            >
+            <el-button
+              :disabled="!canShift"
+              :aria-label="t('orders.periods.previous')"
+              @click="shiftPeriod(-1)"
+              >‹</el-button
+            >
+            <el-button
+              :disabled="!canShift || !canAdvance"
+              :aria-label="t('orders.periods.next')"
+              @click="shiftPeriod(1)"
+              >›</el-button
+            >
+          </el-button-group>
+          <el-date-picker
+            v-if="range === 'day'"
+            v-model="day"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+            @change="setDay"
+          />
+          <el-date-picker
+            v-else-if="range === 'month'"
+            v-model="month"
+            type="month"
+            value-format="YYYY-MM"
+            :clearable="false"
+            @change="setMonth"
+          />
+          <el-date-picker
+            v-else-if="range === 'custom'"
             :model-value="customDates"
             type="daterange"
-            format="YYYY-MM-DD"
+            :start-placeholder="t('orders.fromDate')"
+            :end-placeholder="t('orders.toDate')"
             @update:model-value="updateCustom"
-        /></el-form-item>
+          />
+          <span v-else-if="range !== 'all'" class="orders-total">{{ dates.join(" – ") }}</span>
+          <el-button class="order-refresh" @click="search">{{
+            t("orders.periods.refresh")
+          }}</el-button>
+        </div>
+        <span class="order-filter-label">{{ t("orders.periods.conditions") }}</span>
         <el-form-item :label="t('orders.orderNo')"
           ><el-input
             v-model="orderNo"
@@ -271,8 +341,19 @@ onMounted(load);
       </template>
       <template #cell-product="{ row }">
         <div class="order-product">
-          <span>{{ row.item?.itemName || "—" }}</span>
-          <span v-if="row.item?.skuName" class="order-product__sku">{{ row.item.skuName }}</span>
+          <el-image
+            v-if="row.item?.imageUrl"
+            :src="row.item.imageUrl"
+            fit="cover"
+            class="order-image"
+            :preview-src-list="[row.item.imageUrl]"
+            preview-teleported
+            alt=""
+          />
+          <div class="order-product__text">
+            <span>{{ row.item?.itemName || "—" }}</span>
+            <span v-if="row.item?.skuName" class="order-product__sku">{{ row.item.skuName }}</span>
+          </div>
         </div>
       </template>
       <template #cell-quantity="{ row }">{{ row.item?.quantity ?? "—" }}</template>
@@ -322,8 +403,19 @@ onMounted(load);
           </div>
           <div v-for="(item, itemIndex) in order.items" :key="itemIndex" class="order-card__item">
             <div class="order-product">
-              <span>{{ item.itemName }}</span>
-              <span v-if="item.skuName" class="order-product__sku">{{ item.skuName }}</span>
+              <el-image
+                v-if="item?.imageUrl"
+                :src="item.imageUrl"
+                fit="cover"
+                class="order-image"
+                :preview-src-list="[item.imageUrl]"
+                preview-teleported
+                alt=""
+              />
+              <div class="order-product__text">
+                <span>{{ item.itemName }}</span>
+                <span v-if="item.skuName" class="order-product__sku">{{ item.skuName }}</span>
+              </div>
             </div>
             <span>{{ t("orders.quantity") }} {{ item.quantity }}</span>
             <span>
@@ -388,7 +480,41 @@ onMounted(load);
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.order-period {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.order-period :deep(.el-button-group) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.order-filter-label {
+  min-width: 64px;
+  align-self: center;
+}
+.order-refresh {
+  margin-inline-start: auto;
+}
+.orders-page :deep(.list-search__form .el-form-item) {
+  flex: 1 1 145px;
+  min-width: 120px;
+  max-width: 260px;
+}
 .order-product {
+  display: flex;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.order-image {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: var(--tcrm-radius-control);
+}
+.order-product__text {
   display: grid;
   overflow-wrap: anywhere;
 }

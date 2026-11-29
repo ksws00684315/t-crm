@@ -31,5 +31,27 @@ public record KolOrderDTO(
       BigDecimal refundAmount,
       String settlementStatus,
       BigDecimal rateSnapshot,
-      BigDecimal commissionAmount) {}
+      BigDecimal commissionAmount,
+      String imageUrl) {
+    public Line(
+        String itemName,
+        String skuName,
+        int quantity,
+        BigDecimal payAmount,
+        BigDecimal refundAmount,
+        String settlementStatus,
+        BigDecimal rateSnapshot,
+        BigDecimal commissionAmount) {
+      this(
+          itemName,
+          skuName,
+          quantity,
+          payAmount,
+          refundAmount,
+          settlementStatus,
+          rateSnapshot,
+          commissionAmount,
+          null);
+    }
+  }
 }

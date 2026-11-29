@@ -250,6 +250,7 @@ export interface FundRecordPage {
 }
 
 export interface CreatorOrderLine {
+  imageUrl?: string | null;
   itemId?: string;
   itemName: string;
   skuName: string | null;

@@ -48,7 +48,13 @@ class KolOrderServiceTest {
   private final com.tcrm.admin.order.api.CommissionOrderStateApi commissionStates =
       mock(com.tcrm.admin.order.api.CommissionOrderStateApi.class);
   private final KolOrderService service =
-      new KolOrderService(orders, items, refunds, current, commissionStates);
+      new KolOrderService(
+          orders,
+          items,
+          refunds,
+          current,
+          commissionStates,
+          org.mockito.Mockito.mock(com.tcrm.admin.product.api.ProductAccessApi.class));
 
   @BeforeEach
   void setUp() {
