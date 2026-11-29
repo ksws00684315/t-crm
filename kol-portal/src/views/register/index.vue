@@ -335,8 +335,10 @@ watch(code, () => {
               class="register-submit"
               :loading="busy"
               :disabled="busy"
-              >{{ t("register.submit") }}</el-button
             >
+              {{ t("register.submit") }}
+              <el-icon class="register-submit__arrow" aria-hidden="true"><ArrowRight /></el-icon>
+            </el-button>
           </el-form>
         </template>
         <p class="register-links">
