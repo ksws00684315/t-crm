@@ -15,6 +15,8 @@ import { useSubmission } from "@/utils/useSubmission";
 
 defineOptions({ name: "RegisterPage" });
 
+const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
+
 /**
  * Registration form after 02.01 (task 32 §2.5): invitation code on top, then the required
  * account name / email / password / confirm password, then the optional phone, WhatsApp, main
@@ -170,7 +172,7 @@ watch(code, () => {
     <div class="register-layout">
       <aside class="register-brand">
         <div class="register-brand__identity">
-          <img src="/logo.svg" alt="" width="32" height="32" />
+          <img :src="logoUrl" alt="" width="32" height="32" />
           <span>{{ siteName }}</span>
         </div>
         <div class="register-brand__art">
@@ -343,7 +345,7 @@ watch(code, () => {
         </template>
         <p class="register-links">
           {{ t("register.alreadyHaveAccount") }}
-          <RouterLink to="/login">{{ t("auth.submit") }}</RouterLink>
+          <RouterLink to="/login">{{ t("login.submit") }}</RouterLink>
         </p>
       </el-card>
     </div>
