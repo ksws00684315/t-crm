@@ -1,4 +1,5 @@
 import { http } from "./http";
+import type { OrderStatus } from "./orders";
 import { isDemoMode } from "@/utils/demo-mode";
 import { centsMoney, moneyCents } from "@/utils/money";
 const demoFunds: FundSummary = {
@@ -29,10 +30,15 @@ const demoDaily = [
   commissionCny: String(commissionCny),
   orderCount: Number(orderCount)
 }));
+const demoOrderBase = Date.now();
+const demoOrderTimestamp = (daysAgo: number, minutesAgo = 0) =>
+  new Date(demoOrderBase - (daysAgo * 24 * 60 + minutesAgo) * 60_000).toISOString();
+
 const demoOrders: CreatorOrder[] = [
   {
     orderNo: "ST-20261024-0091",
-    payTime: "2026-10-24T07:30:00Z",
+    orderTime: demoOrderTimestamp(1, 20),
+    payTime: demoOrderTimestamp(1),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWABLE",
     payAmount: "1280.00",
@@ -53,7 +59,8 @@ const demoOrders: CreatorOrder[] = [
   },
   {
     orderNo: "ST-20261023-0172",
-    payTime: "2026-10-23T11:20:00Z",
+    orderTime: demoOrderTimestamp(2, 20),
+    payTime: demoOrderTimestamp(2),
     orderStatus: "RECEIVED",
     settlementStatus: "FROZEN",
     payAmount: "860.00",
@@ -74,7 +81,8 @@ const demoOrders: CreatorOrder[] = [
   },
   {
     orderNo: "ST-20261022-0218",
-    payTime: "2026-10-22T06:40:00Z",
+    orderTime: demoOrderTimestamp(3, 20),
+    payTime: demoOrderTimestamp(3),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWING",
     payAmount: "540.00",
@@ -95,7 +103,8 @@ const demoOrders: CreatorOrder[] = [
   },
   {
     orderNo: "ST-20261021-0306",
-    payTime: "2026-10-21T15:05:00Z",
+    orderTime: demoOrderTimestamp(4, 20),
+    payTime: demoOrderTimestamp(4),
     orderStatus: "CLOSED",
     settlementStatus: "NO_COMMISSION",
     payAmount: "320.00",
@@ -116,7 +125,8 @@ const demoOrders: CreatorOrder[] = [
   },
   {
     orderNo: "ST-20261020-0108",
-    payTime: "2026-10-20T04:10:00Z",
+    orderTime: demoOrderTimestamp(5, 20),
+    payTime: demoOrderTimestamp(5),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWN",
     payAmount: "960.00",
@@ -253,6 +263,7 @@ export interface CreatorOrderLine {
 
 export interface CreatorOrder {
   orderNo: string;
+  orderTime?: string | null;
   payTime: string;
   orderStatus: string;
   settlementStatus?: SettlementStatus | null;
@@ -579,8 +590,11 @@ export function withdrawWithdrawal(id: string) {
 }
 
 export interface CreatorOrderQuery {
-  payFrom: string;
-  payTo: string;
+  payFrom?: string;
+  payTo?: string;
+  orderFrom?: string;
+  orderTo?: string;
+  orderStatus?: OrderStatus;
   orderNo?: string;
   productName?: string;
   settlementStatus?: SettlementStatus;
@@ -597,6 +611,9 @@ export function getCreatorOrders(params: CreatorOrderQuery) {
           order.items.some(item =>
             item.itemName.toLowerCase().includes(params.productName!.toLowerCase())
           )) &&
+        (!params.orderStatus || order.orderStatus === params.orderStatus) &&
+        (!params.orderFrom || (order.orderTime != null && order.orderTime >= params.orderFrom)) &&
+        (!params.orderTo || (order.orderTime != null && order.orderTime < params.orderTo)) &&
         (!params.settlementStatus || order.settlementStatus === params.settlementStatus)
     );
     const start = (params.page - 1) * params.size;
@@ -626,6 +643,9 @@ export function getCreatorOrderSummary(params: CreatorOrderFilter): Promise<Crea
           order.items.some(item =>
             item.itemName.toLowerCase().includes(params.productName!.toLowerCase())
           )) &&
+        (!params.orderStatus || order.orderStatus === params.orderStatus) &&
+        (!params.orderFrom || (order.orderTime != null && order.orderTime >= params.orderFrom)) &&
+        (!params.orderTo || (order.orderTime != null && order.orderTime < params.orderTo)) &&
         (!params.settlementStatus || order.settlementStatus === params.settlementStatus)
     )) {
       const pay = moneyCents(order.payAmount);

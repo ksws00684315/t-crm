@@ -48,6 +48,7 @@ class KolOrderControllerTest {
         new KolOrderDTO(
             "78",
             Instant.parse("2026-10-15T12:00:00Z"),
+            Instant.parse("2026-10-15T10:00:00Z"),
             "PAID",
             new java.math.BigDecimal("25.00"),
             new java.math.BigDecimal("5.00"),
@@ -69,10 +70,13 @@ class KolOrderControllerTest {
             get("/kol-api/orders")
                 .param("payFrom", "2026-10-01T00:00:00Z")
                 .param("payTo", "2026-11-01T00:00:00Z")
+                .param("orderFrom", "2026-10-12T00:00:00Z")
+                .param("orderTo", "2026-10-30T00:00:00Z")
                 .param("orderStatus", "PAID")
                 .header(KolMvcSupport.TOKEN_HEADER, token()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[0].orderNo").value("78"))
+        .andExpect(jsonPath("$.data.items[0].orderTime").value("2026-10-15T10:00:00Z"))
         .andExpect(jsonPath("$.data.items[0].payAmount").value("25.00"))
         .andExpect(jsonPath("$.data.items[0].id").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].buyer").doesNotExist())
@@ -88,7 +92,9 @@ class KolOrderControllerTest {
                 null,
                 null,
                 1,
-                20));
+                20,
+                Instant.parse("2026-10-12T00:00:00Z"),
+                Instant.parse("2026-10-30T00:00:00Z")));
   }
 
   @Test
@@ -165,6 +171,7 @@ class KolOrderControllerTest {
         new KolOrderDTO(
             "78",
             Instant.parse("2026-10-15T12:00:00Z"),
+            Instant.parse("2026-10-15T10:00:00Z"),
             "PAID",
             new java.math.BigDecimal("25.00"),
             new java.math.BigDecimal("5.00"),

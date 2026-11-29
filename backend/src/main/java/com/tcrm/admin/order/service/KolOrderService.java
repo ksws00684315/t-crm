@@ -85,7 +85,13 @@ public class KolOrderService {
                           matched.subList(
                               Math.min((filter.page() - 1) * filter.size(), matched.size()),
                               Math.min(filter.page() * filter.size(), matched.size())))
-                      .orderByDesc(OrderDO::getPayTime, OrderDO::getId));
+                      .orderByDesc(
+                          filter.orderFrom() != null || filter.orderTo() != null,
+                          OrderDO::getOrderTime)
+                      .orderByDesc(
+                          filter.orderFrom() == null && filter.orderTo() == null,
+                          OrderDO::getPayTime)
+                      .orderByDesc(OrderDO::getId));
     } else {
       var result = orders.selectPage(new Page<>(filter.page(), filter.size()), query);
       pageOrders = result.getRecords();
@@ -146,6 +152,7 @@ public class KolOrderService {
                   return new KolOrderDTO(
                       maskOrderNo(order.getWeidianOrderId()),
                       order.getPayTime(),
+                      order.getOrderTime(),
                       order.getOrderStatus(),
                       money(payAmount),
                       money(refundAmount),
@@ -258,6 +265,9 @@ public class KolOrderService {
     return (filter.payFrom() != null
             && filter.payTo() != null
             && !filter.payFrom().isBefore(filter.payTo()))
+        || (filter.orderFrom() != null
+            && filter.orderTo() != null
+            && !filter.orderFrom().isBefore(filter.orderTo()))
         || (filter.orderStatus() != null && !STATUSES.contains(filter.orderStatus()))
         || (filter.orderNo() != null && filter.orderNo().length() > MAX_KEYWORD)
         || (filter.productName() != null && filter.productName().length() > MAX_KEYWORD)
@@ -310,8 +320,14 @@ public class KolOrderService {
             .eq(OrderDO::getAttributionStatus, "ATTRIBUTED")
             .ge(filter.payFrom() != null, OrderDO::getPayTime, filter.payFrom())
             .lt(filter.payTo() != null, OrderDO::getPayTime, filter.payTo())
+            .ge(filter.orderFrom() != null, OrderDO::getOrderTime, filter.orderFrom())
+            .lt(filter.orderTo() != null, OrderDO::getOrderTime, filter.orderTo())
             .eq(filter.orderStatus() != null, OrderDO::getOrderStatus, filter.orderStatus())
-            .orderByDesc(OrderDO::getPayTime, OrderDO::getId);
+            .orderByDesc(
+                filter.orderFrom() != null || filter.orderTo() != null, OrderDO::getOrderTime)
+            .orderByDesc(
+                filter.orderFrom() == null && filter.orderTo() == null, OrderDO::getPayTime)
+            .orderByDesc(OrderDO::getId);
     if (notBlank(filter.orderNo())) {
       query.apply(
           "weidian_order_id ILIKE {0} ESCAPE '\\'", "%" + likeLiteral(filter.orderNo()) + "%");

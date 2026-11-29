@@ -16,6 +16,7 @@ import java.util.List;
 public record KolOrderDTO(
     String orderNo,
     Instant payTime,
+    Instant orderTime,
     String orderStatus,
     BigDecimal payAmount,
     BigDecimal refundAmount,

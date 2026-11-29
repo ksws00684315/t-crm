@@ -35,6 +35,10 @@ public class KolOrderController {
           Instant payFrom,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
           Instant payTo,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+          Instant orderFrom,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+          Instant orderTo,
       @RequestParam(required = false)
           @Pattern(regexp = "UNPAID|PAID|SHIPPED|RECEIVED|COMPLETED|CLOSED|UNKNOWN")
           String orderStatus,
@@ -48,7 +52,16 @@ public class KolOrderController {
     return R.ok(
         orders.page(
             new KolOrderFilterDTO(
-                payFrom, payTo, orderStatus, orderNo, productName, settlementStatus, page, size)));
+                payFrom,
+                payTo,
+                orderStatus,
+                orderNo,
+                productName,
+                settlementStatus,
+                page,
+                size,
+                orderFrom,
+                orderTo)));
   }
 
   /**
@@ -62,6 +75,10 @@ public class KolOrderController {
           Instant payFrom,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
           Instant payTo,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+          Instant orderFrom,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+          Instant orderTo,
       @RequestParam(required = false)
           @Pattern(regexp = "UNPAID|PAID|SHIPPED|RECEIVED|COMPLETED|CLOSED|UNKNOWN")
           String orderStatus,
@@ -73,6 +90,15 @@ public class KolOrderController {
     return R.ok(
         orders.summary(
             new KolOrderFilterDTO(
-                payFrom, payTo, orderStatus, orderNo, productName, settlementStatus, 1, 1)));
+                payFrom,
+                payTo,
+                orderStatus,
+                orderNo,
+                productName,
+                settlementStatus,
+                1,
+                1,
+                orderFrom,
+                orderTo)));
   }
 }

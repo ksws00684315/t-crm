@@ -99,6 +99,7 @@ class KolOrderServiceTest {
             new KolOrderDTO(
                 "1234****9012",
                 order.getPayTime(),
+                order.getOrderTime(),
                 "PAID",
                 new BigDecimal("30.00"),
                 new BigDecimal("5.00"),
