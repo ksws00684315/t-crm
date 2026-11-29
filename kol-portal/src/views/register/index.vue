@@ -15,8 +15,6 @@ import { useSubmission } from "@/utils/useSubmission";
 
 defineOptions({ name: "RegisterPage" });
 
-const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
-
 /**
  * Registration form after 02.01 (task 32 §2.5): invitation code on top, then the required
  * account name / email / password / confirm password, then the optional phone, WhatsApp, main
@@ -171,14 +169,10 @@ watch(code, () => {
     </div>
     <div class="register-layout">
       <aside class="register-brand">
-        <div class="register-brand__identity">
-          <img :src="logoUrl" alt="" width="32" height="32" />
-          <span>{{ siteName }}</span>
-        </div>
+        <div class="register-brand__identity">{{ siteName }}</div>
         <div class="register-brand__art">
           <img :src="registerIllustration" alt="" width="1200" height="896" />
         </div>
-        <p class="register-brand__slogan">{{ t("register.slogan", { siteName }) }}</p>
       </aside>
       <el-card class="register-card" shadow="never">
         <h1 class="register-title">{{ t("register.title") }}</h1>
@@ -438,14 +432,9 @@ watch(code, () => {
   min-width: 0;
   gap: var(--tcrm-space-5);
 }
-.register-brand__identity {
-  display: flex;
-  gap: var(--tcrm-space-2);
-  align-items: center;
+#app .register-brand__identity {
   color: var(--tcrm-color-text);
   font-weight: 700;
-}
-#app .register-brand__identity span {
   font-size: var(--tcrm-font-size-brand) !important;
   line-height: var(--tcrm-line-height-brand) !important;
 }
@@ -461,14 +450,6 @@ watch(code, () => {
   height: auto;
   mask-image: radial-gradient(ellipse at center, black 58%, transparent 74%);
   animation: register-float 6s ease-in-out infinite;
-}
-#app .register-brand__slogan {
-  max-width: 400px;
-  margin: 0;
-  color: var(--tcrm-color-text);
-  font-size: var(--tcrm-font-size-registration-slogan) !important;
-  line-height: 1.25 !important;
-  font-weight: 700;
 }
 @keyframes register-float {
   50% {

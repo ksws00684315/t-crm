@@ -19,7 +19,6 @@
   --tcrm-registration-card-shadow: 0 24px 72px rgb(43 74 138 / 13%);
   --tcrm-registration-button: linear-gradient(110deg, #234cd0, #315bdc);
   --tcrm-registration-button-hover: linear-gradient(110deg, #2e58dc, #3c66e5);
-  --tcrm-font-size-registration-slogan: 28px;
   --tcrm-registration-layout-gap: clamp(32px, 6vw, 88px);
   --tcrm-color-card: #ffffff;
   --tcrm-color-muted: #f0f2f5;
