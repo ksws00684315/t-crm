@@ -146,16 +146,17 @@ const demoOrders: CreatorOrder[] = [
     ]
   }
 ];
-const demoPrepayRecord: FundRecord = {
+const demoSettlementRecord: FundRecord = {
   id: "p-7",
-  type: "PREPAY",
+  type: "SETTLEMENT",
   appliedAt: "2026-10-20T08:00:00Z",
-  applicationNo: "PP-20261020-0007",
+  applicationNo: null,
+  orderNo: "ST-20261024-0091",
   amount: "500.00",
   currency: "CNY",
-  maskedRecipient: "PayPal · a***@mail.com",
-  receivedAt: "2026-10-21T08:00:00Z",
-  publicStatus: "PAID",
+  maskedRecipient: null,
+  receivedAt: null,
+  publicStatus: "AVAILABLE",
   sourceId: "7"
 };
 let demoWithdrawalPage = {
@@ -231,9 +232,10 @@ export interface FundSummary {
 
 export interface FundRecord {
   id: string;
-  type: "COMMISSION" | "PREPAY";
+  type: "COMMISSION" | "SETTLEMENT";
   appliedAt: string | null;
-  applicationNo: string;
+  applicationNo: string | null;
+  orderNo?: string | null;
   amount: string;
   currency: string;
   maskedRecipient: string | null;
@@ -364,21 +366,23 @@ export function getFundRecords(params: { page: number; size: number }) {
   if (isDemoMode) {
     // Newest application first: every withdrawal in any status plus the paid advance.
     const all = [
-      ...demoWithdrawalPage.items.map((item): FundRecord => ({
-        id: item.id,
-        type: "COMMISSION",
-        appliedAt: item.createdAt,
-        applicationNo: item.applicationNo,
-        amount: item.amount,
-        currency: item.currency,
-        maskedRecipient: item.account
-          ? `${item.account.accountType} · ${item.account.account}`
-          : null,
-        receivedAt: null,
-        publicStatus: item.status,
-        sourceId: item.id
-      })),
-      demoPrepayRecord
+      ...demoWithdrawalPage.items
+        .filter(item => item.status !== "WITHDRAWN")
+        .map((item): FundRecord => ({
+          id: item.id,
+          type: "COMMISSION",
+          appliedAt: item.createdAt,
+          applicationNo: item.applicationNo,
+          amount: item.amount,
+          currency: item.currency,
+          maskedRecipient: item.account
+            ? `${item.account.accountType} · ${item.account.account}`
+            : null,
+          receivedAt: null,
+          publicStatus: item.status,
+          sourceId: item.id
+        })),
+      demoSettlementRecord
     ].sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
     const start = (params.page - 1) * params.size;
     return Promise.resolve({

@@ -281,10 +281,10 @@ const zhCN: MessageSchema = {
     stepWithdrawableCaption: "最低提现金额及资格以申请页面为准",
     stepWithdrawing: "提现中",
     stepWithdrawingCaption: "等待打款",
-    stepWithdrawn: "累计已到账",
-    stepWithdrawnCaption: "历史成功打款总额",
+    stepWithdrawn: "累计已提现",
+    stepWithdrawnCaption: "成功打款{paid} + 提现中{occupied}",
     prepayNote: "预付款已抵扣 {deducted}，待抵扣 {pending}。",
-    recordsTitle: "资金记录",
+    recordsTitle: "资金流水",
     appliedAt: "申请时间",
     applicationNo: "申请单号",
     type: "类型",
@@ -294,6 +294,7 @@ const zhCN: MessageSchema = {
     recipientMaskedHint: "为保护隐私，此处仅显示遮罩后的收款账户。",
     receivedAt: "到账时间",
     prepay: "预付款",
+    settlement: "订单佣金结算",
     withdrawal: "佣金提现",
     empty: "暂无资金记录",
     apply: "申请提现",
@@ -329,11 +330,15 @@ const zhCN: MessageSchema = {
     submitFailed: "提现申请提交失败。",
     manageAccounts: "管理收款账户",
     status: {
+      REFUND_CLAWBACK: "退款扣回",
+      SETTLEMENT_WITHDRAWN: "已提现",
+      AVAILABLE: "可提现",
+      CREDITED: "已入账",
       PENDING_REVIEW: "审核中",
-      PENDING_PAYMENT: "审核通过，待付款",
-      REJECTED: "已驳回",
+      PENDING_PAYMENT: "待打款",
+      REJECTED: "驳回",
       WITHDRAWN: "已撤回",
-      PAID: "已付款"
+      PAID: "已打款"
     }
   },
   route: {

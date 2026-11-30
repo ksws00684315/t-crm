@@ -85,7 +85,8 @@ public class KolCommissionController {
       String maskedRecipient,
       String receivedAt,
       String publicStatus,
-      String sourceId) {
+      String sourceId,
+      String orderNo) {
     static FundRecordVO from(FundRecord row) {
       return new FundRecordVO(
           String.valueOf(row.id()),
@@ -97,7 +98,8 @@ public class KolCommissionController {
           row.maskedRecipient(),
           row.receivedAt() == null ? null : row.receivedAt().toString(),
           row.publicStatus(),
-          String.valueOf(row.sourceId()));
+          String.valueOf(row.sourceId()),
+          row.orderNo());
     }
   }
 }

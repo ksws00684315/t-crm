@@ -2,8 +2,8 @@ package com.tcrm.admin.commission.service;
 
 import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper;
 import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper.KolMoneyRow;
-import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper.PrepayPaymentRow;
 import com.tcrm.admin.commission.mapper.CommissionItemStateMapper;
+import com.tcrm.admin.commission.mapper.CreatorFundFlowMapper;
 import com.tcrm.admin.commission.mapper.WithdrawalMapper;
 import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.TenantScope;
@@ -31,14 +31,16 @@ public class KolCommissionService {
   private final WithdrawalMapper withdrawals;
   private final WithdrawalFundingSource funding;
   private final Clock clock;
+  private final CreatorFundFlowMapper flows;
 
   @Autowired
   public KolCommissionService(
       CommissionItemStateMapper states,
       CommissionFinanceQueryMapper finance,
       WithdrawalMapper withdrawals,
-      WithdrawalFundingSource funding) {
-    this(states, finance, withdrawals, funding, Clock.systemUTC());
+      WithdrawalFundingSource funding,
+      CreatorFundFlowMapper flows) {
+    this(states, finance, withdrawals, funding, flows, Clock.systemUTC());
   }
 
   KolCommissionService(
@@ -46,12 +48,14 @@ public class KolCommissionService {
       CommissionFinanceQueryMapper finance,
       WithdrawalMapper withdrawals,
       WithdrawalFundingSource funding,
+      CreatorFundFlowMapper flows,
       Clock clock) {
     this.states = states;
     this.finance = finance;
     this.withdrawals = withdrawals;
     this.funding = funding;
     this.clock = clock;
+    this.flows = flows;
   }
 
   /** Five-layer money of the overview (amounts scale 2, all plain strings in the VO). */
@@ -83,7 +87,7 @@ public class KolCommissionService {
       String paid,
       String commissionPaid) {}
 
-  /** One unified fund record: a commission withdrawal application or a paid prepay. */
+  /** One withdrawal application or posted order settlement. */
   public record FundRecord(
       long id,
       String type,
@@ -94,7 +98,8 @@ public class KolCommissionService {
       String maskedRecipient,
       Instant receivedAt,
       String publicStatus,
-      long sourceId) {}
+      long sourceId,
+      String orderNo) {}
 
   @Transactional(readOnly = true)
   public Overview overview(long tenantId, long kolId) {
@@ -156,25 +161,48 @@ public class KolCommissionService {
     return TenantScope.callCompany(
         tenantId,
         () -> {
-          // Every commission withdrawal application (task 92, any status) and the paid prepay
-          // payments on one list, newest application first. Unpaid prepays stay hidden.
           List<FundRecord> all = new ArrayList<>();
           for (var row : withdrawals.listKolWithdrawals(kolId)) {
-            all.add(toWithdrawalRecord(row));
+            if (!"WITHDRAWN".equals(row.status())) all.add(toWithdrawalRecord(row));
           }
-          for (PrepayPaymentRow row : finance.prepayPayments(List.of(kolId), null, null)) {
-            all.add(toRecord(row));
+          var settlements = flows.settlementPostings(tenantId, kolId, clock.instant());
+          boolean walletAvailable =
+              settlements.stream().anyMatch(row -> "AVAILABLE".equals(row.status()))
+                  && hasWithdrawableBalance(kolId);
+          for (var row : settlements) {
+            String status =
+                !walletAvailable && "AVAILABLE".equals(row.status()) ? "CREDITED" : row.status();
+            all.add(
+                new FundRecord(
+                    row.id(),
+                    "SETTLEMENT",
+                    row.occurredAt(),
+                    null,
+                    text(row.amount()),
+                    "CNY",
+                    null,
+                    null,
+                    status,
+                    row.id(),
+                    row.orderNo()));
           }
           all.sort(
               Comparator.comparing(
                       FundRecord::appliedAt, Comparator.nullsLast(Comparator.reverseOrder()))
-                  .thenComparing(FundRecord::sourceId, Comparator.reverseOrder()));
+                  .thenComparing(FundRecord::sourceId, Comparator.reverseOrder())
+                  .thenComparing(FundRecord::type));
           long total = all.size();
           int from = (page - 1) * size;
           List<FundRecord> items =
               from >= all.size() ? List.of() : all.subList(from, Math.min(from + size, all.size()));
           return new PageResult<>(items, total, page, size);
         });
+  }
+
+  private boolean hasWithdrawableBalance(long kolId) {
+    BigDecimal balance = nz(moneyMap(finance.walletBalances(List.of(kolId))).get(kolId));
+    BigDecimal occupied = nz(withdrawals.sumActiveOccupied(kolId));
+    return funding.availableCny(kolId, balance, occupied).signum() > 0;
   }
 
   /** One withdrawal application as the creator sees it (masked recipient, real status). */
@@ -189,30 +217,12 @@ public class KolCommissionService {
         row.accountMasked(),
         row.paidAt(),
         row.status(),
-        row.withdrawalId());
-  }
-
-  private static FundRecord toRecord(PrepayPaymentRow row) {
-    return new FundRecord(
-        row.paymentId(),
-        "PREPAY",
-        row.appliedAt(),
-        row.sourceNo(),
-        row.amountCny().toPlainString(),
-        "CNY",
-        row.maskedRecipient(),
-        row.paidAt(),
-        publicStatus(row.sourceStatus()),
-        row.sourceId());
+        row.withdrawalId(),
+        null);
   }
 
   private static BigDecimal nz(BigDecimal value) {
     return value == null ? BigDecimal.ZERO.setScale(2) : value;
-  }
-
-  /** Creators see paid results only; the status maps to the public wording of §6.3. */
-  private static String publicStatus(String prepayStatus) {
-    return "PAID".equals(prepayStatus) ? "PAID" : prepayStatus == null ? "" : prepayStatus;
   }
 
   private static String text(BigDecimal value) {

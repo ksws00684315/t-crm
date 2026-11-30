@@ -91,21 +91,25 @@ const columns = computed<DataColumn[]>(() => {
   ];
 });
 const figures = computed(() => (summary.value ? workspaceFigures(summary.value) : null));
-/** The four steps of a commission, left to right (task 92 section 4.1). */
-type StepKey = "frozen" | "withdrawable" | "withdrawing" | "withdrawn";
+type StepKey = "frozen" | "withdrawable" | "withdrawn";
 const steps = computed<{ key: StepKey; tone: string; amount: string }[]>(() =>
   figures.value
     ? [
         { key: "withdrawable", tone: "success", amount: figures.value.available },
         { key: "frozen", tone: "warning", amount: figures.value.frozen },
-        { key: "withdrawn", tone: "neutral", amount: figures.value.commissionPaid }
+        {
+          key: "withdrawn",
+          tone: "neutral",
+          amount: centsMoney(
+            moneyCents(figures.value.commissionPaid) + moneyCents(figures.value.occupied)
+          )
+        }
       ]
     : []
 );
 const stepText = {
   frozen: ["funds.stepFrozen", "funds.stepFrozenCaption"],
   withdrawable: ["funds.stepWithdrawable", "funds.stepWithdrawableCaption"],
-  withdrawing: ["funds.stepWithdrawing", "funds.stepWithdrawingCaption"],
   withdrawn: ["funds.stepWithdrawn", "funds.stepWithdrawnCaption"]
 } as const;
 const prepayNote = computed(() => {
@@ -335,18 +339,11 @@ function sizeChanged(value: number) {
   // DataTable follows this event with update:page(1), which performs the single refresh.
 }
 function recordType(value: FundRecord["type"]) {
-  return value === "PREPAY" ? t("funds.prepay") : t("funds.withdrawal");
+  return value === "SETTLEMENT" ? t("funds.settlement") : t("funds.withdrawal");
 }
 function recordAmount(row: FundRecord) {
   return money(row.amount, row.currency);
 }
-/**
- * L-123 (task 135): the API contract (§6.3) limits publicStatus to the five withdrawal statuses
- * plus PAID for prepays, but a missing or unknown value must never render as a raw language key
- * (`funds.status.undefined`) or as the raw enum; both fall back to a neutral label. A new enum
- * value must ship its locale entries in the same PR, otherwise it reads as "Unknown" here (the
- * dev-only warning below makes that visible while debugging).
- */
 function statusLabel(value: string | null | undefined) {
   if (!value) return t("funds.statusUnknown");
   const key = `funds.status.${value}`;
@@ -360,8 +357,9 @@ function statusLabel(value: string | null | undefined) {
 /** Waiting statuses use the warning colour, paid the success colour, rejected the danger colour. */
 function statusType(value: string | null | undefined): "warning" | "success" | "danger" | "info" {
   if (value === "PENDING_REVIEW" || value === "PENDING_PAYMENT") return "warning";
-  if (value === "PAID") return "success";
-  if (value === "REJECTED") return "danger";
+  if (value === "PAID" || value === "AVAILABLE" || value === "SETTLEMENT_WITHDRAWN")
+    return "success";
+  if (value === "REJECTED" || value === "REFUND_CLAWBACK") return "danger";
   return "info";
 }
 function canCancel(row: FundRecord) {
@@ -433,16 +431,6 @@ onMounted(load);
       </header>
       <el-skeleton v-if="loading && !summary" :rows="4" animated />
       <template v-if="summary">
-        <p
-          v-if="figures && moneyCents(figures.occupied) > 0n"
-          class="payout-banner"
-          data-test="step-withdrawing"
-        >
-          {{ t("funds.stepWithdrawing") }}
-          <strong data-test="step-withdrawing-amount"
-            ><AmountText :value="figures.occupied"
-          /></strong>
-        </p>
         <ol class="progress-steps" :aria-label="t('funds.progressTitle')">
           <template v-for="step in steps" :key="step.key">
             <li
@@ -489,7 +477,14 @@ onMounted(load);
                   max="100"
                 />
               </div>
-              <span v-else class="progress-step__caption">{{ t(stepText[step.key][1]) }}</span>
+              <span v-else class="progress-step__caption">{{
+                step.key === "withdrawn" && figures
+                  ? t("funds.stepWithdrawnCaption", {
+                      paid: money(figures.commissionPaid),
+                      occupied: money(figures.occupied)
+                    })
+                  : t(stepText[step.key][1])
+              }}</span>
               <el-button
                 v-if="step.key === 'withdrawable'"
                 class="progress-step__apply"
@@ -533,13 +528,22 @@ onMounted(load);
       @update:size="sizeChanged"
       @refresh="load"
     >
+      <template #title
+        ><h2 class="fund-records-title">{{ t("funds.recordsTitle") }}</h2></template
+      >
       <!-- A comment-only slot falls back to DataTable's "0 in total". Keep a real element. -->
       <template #toolbar>
         <span v-if="!failure" class="records-total">{{ t("table.total", { total }) }}</span>
         <span v-else />
       </template>
-      <template #cell-orderNo>—</template>
-      <template #cell-applicationNo="{ row }"><CopyText :value="row.applicationNo" /></template>
+      <template #cell-orderNo="{ row }"
+        ><CopyText v-if="row.orderNo" :value="row.orderNo" /><span v-else>—</span></template
+      >
+      <template #cell-applicationNo="{ row }"
+        ><CopyText v-if="row.applicationNo" :value="row.applicationNo" /><span v-else
+          >—</span
+        ></template
+      >
       <template #cell-amount="{ row }"
         ><span data-test="fund-record-amount">{{ recordAmount(row) }}</span></template
       >
@@ -552,19 +556,6 @@ onMounted(load);
         <div class="record-event">
           <strong>{{ recordType(row.type) }}</strong>
           <small>{{ formatInstant(row.appliedAt) }}</small>
-          <el-tooltip
-            v-if="row.maskedRecipient"
-            :content="t('funds.recipientMaskedHint')"
-            placement="top"
-            :trigger="['hover', 'focus']"
-          >
-            <span class="fund-record-recipient" tabindex="0" data-test="fund-record-recipient">{{
-              row.maskedRecipient
-            }}</span>
-          </el-tooltip>
-          <small v-if="row.receivedAt">
-            {{ t("funds.receivedAt") }} · {{ formatInstant(row.receivedAt) }}
-          </small>
         </div>
       </template>
       <template #actions="{ row }">
@@ -586,36 +577,27 @@ onMounted(load);
         data-test="fund-record-card"
       >
         <dl>
+          <dt>{{ t("funds.eventTime") }}</dt>
+          <dd class="record-event">
+            <strong>{{ recordType(record.type) }}</strong>
+            <small>{{ formatInstant(record.appliedAt) }}</small>
+          </dd>
+          <dt>{{ t("orders.orderNo") }}</dt>
+          <dd><CopyText v-if="record.orderNo" :value="record.orderNo" /><span v-else>—</span></dd>
           <dt>{{ t("funds.applicationNo") }}</dt>
-          <dd><CopyText :value="record.applicationNo" /></dd>
-          <dt>{{ t("funds.type") }}</dt>
-          <dd>{{ recordType(record.type) }}</dd>
+          <dd>
+            <CopyText v-if="record.applicationNo" :value="record.applicationNo" /><span v-else
+              >—</span
+            >
+          </dd>
+          <dt>{{ t("funds.amount") }}</dt>
+          <dd class="fund-record-amount">{{ recordAmount(record) }}</dd>
           <dt>{{ t("funds.statusLabel") }}</dt>
           <dd>
             <el-tag :type="statusType(record.publicStatus)">{{
               statusLabel(record.publicStatus)
             }}</el-tag>
           </dd>
-          <dt>{{ t("funds.appliedAt") }}</dt>
-          <dd>{{ formatInstant(record.appliedAt) }}</dd>
-          <dt>{{ t("funds.amount") }}</dt>
-          <dd class="fund-record-amount">{{ recordAmount(record) }}</dd>
-          <dt>{{ t("funds.recipient") }}</dt>
-          <dd>
-            <el-tooltip
-              v-if="record.maskedRecipient"
-              :content="t('funds.recipientMaskedHint')"
-              placement="top"
-              :trigger="['hover', 'focus']"
-            >
-              <span class="fund-record-recipient" tabindex="0" data-test="fund-record-recipient">{{
-                record.maskedRecipient
-              }}</span>
-            </el-tooltip>
-            <span v-else>—</span>
-          </dd>
-          <dt>{{ t("funds.receivedAt") }}</dt>
-          <dd>{{ formatInstant(record.receivedAt) }}</dd>
         </dl>
         <RowActions
           v-if="hasActions(record)"
@@ -997,14 +979,6 @@ h1 {
   background: var(--tcrm-color-page);
   color: var(--tcrm-color-text-secondary);
   border-color: transparent;
-}
-.payout-banner {
-  margin: 0;
-  padding: var(--tcrm-space-3);
-  border-radius: var(--tcrm-radius-card);
-  background: var(--tcrm-color-primary-light, var(--tcrm-color-success-bg));
-  display: flex;
-  gap: var(--tcrm-space-2);
 }
 .record-event {
   display: grid;

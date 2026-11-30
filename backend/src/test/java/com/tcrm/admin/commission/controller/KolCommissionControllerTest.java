@@ -57,15 +57,16 @@ class KolCommissionControllerTest {
                 List.of(
                     new FundRecord(
                         8001L,
-                        "PREPAY",
+                        "SETTLEMENT",
                         Instant.parse("2026-10-21T08:00:00Z"),
-                        "PP20261021000001",
+                        null,
                         "300.00",
                         "CNY",
-                        "ab***@example.test",
-                        Instant.parse("2026-10-22T08:00:00Z"),
-                        "PAID",
-                        7001L)),
+                        null,
+                        null,
+                        "AVAILABLE",
+                        7001L,
+                        "WD-ORDER-1")),
                 1,
                 1,
                 20));
@@ -76,15 +77,16 @@ class KolCommissionControllerTest {
         .andExpect(jsonPath("$.data.page").value(1))
         .andExpect(jsonPath("$.data.size").value(20))
         .andExpect(jsonPath("$.data.items[0].id").value("8001"))
-        .andExpect(jsonPath("$.data.items[0].type").value("PREPAY"))
+        .andExpect(jsonPath("$.data.items[0].type").value("SETTLEMENT"))
         .andExpect(jsonPath("$.data.items[0].appliedAt").value("2026-10-21T08:00:00Z"))
-        .andExpect(jsonPath("$.data.items[0].applicationNo").value("PP20261021000001"))
+        .andExpect(jsonPath("$.data.items[0].applicationNo").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].amount").value("300.00"))
         .andExpect(jsonPath("$.data.items[0].currency").value("CNY"))
-        .andExpect(jsonPath("$.data.items[0].maskedRecipient").value("ab***@example.test"))
-        .andExpect(jsonPath("$.data.items[0].receivedAt").value("2026-10-22T08:00:00Z"))
-        .andExpect(jsonPath("$.data.items[0].publicStatus").value("PAID"))
-        .andExpect(jsonPath("$.data.items[0].sourceId").value("7001"));
+        .andExpect(jsonPath("$.data.items[0].maskedRecipient").doesNotExist())
+        .andExpect(jsonPath("$.data.items[0].receivedAt").doesNotExist())
+        .andExpect(jsonPath("$.data.items[0].publicStatus").value("AVAILABLE"))
+        .andExpect(jsonPath("$.data.items[0].sourceId").value("7001"))
+        .andExpect(jsonPath("$.data.items[0].orderNo").value("WD-ORDER-1"));
   }
 
   @Test
@@ -103,7 +105,8 @@ class KolCommissionControllerTest {
                         "pa***@example.test",
                         null,
                         "PENDING_REVIEW",
-                        42L)),
+                        42L,
+                        null)),
                 1,
                 1,
                 20));

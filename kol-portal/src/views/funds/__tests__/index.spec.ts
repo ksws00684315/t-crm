@@ -147,18 +147,18 @@ describe("creator fund records list states", () => {
 });
 
 describe("funds page title and masked accounts (task 104)", () => {
-  it("puts the only page title at the top of the first card and drops the table title", async () => {
+  it("puts the only page title at the top of the first card and shows the fund activity heading", async () => {
     await page({ realTable: true });
     const card = wrapper.get('[data-test="progress-card"]');
     expect(card.get(".funds-heading").element.firstElementChild?.tagName).toBe("H1");
     expect(wrapper.findAll("h1")).toHaveLength(1);
-    expect(wrapper.find(".data-table__page-title").exists()).toBe(false);
+    expect(wrapper.get(".data-table__page-title").text()).toBe(enUS.funds.recordsTitle);
     expect(wrapper.find('[data-test="progress-card"]').text()).not.toContain(
       enUS.funds.recordsTitle
     );
   });
 
-  it("explains a masked recipient instead of offering a copy action", async () => {
+  it("shows the event and time without the payout account", async () => {
     vi.mocked(api.getFundRecords).mockResolvedValue({
       items: [record()],
       total: 1,
@@ -166,10 +166,10 @@ describe("funds page title and masked accounts (task 104)", () => {
       size: 20
     });
     await page({ realTable: true });
-    const recipient = wrapper.get('[data-test="fund-record-recipient"]');
-    expect(recipient.text()).toBe("PayPal · p***@example.test");
-    const cell = recipient.element.closest("td");
-    expect(cell?.querySelector('[data-test="copy"]')).toBeNull();
+    const event = wrapper.get(".records-table tbody .record-event");
+    expect(event.findAll("strong, small")).toHaveLength(2);
+    expect(event.text()).toContain(enUS.funds.withdrawal);
+    expect(wrapper.text()).not.toContain("p***@example.test");
   });
 });
 
@@ -208,7 +208,7 @@ describe("creator withdrawal application", () => {
       items: [
         {
           id: "p-1",
-          type: "PREPAY",
+          type: "SETTLEMENT",
           appliedAt: null,
           applicationNo: "P1",
           amount: "100.00",
@@ -375,14 +375,15 @@ describe("commission progress (task 92 section 4.1)", () => {
   }
   const step = (key: string) => wrapper.get(`[data-test="step-${key}-amount"]`).text();
 
-  it("shows frozen, withdrawable, withdrawing and withdrawn in order with the workspace values", async () => {
+  it("combines the paid and occupied balances in the withdrawals card", async () => {
     vi.mocked(api.getFundSummary).mockResolvedValue({ fundSummary: summary({}) });
     await page();
-    expect(wrapper.findAll('[data-test^="step-"]:not([data-test$="-amount"])')).toHaveLength(4);
+    expect(wrapper.findAll('[data-test^="step-"]:not([data-test$="-amount"])')).toHaveLength(3);
     expect(step("frozen")).toBe("¥300.00");
     expect(step("withdrawable")).toBe("¥400.00");
-    expect(step("withdrawing")).toBe("¥100.00");
-    expect(step("withdrawn")).toBe("¥200.00");
+    expect(wrapper.find('[data-test="step-withdrawing"]').exists()).toBe(false);
+    expect(step("withdrawn")).toBe("¥300.00");
+    expect(wrapper.text()).toContain("Paid ¥200.00 + in progress ¥100.00");
     expect(wrapper.text()).toContain(enUS.funds.stepFrozenCaption);
     expect(wrapper.text()).toContain(enUS.funds.stepWithdrawableCaption);
     // The totals that only the workspace shows are not repeated here.
@@ -555,9 +556,10 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
         ),
         record({
           id: "p-1",
-          type: "PREPAY",
-          applicationNo: "PP1",
-          publicStatus: "PAID",
+          type: "SETTLEMENT",
+          applicationNo: null,
+          orderNo: "ORDER-1",
+          publicStatus: "AVAILABLE",
           receivedAt: "2026-10-26T00:00:00Z"
         })
       ],
@@ -569,14 +571,14 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
     return wrapper.get(".records-table");
   }
 
-  it("lists every status and a paid advance, with the owner's status colours", async () => {
+  it("lists withdrawal and order settlement statuses with the correct colours", async () => {
     const table = await pageWithEveryStatus();
     const rows = table.findAll("tbody tr");
     expect(rows).toHaveLength(6);
     // Element Plus also renders each column once, hidden, to measure it: only count the body.
     const statusTags = table.findAll('tbody [data-test="fund-record-status"]');
     const tags = statusTags.map(tag => tag.text());
-    expect(tags).toEqual([...allStatuses.map(([, label]) => label), enUS.funds.status.PAID]);
+    expect(tags).toEqual([...allStatuses.map(([, label]) => label), enUS.funds.status.AVAILABLE]);
     const kinds = statusTags.map(tag =>
       tag
         .get(".el-tag")
@@ -592,7 +594,8 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
       "el-tag--info",
       "el-tag--success"
     ]);
-    expect(table.text()).toContain(enUS.funds.prepay);
+    expect(table.text()).toContain(enUS.funds.settlement);
+    expect(table.text()).toContain("ORDER-1");
     expect(table.text()).toContain(enUS.funds.withdrawal);
   });
 
