@@ -483,11 +483,13 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
     expect(nav.replace).not.toHaveBeenCalled();
   });
 
-  it("puts the apply and manage-accounts actions in one card, the second opening the accounts manager", async () => {
+  it("puts the withdrawal action in the withdrawable card and opens account management separately", async () => {
     await page();
     const card = wrapper.get('[data-test="action-card"]');
-    expect(card.findAll("button")).toHaveLength(2);
-    expect(card.get('[data-test="apply-withdrawal"]').text()).toBe(enUS.funds.apply);
+    expect(card.find('[data-test="apply-withdrawal"]').exists()).toBe(false);
+    expect(
+      wrapper.get('[data-test="step-withdrawable"] [data-test="apply-withdrawal"]').text()
+    ).toBe(enUS.funds.apply);
     await card.get('[data-test="manage-accounts"]').trigger("click");
     expect(wrapper.findAllComponents(ElDialog).some(dialog => dialog.props("modelValue"))).toBe(
       true

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus } from "@element-plus/icons-vue";
+import { ArrowRight, Plus } from "@element-plus/icons-vue";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -393,9 +393,13 @@ onMounted(load);
       <header class="funds-heading">
         <h1>{{ t("funds.title") }}</h1>
         <div class="action-card" data-test="action-card">
-          <el-button type="primary" data-test="apply-withdrawal" @click="openApply()">{{
-            t("funds.apply")
-          }}</el-button>
+          <el-button
+            v-if="failure && !summary"
+            type="primary"
+            data-test="apply-withdrawal"
+            @click="openApply()"
+            >{{ t("funds.apply") }}</el-button
+          >
           <el-button data-test="manage-accounts" @click="accountsVisible = true">{{
             t("funds.manageAccounts")
           }}</el-button>
@@ -403,7 +407,6 @@ onMounted(load);
       </header>
       <el-skeleton v-if="loading && !summary" :rows="4" animated />
       <template v-if="summary">
-        <h2 id="progress-title">{{ t("funds.progressTitle") }}</h2>
         <p
           v-if="figures && moneyCents(figures.occupied) > 0n"
           class="payout-banner"
@@ -414,7 +417,7 @@ onMounted(load);
             ><AmountText :value="figures.occupied"
           /></strong>
         </p>
-        <ol class="progress-steps">
+        <ol class="progress-steps" :aria-label="t('funds.progressTitle')">
           <template v-for="step in steps" :key="step.key">
             <li
               class="progress-step"
@@ -422,16 +425,33 @@ onMounted(load);
               :data-test="`step-${step.key}`"
             >
               <span class="progress-step__label">
-                <span class="progress-step__dot" aria-hidden="true" />
                 {{ t(stepText[step.key][0]) }}
+                <span
+                  v-if="step.key !== 'withdrawable'"
+                  class="progress-step__dot"
+                  aria-hidden="true"
+                />
               </span>
               <strong
-                class="tcrm-amount-detail progress-step__amount"
-                :class="{ negative: isNegativeAmount(step.amount) }"
+                class="progress-step__amount"
+                :class="[
+                  step.key === 'withdrawable' ? 'tcrm-amount-primary' : 'tcrm-amount-detail',
+                  { negative: isNegativeAmount(step.amount) }
+                ]"
                 :data-test="`step-${step.key}-amount`"
                 ><AmountText :value="step.amount"
               /></strong>
               <span class="progress-step__caption">{{ t(stepText[step.key][1]) }}</span>
+              <el-button
+                v-if="step.key === 'withdrawable'"
+                class="progress-step__apply"
+                type="primary"
+                data-test="apply-withdrawal"
+                @click="openApply()"
+              >
+                {{ t("funds.apply") }}
+                <el-icon class="el-icon--right"><ArrowRight /></el-icon>
+              </el-button>
             </li>
           </template>
         </ol>
@@ -785,12 +805,6 @@ h1 {
   font-weight: 600;
 }
 .progress-card {
-  padding: var(--tcrm-space-4);
-  border: 1px solid var(--tcrm-color-border);
-  border-radius: var(--tcrm-radius-card);
-  background: var(--tcrm-color-card);
-}
-.progress-card {
   display: grid;
   gap: var(--tcrm-space-3);
 }
@@ -805,13 +819,12 @@ h1 {
 .records-total {
   color: var(--tcrm-color-text-secondary);
 }
-.progress-card h2,
 .records-table h2 {
   margin: 0;
 }
 .progress-steps {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: var(--tcrm-space-3);
   margin: 0;
@@ -821,47 +834,58 @@ h1 {
 .progress-step {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   align-items: flex-start;
   gap: var(--tcrm-space-1);
   min-width: 0;
-  padding: var(--tcrm-space-3) var(--tcrm-space-4);
+  min-height: 164px;
+  padding: var(--tcrm-space-4) var(--tcrm-space-5);
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-card);
   background: var(--tcrm-color-card);
 }
 .progress-step--success {
-  border-color: var(--tcrm-color-success);
-  background: var(--tcrm-color-success-bg);
-}
-.progress-step--warning {
-  background: var(--tcrm-color-warning-bg);
+  border-color: color-mix(in srgb, var(--tcrm-color-primary) 28%, var(--tcrm-color-card));
+  background: color-mix(in srgb, var(--tcrm-color-primary) 3%, var(--tcrm-color-card));
 }
 .progress-step__label {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
   align-items: center;
+  justify-content: space-between;
   gap: var(--tcrm-space-2);
+  color: var(--tcrm-color-text-secondary);
   font-weight: 600;
 }
 .progress-step__dot {
-  width: var(--tcrm-space-3);
-  height: var(--tcrm-space-3);
+  width: 8px;
+  height: 8px;
+  flex: none;
   border-radius: 50%;
-  background: var(--tcrm-color-text-secondary);
+  background: var(--tcrm-color-success);
 }
 .progress-step--warning .progress-step__dot {
   background: var(--tcrm-color-warning);
 }
-.progress-step--success .progress-step__dot {
-  background: var(--tcrm-color-success);
-}
 .progress-step__amount {
-  overflow-wrap: break-word;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--tcrm-font-size-amount-detail);
+  line-height: var(--tcrm-line-height-amount-detail);
+  font-variant-numeric: tabular-nums;
+}
+.progress-step--success .progress-step__amount {
+  font-size: var(--tcrm-font-size-amount-primary);
+  line-height: var(--tcrm-line-height-amount-primary);
 }
 .progress-step--success .progress-step__amount:not(.negative) {
-  color: var(--tcrm-color-success);
+  color: var(--tcrm-color-primary-text);
 }
 .progress-step__caption {
   color: var(--tcrm-color-text-secondary);
+}
+.progress-step__apply {
+  margin-top: var(--tcrm-space-3);
 }
 .payout-banner {
   margin: 0;
@@ -1009,11 +1033,6 @@ small {
 }
 .fund-records-pager {
   display: none;
-}
-@media (max-width: 1279px) {
-  .progress-steps {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 @media (max-width: 767px) {
   .progress-steps {
