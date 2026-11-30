@@ -109,7 +109,9 @@ public class CommissionWalletService {
     return TenantScope.callCompany(
         command.tenantId(),
         () -> {
-          if (kols.listByIds(List.of(command.kolId())).isEmpty()) {
+          // Task 163: a cleaned (logically deleted) KOL still receives commission released after
+          // the cleanup; only ids missing from this company entirely are rejected.
+          if (kols.listByIdsIncludingDeleted(List.of(command.kolId())).isEmpty()) {
             throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
           }
           return postCredit(command);

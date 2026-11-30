@@ -875,6 +875,8 @@ const enUS: MessageSchema = {
     KOL_REGISTER_CODE_INVALID: "The registration link is invalid or has expired.",
     KOL_REGISTER_TOO_FREQUENT: "Too many registration attempts. Please try again later.",
     KOL_MULTIPLE_PRIMARY: "At most one social account can be the primary one.",
+    KOL_CLEANUP_COMMISSION_UNRELEASED:
+      "This creator still has unreleased commission; wait until it is released before cleaning up.",
     KOL_REVIEW_ALREADY_DONE: "This creator has already been reviewed.",
     KOL_REVIEW_REQUIRED: "Review this creator before saving promotion settings.",
     KOL_NOT_ACTIVATED: "This creator has not activated the account yet; send the invitation first.",
