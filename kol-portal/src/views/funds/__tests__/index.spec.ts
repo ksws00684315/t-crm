@@ -243,7 +243,7 @@ describe("withdrawal field validation (task 104)", () => {
     expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
       enUS.funds.newAccountHeading
     );
-    expect(wrapper.get('[data-test="withdrawal-account"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(true);
     expect((wrapper.get('[data-test="withdrawal-amount"]').element as HTMLInputElement).value).toBe(
       "1000.00"
     );
