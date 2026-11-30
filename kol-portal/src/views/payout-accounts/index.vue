@@ -170,8 +170,14 @@ load();
     }}</el-button>
 
     <div v-loading="loading" class="payout__list">
-      <el-empty v-if="!loading && accounts.length === 0" :description="t('payoutAccounts.empty')">
-        <el-button v-if="!embedded" type="primary" data-test="empty-create" @click="openCreate">{{
+      <p v-if="embedded && !loading && !listError && !accounts.length" class="payout__empty">
+        {{ t("payoutAccounts.empty") }}
+      </p>
+      <el-empty
+        v-if="!embedded && !loading && !accounts.length"
+        :description="t('payoutAccounts.empty')"
+      >
+        <el-button type="primary" data-test="empty-create" @click="openCreate">{{
           t("payoutAccounts.create")
         }}</el-button>
       </el-empty>
@@ -307,8 +313,13 @@ load();
 .payout--embedded .payout__card:has([data-test="default-tag"]) {
   background: var(--tcrm-color-order-band);
 }
-.payout--embedded :deep(.el-card__body),
-.payout--embedded :deep(.el-empty) {
+.payout__empty {
+  margin: 0;
+  padding: var(--tcrm-space-3);
+  color: var(--tcrm-color-text-secondary);
+  text-align: center;
+}
+.payout--embedded :deep(.el-card__body) {
   padding: var(--tcrm-space-3);
 }
 .payout__head {

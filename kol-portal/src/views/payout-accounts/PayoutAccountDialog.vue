@@ -59,7 +59,7 @@ function resetForm() {
   clearQr();
   validation.value = "";
   failure.value = null;
-  accountType.value = props.account?.accountType ?? "";
+  accountType.value = props.account?.accountType ?? (props.inline ? "PAYPAL" : "");
   accountValue.value = props.account?.account ?? "";
   holderName.value = props.account?.holderName ?? "";
   currency.value = props.account?.currency || "USD";
