@@ -377,7 +377,17 @@ onMounted(load);
 <template>
   <section class="funds-page">
     <section class="progress-card" data-test="progress-card">
-      <h1>{{ t("funds.title") }}</h1>
+      <header class="funds-heading">
+        <h1>{{ t("funds.title") }}</h1>
+        <div class="action-card" data-test="action-card">
+          <el-button type="primary" data-test="apply-withdrawal" @click="openApply()">{{
+            t("funds.apply")
+          }}</el-button>
+          <el-button data-test="manage-accounts" @click="router.push('/payout-accounts')">{{
+            t("funds.manageAccounts")
+          }}</el-button>
+        </div>
+      </header>
       <el-skeleton v-if="loading && !summary" :rows="4" animated />
       <template v-if="summary">
         <h2 id="progress-title">{{ t("funds.progressTitle") }}</h2>
@@ -415,14 +425,6 @@ onMounted(load);
       :title="t('funds.loadFailed')"
       show-icon
     />
-    <section class="action-card" data-test="action-card">
-      <el-button type="primary" data-test="apply-withdrawal" @click="openApply()">{{
-        t("funds.apply")
-      }}</el-button>
-      <el-button data-test="manage-accounts" @click="router.push('/payout-accounts')">{{
-        t("funds.manageAccounts")
-      }}</el-button>
-    </section>
     <DataTable
       table-id="fund-records"
       class="records-table"
@@ -540,8 +542,9 @@ onMounted(load);
     </div>
     <el-dialog
       v-model="applyVisible"
+      class="withdrawal-dialog"
       :title="t('funds.applyTitle')"
-      width="min(520px, calc(100vw - 24px))"
+      width="min(552px, calc(100vw - 24px))"
       destroy-on-close
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting && !qrUploading"
@@ -556,32 +559,26 @@ onMounted(load);
         @submit.prevent="submit"
       >
         <div v-if="conditions" class="conditions-summary" data-test="withdrawal-conditions">
-          <p>
-            {{
-              t("funds.availableBalance", {
-                amount: money(conditions.available, conditions.currency)
-              })
-            }}
-          </p>
-          <p>
-            {{
-              t("funds.occupiedBalance", {
-                amount: money(conditions.occupied, conditions.currency)
-              })
-            }}
-          </p>
-          <p>
-            {{
-              t("funds.frozenBalance", { amount: money(conditions.frozen, conditions.currency) })
-            }}
-          </p>
-          <p>
-            {{
-              t("funds.estimatedBalance", {
-                amount: money(conditions.estimated, conditions.currency)
-              })
-            }}
-          </p>
+          <dl class="balance-overview">
+            <div class="balance-primary">
+              <dt>{{ t("funds.currentlyWithdrawable") }}</dt>
+              <dd class="tcrm-amount-detail">
+                <AmountText :value="conditions.available" :currency="conditions.currency" />
+              </dd>
+            </div>
+            <div>
+              <dt>{{ t("funds.stepWithdrawing") }}</dt>
+              <dd><AmountText :value="conditions.occupied" :currency="conditions.currency" /></dd>
+            </div>
+            <div>
+              <dt>{{ t("funds.stepFrozen") }}</dt>
+              <dd><AmountText :value="conditions.frozen" :currency="conditions.currency" /></dd>
+            </div>
+            <div>
+              <dt>{{ t("funds.totalCommissionLabel") }}</dt>
+              <dd><AmountText :value="conditions.estimated" :currency="conditions.currency" /></dd>
+            </div>
+          </dl>
           <el-alert
             v-if="conditions.withdrawalFrozen"
             type="warning"
@@ -734,8 +731,7 @@ h1 {
   line-height: var(--tcrm-line-height-title);
   font-weight: 600;
 }
-.progress-card,
-.action-card {
+.progress-card {
   padding: var(--tcrm-space-4);
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-card);
@@ -744,6 +740,14 @@ h1 {
 .progress-card {
   display: grid;
   gap: var(--tcrm-space-3);
+}
+.funds-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--tcrm-space-3);
+  margin-bottom: var(--tcrm-space-1);
 }
 .records-total {
   color: var(--tcrm-color-text-secondary);
@@ -838,11 +842,32 @@ h1 {
   padding: var(--tcrm-space-3);
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-control);
-  background: var(--tcrm-color-muted);
+  background: var(--tcrm-color-order-band);
 }
-.conditions-summary p {
+.balance-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tcrm-space-2) var(--tcrm-space-3);
   margin: 0;
+}
+.balance-overview dt {
   color: var(--tcrm-color-text-secondary);
+}
+.balance-overview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.balance-primary {
+  grid-column: 1 / -1;
+  padding-bottom: var(--tcrm-space-2);
+  border-bottom: 1px solid var(--tcrm-color-border);
+}
+.balance-primary dd {
+  color: var(--tcrm-color-primary-text);
+}
+.conditions-summary .el-alert {
+  margin: var(--tcrm-space-2) 0 0;
 }
 .negative {
   color: var(--tcrm-color-danger);
@@ -900,6 +925,12 @@ h1 {
 }
 .account-link {
   margin-top: var(--tcrm-space-2);
+  color: var(--tcrm-color-primary-text);
+  text-decoration: none;
+}
+.account-link:hover,
+.account-link:focus-visible {
+  text-decoration: underline;
 }
 .el-alert {
   margin-bottom: var(--tcrm-space-3);
@@ -912,11 +943,19 @@ small {
 }
 @media (max-width: 1279px) {
   .progress-steps {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .progress-arrow {
-    justify-content: center;
-    transform: rotate(90deg);
+    display: none;
+  }
+}
+@media (max-width: 479px) {
+  .progress-steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--tcrm-space-2);
+  }
+  .balance-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 767px) {
@@ -924,8 +963,7 @@ small {
     height: auto;
     min-height: 0;
   }
-  .progress-card,
-  .action-card {
+  .progress-card {
     padding: var(--tcrm-space-3);
   }
   .records-table {
@@ -947,5 +985,33 @@ small {
 .apply-form :deep(.el-form-item__error) {
   position: static;
   padding-top: var(--tcrm-space-1);
+}
+
+:global(.el-dialog.withdrawal-dialog) {
+  --el-dialog-padding-primary: 0;
+  overflow: hidden;
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+  box-shadow: var(--tcrm-shadow-overlay);
+}
+:global(.withdrawal-dialog .el-dialog__header) {
+  margin: 0;
+  padding: var(--tcrm-space-3) var(--tcrm-space-5);
+  padding-inline-end: var(--tcrm-space-6);
+  border-bottom: 1px solid var(--tcrm-color-border);
+}
+:global(.withdrawal-dialog .el-dialog__body) {
+  padding: var(--tcrm-space-4) var(--tcrm-space-5);
+  overscroll-behavior: contain;
+}
+:global(.withdrawal-dialog .el-dialog__footer) {
+  padding: var(--tcrm-space-3) var(--tcrm-space-5);
+  border-top: 1px solid var(--tcrm-color-border);
+}
+@media (max-width: 479px) {
+  :global(.withdrawal-dialog .el-dialog__body),
+  :global(.withdrawal-dialog .el-dialog__footer) {
+    padding-inline: var(--tcrm-space-3);
+  }
 }
 </style>

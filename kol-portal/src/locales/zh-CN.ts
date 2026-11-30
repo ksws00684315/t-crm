@@ -307,6 +307,8 @@ const zhCN: MessageSchema = {
     withdrawConfirm: "确认撤回这笔待审核提现申请？",
     withdrawSuccess: "提现申请已撤回。",
     minimum: "最低提现金额：{amount}",
+    currentlyWithdrawable: "当前可提现",
+    totalCommissionLabel: "累计佣金",
     availableBalance: "当前可提现：{amount}",
     occupiedBalance: "提现中：{amount}",
     frozenBalance: "冻结中：{amount}",

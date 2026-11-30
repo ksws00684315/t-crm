@@ -311,6 +311,8 @@ const enUS = {
     withdrawConfirm: "Withdraw this request while it is under review?",
     withdrawSuccess: "The request has been withdrawn.",
     minimum: "Minimum withdrawal: {amount}",
+    currentlyWithdrawable: "Currently available",
+    totalCommissionLabel: "Total commission",
     availableBalance: "Withdrawable: {amount}",
     occupiedBalance: "Withdrawing: {amount}",
     frozenBalance: "Frozen: {amount}",
