@@ -1,5 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import ElementPlus, { ElDialog, ElMessageBox, ElSelect } from "element-plus";
+import ElementPlus, { ElDialog, ElMessageBox } from "element-plus";
 import { createPinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/api/creator";
@@ -70,7 +70,9 @@ beforeEach(() => {
       account: "p***@example.test",
       holderName: "Creator",
       currency: "USD",
-      network: null
+      network: null,
+      defaultAccount: true,
+      maskedAccount: "p***@example.test"
     }
   ]);
 });
@@ -185,20 +187,66 @@ describe("withdrawal field validation (task 104)", () => {
     expect(wrapper.find(".el-dialog .el-alert").exists()).toBe(false);
   });
 
-  it("shows a recipient error under the field when no account is selected", async () => {
+  it("defaults to the full available amount and requires PayPal details without a default", async () => {
+    vi.mocked(api.getWithdrawalAccounts).mockResolvedValue([]);
     await page();
     await apply();
-    const recipient = wrapper
-      .findAllComponents(ElSelect)
-      .find(select => select.attributes("data-test") === "withdrawal-recipient");
-    if (!recipient) throw new Error("Recipient selector was not rendered");
-    recipient.vm.$emit("update:modelValue", "");
-    await flushPromises();
+    expect((wrapper.get('[data-test="withdrawal-amount"]').element as HTMLInputElement).value).toBe(
+      "1000.00"
+    );
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-test="withdrawal-recipient"]').exists()).toBe(false);
+    await wrapper.get('[data-test="withdrawal-account"]').setValue("creator@example.test");
+    await wrapper.get('[data-test="withdrawal-holder"]').setValue("Creator");
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeUndefined();
     await submit("250.00");
-    await settleErrors();
-    const field = wrapper.get('[data-test="withdrawal-recipient-field"]');
-    expect(field.text()).toContain(enUS.funds.accountRequired);
-    expect(field.classes()).toContain("is-error");
+    expect(api.submitWithdrawal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: "250.00",
+        account: {
+          type: "PAYPAL",
+          account: "creator@example.test",
+          holder: "Creator",
+          currency: "USD"
+        }
+      })
+    );
+  });
+
+  it("starts with the default recipient and lets the creator switch or enter new details", async () => {
+    const [defaultOption] = await api.getWithdrawalAccounts();
+    vi.mocked(api.getWithdrawalAccounts).mockResolvedValue([
+      {
+        ...defaultOption,
+        id: "11",
+        defaultAccount: false,
+        accountType: "USDT",
+        maskedAccount: "TDe****5Hj4",
+        network: "TRC20"
+      },
+      defaultOption
+    ]);
+    await page();
+    await apply();
+    expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
+      "PayPal · p***@example.test"
+    );
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(false);
+    const toggle = wrapper.get('[data-test="withdrawal-switch-account"]');
+    await toggle.trigger("click");
+    await wrapper.get('#withdrawal-account-choices input[value="11"]').setValue();
+    expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
+      "USDT · TDe****5Hj4"
+    );
+    await toggle.trigger("click");
+    await wrapper.get('#withdrawal-account-choices input[value="manual"]').setValue();
+    expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
+      enUS.funds.newAccountHeading
+    );
+    expect(wrapper.get('[data-test="withdrawal-account"]').exists()).toBe(true);
+    expect((wrapper.get('[data-test="withdrawal-amount"]').element as HTMLInputElement).value).toBe(
+      "1000.00"
+    );
   });
 });
 
@@ -329,7 +377,8 @@ describe("creator withdrawal application", () => {
     await wrapper.get('[data-test="withdrawal-account-type"] input[value="USDT"]').setValue();
     await flushPromises();
     await wrapper.get('[data-test="withdrawal-account"]').setValue("T1234567890");
-    await wrapper.get('[data-test="withdrawal-holder"]').setValue("Creator");
+    expect(wrapper.find('[data-test="withdrawal-holder"]').exists()).toBe(false);
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeDefined();
     const input = wrapper.get('[data-test="withdrawal-qr"] input[type="file"]');
     const file = new File(["png"], "t60-qr.png", { type: "image/png" });
     Object.defineProperty(input.element, "files", { value: [file] });
@@ -346,7 +395,6 @@ describe("creator withdrawal application", () => {
         account: {
           type: "USDT",
           account: "T1234567890",
-          holder: "Creator",
           network: "TRC20",
           qrFileId: "9007199254740993"
         }

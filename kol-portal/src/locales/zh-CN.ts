@@ -265,6 +265,19 @@ const zhCN: MessageSchema = {
     }
   },
   funds: {
+    withdrawalAmount: "提现金额",
+    receiptInformation: "收款信息",
+    newAccountHeading: "使用新账户收款",
+    useNewAccount: "使用新收款账户",
+    collapseAccounts: "收起列表",
+    switchOrAddAccount: "切换 / 新增账户",
+    paypalEmailPlaceholder: "请输入 PayPal 邮箱",
+    usdtAddressPlaceholder: "请输入 USDT 收款地址",
+    payoutCurrency: "收款币种",
+    addNote: "+ 添加备注（选填）",
+    confirmAmount: "确认提现 {amount}",
+    amountAboveAvailable: "提现金额不能超过可提现余额 {available}",
+
     belowMinimum: "未满门槛",
     shortfall: "满 {minimum} 可提现，还差 {difference}",
     minimumProgress: "提现门槛进度",

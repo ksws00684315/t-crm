@@ -551,13 +551,22 @@ public class WithdrawalService {
                             account.getCurrency(),
                             account.getUsdtNetwork() == null
                                 ? null
-                                : account.getUsdtNetwork().name()))
+                                : account.getUsdtNetwork().name(),
+                            Boolean.TRUE.equals(account.getIsDefault()),
+                            account.getAccountMasked()))
                 .toList());
   }
 
   /** One referenceable approved account of the signed-in creator. */
   public record RecipientOption(
-      Long id, String type, String account, String holder, String currency, String network) {}
+      Long id,
+      String type,
+      String account,
+      String holder,
+      String currency,
+      String network,
+      boolean defaultAccount,
+      String maskedAccount) {}
 
   /** The creator's own applications, newest first. */
   @Transactional(readOnly = true)

@@ -402,6 +402,8 @@ export interface WithdrawalAccountOption {
   holderName: string | null;
   currency: string | null;
   network: string | null;
+  defaultAccount?: boolean;
+  maskedAccount?: string | null;
 }
 
 export interface WithdrawalRecord {
@@ -492,7 +494,9 @@ export function getWithdrawalAccounts() {
         account: "a***@mail.com",
         holderName: "Demo Creator",
         currency: "USD",
-        network: null
+        network: null,
+        defaultAccount: true,
+        maskedAccount: "a***@mail.com"
       }
     ]);
   return http
@@ -504,6 +508,8 @@ export function getWithdrawalAccounts() {
         holder: string | null;
         currency: string | null;
         network: string | null;
+        defaultAccount?: boolean;
+        maskedAccount?: string | null;
       }[]
     >({
       method: "GET",
@@ -516,7 +522,9 @@ export function getWithdrawalAccounts() {
         account: row.account,
         holderName: row.holder,
         currency: row.currency,
-        network: row.network
+        network: row.network,
+        defaultAccount: row.defaultAccount,
+        maskedAccount: row.maskedAccount
       }))
     );
 }
@@ -545,7 +553,7 @@ export function submitWithdrawal(data: {
     account: string;
     currency?: string;
     network?: string;
-    holder: string;
+    holder?: string;
     qrFileId?: string;
   };
   note: string;

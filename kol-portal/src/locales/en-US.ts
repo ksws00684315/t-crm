@@ -269,6 +269,19 @@ const enUS = {
     }
   },
   funds: {
+    withdrawalAmount: "Withdrawal amount",
+    receiptInformation: "Payout information",
+    newAccountHeading: "Receiving with a new account",
+    useNewAccount: "Use a new payout account",
+    collapseAccounts: "Hide accounts",
+    switchOrAddAccount: "Switch / add account",
+    paypalEmailPlaceholder: "Enter your PayPal email",
+    usdtAddressPlaceholder: "Enter your USDT payout address",
+    payoutCurrency: "Payout currency",
+    addNote: "+ Add a note (optional)",
+    confirmAmount: "Confirm {amount} withdrawal",
+    amountAboveAvailable: "Withdrawal cannot exceed the available balance of {available}",
+
     belowMinimum: "Below minimum",
     shortfall: "Minimum {minimum}. Still needed: {difference}",
     minimumProgress: "Progress toward the withdrawal minimum",

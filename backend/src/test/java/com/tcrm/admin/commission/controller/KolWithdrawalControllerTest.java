@@ -71,7 +71,16 @@ class KolWithdrawalControllerTest {
   void shouldListRecipientOptions_withContractFieldNames() throws Exception {
     when(withdrawals.recipientOptions(9L, 22L))
         .thenReturn(
-            List.of(new RecipientOption(31L, "PAYPAL", "cr@example.com", "Creator", "USD", null)));
+            List.of(
+                new RecipientOption(
+                    31L,
+                    "PAYPAL",
+                    "cr@example.com",
+                    "Creator",
+                    "USD",
+                    null,
+                    true,
+                    "cr***@example.com")));
     mvc.perform(get(BASE + "/recipient-options").header(KolMvcSupport.TOKEN_HEADER, token()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data[0].id").value("31"))
@@ -79,7 +88,9 @@ class KolWithdrawalControllerTest {
         .andExpect(jsonPath("$.data[0].account").value("cr@example.com"))
         .andExpect(jsonPath("$.data[0].holder").value("Creator"))
         .andExpect(jsonPath("$.data[0].currency").value("USD"))
-        .andExpect(jsonPath("$.data[0].network").doesNotExist());
+        .andExpect(jsonPath("$.data[0].network").doesNotExist())
+        .andExpect(jsonPath("$.data[0].defaultAccount").value(true))
+        .andExpect(jsonPath("$.data[0].maskedAccount").value("cr***@example.com"));
   }
 
   @Test
@@ -132,6 +143,25 @@ class KolWithdrawalControllerTest {
         .andExpect(jsonPath("$.data.payment.voucher").value("881"))
         .andExpect(jsonPath("$.data.financeNote").doesNotExist())
         .andExpect(jsonPath("$.data.payment.financeNote").doesNotExist());
+  }
+
+  @Test
+  void shouldFillUsdtHolderFromCreatorProfile() throws Exception {
+    when(withdrawals.apply(any(), any())).thenReturn(detail());
+    mvc.perform(
+            post(BASE)
+                .header(KolMvcSupport.TOKEN_HEADER, token())
+                .contentType("application/json")
+                .content(
+                    """
+                    {"idempotencyKey":"7565e681-dfd4-48bb-9f83-82e66cbb04ad","amount":"240.00",
+                     "account":{"type":"USDT","account":"TPreviewAddress","network":"TRC20","qrFileId":42}}
+                    """))
+        .andExpect(status().isOk());
+    var command = org.mockito.ArgumentCaptor.forClass(ApplyCommand.class);
+    verify(withdrawals).apply(any(), command.capture());
+    assertThat(command.getValue().account().holder()).isEqualTo("Creator");
+    assertThat(command.getValue().account().qrFileId()).isEqualTo(42L);
   }
 
   @Test

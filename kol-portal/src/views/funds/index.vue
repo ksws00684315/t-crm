@@ -46,11 +46,12 @@ const size = ref(20);
 const total = ref(0);
 const applyVisible = ref(false);
 const accountsVisible = ref(false);
+const accountChoicesVisible = ref(false);
 const submitting = ref(false);
 const limitsLoading = ref(false);
 const qrUploading = ref(false);
 const applyError = ref("");
-const applyFieldErrors = reactive({ amount: "", recipient: "", account: "", holder: "", qr: "" });
+const applyFieldErrors = reactive({ amount: "", qr: "" });
 let submittedPayload = "";
 let idempotencyKey = "";
 const form = reactive({
@@ -67,12 +68,54 @@ const form = reactive({
 });
 const manualAccount = computed(() => form.payoutAccountId === "manual");
 const money = (value: string, currency = "CNY") => formatMoney(value, currency);
-function clearApplyErrors() {
-  Object.assign(applyFieldErrors, { amount: "", recipient: "", account: "", holder: "", qr: "" });
+const selectedAccount = computed(() =>
+  accounts.value.find(account => account.id === form.payoutAccountId)
+);
+const validManualAccount = computed(() =>
+  form.type === "PAYPAL"
+    ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.account.trim()) &&
+      Boolean(form.currency && form.holder.trim())
+    : /^[A-Za-z0-9]{3,128}$/.test(form.account.trim()) && Boolean(form.network && form.qrFileId)
+);
+const recipientReady = computed(() =>
+  manualAccount.value ? validManualAccount.value : Boolean(selectedAccount.value)
+);
+const amountCents = computed(() =>
+  /^\d+(\.\d{1,2})?$/.test(form.amount.trim()) ? moneyCents(form.amount.trim()) : null
+);
+const confirmationAmount = computed(() =>
+  amountCents.value !== null && amountCents.value > 0n ? money(centsMoney(amountCents.value)) : ""
+);
+function accountName(account: WithdrawalAccountOption) {
+  const method = account.accountType === "PAYPAL" ? "PayPal" : "USDT";
+  const recipient = account.maskedAccount || "••••";
+  return `${method} · ${recipient}${account.holderName ? ` (${account.holderName})` : ""}`;
 }
-watch(() => [form.amount, form.payoutAccountId, form.account, form.holder], clearApplyErrors, {
-  flush: "sync"
-});
+
+function selectRecipient(id: string) {
+  form.payoutAccountId = id;
+  accountChoicesVisible.value = false;
+}
+
+watch(
+  () => form.type,
+  () => {
+    form.account = "";
+    form.qrFileId = "";
+    applyFieldErrors.qr = "";
+  }
+);
+
+function clearApplyErrors() {
+  Object.assign(applyFieldErrors, { amount: "", qr: "" });
+}
+watch(
+  () => form.amount,
+  () => {
+    applyFieldErrors.amount = "";
+  },
+  { flush: "sync" }
+);
 /** Column floors per language (规范 11 §2): long English labels get more room, nothing wraps. */
 const columns = computed<DataColumn[]>(() => {
   const zh = locale.value === "zh-CN";
@@ -173,7 +216,7 @@ async function refreshWithdrawalAccounts() {
     if (!applyVisible.value) return;
     accounts.value = options;
     if (!manualAccount.value && !options.some(account => account.id === form.payoutAccountId)) {
-      form.payoutAccountId = options[0]?.id ?? "manual";
+      selectRecipient(options.find(account => account.defaultAccount)?.id ?? "manual");
     }
   } catch {
     // Submission still validates the current selection if the list cannot be refreshed.
@@ -186,6 +229,7 @@ async function openApply(previousId = "", previousAmount = "") {
   clearApplyErrors();
   conditions.value = null;
   accounts.value = [];
+  accountChoicesVisible.value = false;
   applyVisible.value = true;
   limitsLoading.value = true;
   submittedPayload = "";
@@ -206,9 +250,9 @@ async function openApply(previousId = "", previousAmount = "") {
     const [limits, options] = await Promise.all([loadConditions(), getWithdrawalAccounts()]);
     conditions.value = limits;
     accounts.value = options;
-    form.payoutAccountId = options.find(option => option.id)?.id ?? "manual";
+    selectRecipient(options.find(option => option.defaultAccount)?.id ?? "manual");
     form.previousId = previousId;
-    form.amount = previousAmount;
+    form.amount = previousAmount || limits.available;
   } catch (error) {
     applyError.value = errorMessage(error, "funds.loadFailed");
   } finally {
@@ -227,6 +271,7 @@ async function pickQr(uploadFile: UploadFile) {
     applyFieldErrors.qr = t(check === "type" ? "errors.FILE_INVALID" : "errors.FILE_TOO_LARGE");
     return;
   }
+  form.qrFileId = "";
   qrUploading.value = true;
   try {
     form.qrFileId = (await uploadQrFile(file)).fileId;
@@ -240,55 +285,36 @@ async function submit() {
   if (submitting.value || qrUploading.value || limitsLoading.value || !conditions.value) return;
   applyError.value = "";
   clearApplyErrors();
-  const normalized = form.amount.trim();
-  const validAmount = /^\d+(\.\d{1,2})?$/.test(normalized);
-  const cents = validAmount
-    ? BigInt(normalized.split(".")[0]) * 100n +
-      BigInt(((normalized.split(".")[1] ?? "") + "00").slice(0, 2))
-    : 0n;
-  const minimum = (conditions.value?.minimum ?? "0.00").split(".");
-  const minimumCents = BigInt(minimum[0]) * 100n + BigInt(((minimum[1] ?? "") + "00").slice(0, 2));
-  if (!validAmount || cents <= 0n || cents < minimumCents) {
+  const cents = amountCents.value;
+  if (cents === null || cents <= 0n || cents < moneyCents(conditions.value.minimum)) {
     applyFieldErrors.amount = t("funds.amountInvalid", {
-      minimum: money(conditions.value?.minimum ?? "0", conditions.value?.currency ?? "CNY")
+      minimum: money(conditions.value.minimum)
     });
     return;
   }
-  if (!form.payoutAccountId) {
-    applyFieldErrors.recipient = t("funds.accountRequired");
+  if (cents > moneyCents(conditions.value.available)) {
+    applyFieldErrors.amount = t("funds.amountAboveAvailable", {
+      available: money(conditions.value.available)
+    });
     return;
   }
+  if (!recipientReady.value) return;
   if (conditions.value?.canApply === false) {
     applyError.value = conditionBlockMessage.value;
     return;
   }
-  if (manualAccount.value) {
-    const accountValid =
-      form.type === "PAYPAL"
-        ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.account.trim()) && Boolean(form.currency)
-        : /^[A-Za-z0-9]{3,128}$/.test(form.account.trim()) && Boolean(form.network);
-    if (!accountValid) {
-      applyFieldErrors.account = t("funds.accountRequired");
-      return;
-    }
-    if (!form.holder.trim()) {
-      applyFieldErrors.holder = t("funds.accountRequired");
-      return;
-    }
-  }
   submitting.value = true;
   try {
     const payload = {
-      amount: `${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`,
+      amount: centsMoney(cents),
       ...(manualAccount.value
         ? {
             account: {
               type: form.type,
               account: form.account.trim(),
-              holder: form.holder.trim(),
               ...(form.type === "PAYPAL"
-                ? { currency: form.currency }
-                : { network: form.network, ...(form.qrFileId ? { qrFileId: form.qrFileId } : {}) })
+                ? { currency: form.currency, holder: form.holder.trim() }
+                : { network: form.network, qrFileId: form.qrFileId })
             }
           }
         : { payoutAccountId: form.payoutAccountId }),
@@ -658,13 +684,14 @@ onMounted(load);
           />
         </div>
         <el-form-item
+          class="amount-card"
           for="withdrawal-amount"
           :error="applyFieldErrors.amount || undefined"
           data-test="withdrawal-amount-field"
         >
           <template #label>
             <span class="amount-label">
-              {{ t("funds.amount") }}
+              {{ t("funds.withdrawalAmount") }}
               <small v-if="conditions">
                 {{ t("funds.currentlyWithdrawable") }}
                 <strong
@@ -680,7 +707,7 @@ onMounted(load);
             class="withdrawal-amount"
             data-test="withdrawal-amount"
           >
-            <template #prefix>{{ conditions?.currency ?? "CNY" }}</template>
+            <template #prefix>¥</template>
             <template v-if="conditions" #suffix>
               <el-button
                 link
@@ -696,96 +723,126 @@ onMounted(load);
             t("funds.minimum", { amount: money(conditions.minimum, conditions.currency) })
           }}</small>
         </el-form-item>
-        <el-form-item
-          :label="t('funds.recipient')"
-          :error="applyFieldErrors.recipient || undefined"
-          data-test="withdrawal-recipient-field"
-          ><el-select
-            v-model="form.payoutAccountId"
-            :placeholder="t('funds.chooseAccount')"
-            data-test="withdrawal-recipient"
-            ><el-option :value="'manual'" :label="t('funds.manualAccount')" /><el-option
-              v-for="account in accounts"
-              :key="account.id"
-              :value="account.id"
-              :label="`${account.accountType} · ${account.account}`" /></el-select
-          ><el-button link type="primary" class="account-link" @click="accountsVisible = true">{{
-            t("funds.manageAccounts")
-          }}</el-button></el-form-item
-        >
-        <div v-if="manualAccount" class="manual-account">
-          <el-form-item :label="t('funds.accountType')">
-            <el-radio-group
-              v-model="form.type"
-              class="method-picker"
-              data-test="withdrawal-account-type"
+        <section class="receipt-section" aria-labelledby="receipt-title">
+          <h3 id="receipt-title">{{ t("funds.receiptInformation") }}</h3>
+          <div v-if="accounts.length" class="recipient-summary" data-test="withdrawal-recipient">
+            <span class="recipient-icon" aria-hidden="true">
+              {{ selectedAccount ? (selectedAccount.accountType === "PAYPAL" ? "PP" : "₮") : "+" }}
+            </span>
+            <div class="recipient-summary__name">
+              <strong>{{
+                selectedAccount ? accountName(selectedAccount) : t("funds.newAccountHeading")
+              }}</strong>
+              <el-tag v-if="selectedAccount?.defaultAccount" size="small" type="success">
+                {{ t("payoutAccounts.defaultTag") }}
+              </el-tag>
+            </div>
+            <el-button
+              link
+              type="primary"
+              data-test="withdrawal-switch-account"
+              :disabled="qrUploading"
+              :aria-expanded="accountChoicesVisible"
+              aria-controls="withdrawal-account-choices"
+              @click="accountChoicesVisible = !accountChoicesVisible"
             >
-              <el-radio-button value="PAYPAL">PayPal</el-radio-button>
-              <el-radio-button value="USDT">USDT</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item
-            :label="form.type === 'PAYPAL' ? t('funds.paypalEmail') : t('funds.usdtAddress')"
-            :error="applyFieldErrors.account || undefined"
+              {{ t(accountChoicesVisible ? "funds.collapseAccounts" : "funds.switchOrAddAccount") }}
+            </el-button>
+          </div>
+          <el-radio-group
+            v-if="accountChoicesVisible && accounts.length"
+            id="withdrawal-account-choices"
+            class="account-choices"
+            :model-value="form.payoutAccountId"
+            :aria-label="t('funds.receiptInformation')"
+            @update:model-value="selectRecipient(String($event))"
           >
-            <el-input
-              v-model="form.account"
-              autocomplete="off"
-              maxlength="128"
-              data-test="withdrawal-account"
-            />
-          </el-form-item>
-          <el-form-item :label="t('funds.holder')" :error="applyFieldErrors.holder || undefined"
-            ><el-input v-model="form.holder" maxlength="64" data-test="withdrawal-holder"
-          /></el-form-item>
-          <el-form-item v-if="form.type === 'PAYPAL'" :label="t('funds.currency')">
-            <el-select v-model="form.currency">
-              <el-option
-                v-for="currency in ['USD', 'EUR', 'GBP', 'CNY']"
-                :key="currency"
-                :value="currency"
-                :label="currency"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item v-else :label="t('funds.network')">
-            <el-select v-model="form.network">
-              <el-option
-                v-for="network in ['TRC20', 'ERC20', 'BEP20', 'SOL', 'TON']"
-                :key="network"
-                :value="network"
-                :label="network"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item
-            v-if="form.type === 'USDT'"
-            :label="t('payoutAccounts.form.qr')"
-            :error="applyFieldErrors.qr || undefined"
-          >
-            <el-upload
-              :auto-upload="false"
-              :show-file-list="false"
-              accept="image/png,image/jpeg"
-              :disabled="qrUploading || submitting"
-              data-test="withdrawal-qr"
-              @change="pickQr"
-            >
-              <el-button
-                :loading="qrUploading"
-                :disabled="submitting"
-                data-test="withdrawal-qr-pick"
+            <el-radio v-for="account in accounts" :key="account.id" :value="account.id">
+              {{ accountName(account) }}
+            </el-radio>
+            <el-radio value="manual">{{ t("funds.useNewAccount") }}</el-radio>
+          </el-radio-group>
+          <div v-if="manualAccount" class="manual-account">
+            <el-form-item :label="t('funds.accountType')">
+              <el-radio-group
+                v-model="form.type"
+                class="method-picker"
+                :disabled="qrUploading"
+                data-test="withdrawal-account-type"
               >
-                <el-icon v-if="!qrUploading"><Plus /></el-icon>
-                {{ t("payoutAccounts.form.qrAdd") }}
-              </el-button>
-            </el-upload>
-            <small>{{ t("payoutAccounts.form.qrHint") }}</small>
-            <el-tag v-if="form.qrFileId" type="success">{{ t("account.qrUploaded") }}</el-tag>
-          </el-form-item>
-        </div>
+                <el-radio-button value="PAYPAL">PayPal</el-radio-button>
+                <el-radio-button value="USDT">USDT</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item
+              :label="form.type === 'PAYPAL' ? t('funds.paypalEmail') : t('funds.usdtAddress')"
+            >
+              <el-input
+                v-model="form.account"
+                autocomplete="off"
+                maxlength="128"
+                :placeholder="
+                  t(
+                    form.type === 'PAYPAL'
+                      ? 'funds.paypalEmailPlaceholder'
+                      : 'funds.usdtAddressPlaceholder'
+                  )
+                "
+                data-test="withdrawal-account"
+              />
+            </el-form-item>
+            <el-form-item v-if="form.type === 'PAYPAL'" :label="t('funds.holder')"
+              ><el-input v-model="form.holder" maxlength="64" data-test="withdrawal-holder"
+            /></el-form-item>
+            <el-form-item v-if="form.type === 'PAYPAL'" :label="t('funds.payoutCurrency')">
+              <el-select v-model="form.currency">
+                <el-option
+                  v-for="currency in ['USD', 'EUR', 'GBP', 'CNY']"
+                  :key="currency"
+                  :value="currency"
+                  :label="currency"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item v-else :label="t('funds.network')">
+              <el-select v-model="form.network">
+                <el-option
+                  v-for="network in ['TRC20', 'ERC20', 'BEP20', 'SOL', 'TON']"
+                  :key="network"
+                  :value="network"
+                  :label="network"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item
+              v-if="form.type === 'USDT'"
+              :label="t('payoutAccounts.form.qr')"
+              :error="applyFieldErrors.qr || undefined"
+            >
+              <el-upload
+                :auto-upload="false"
+                :show-file-list="false"
+                accept="image/png,image/jpeg"
+                :disabled="qrUploading || submitting"
+                data-test="withdrawal-qr"
+                @change="pickQr"
+              >
+                <el-button
+                  :loading="qrUploading"
+                  :disabled="submitting"
+                  data-test="withdrawal-qr-pick"
+                >
+                  <el-icon v-if="!qrUploading"><Plus /></el-icon>
+                  {{ t("payoutAccounts.form.qrAdd") }}
+                </el-button>
+              </el-upload>
+              <small>{{ t("payoutAccounts.form.qrHint") }}</small>
+              <el-tag v-if="form.qrFileId" type="success">{{ t("account.qrUploaded") }}</el-tag>
+            </el-form-item>
+          </div>
+        </section>
         <details class="withdrawal-note">
-          <summary>{{ t("funds.note") }}</summary>
+          <summary>{{ t("funds.addNote") }}</summary>
           <el-input
             v-model="form.note"
             :aria-label="t('funds.note')"
@@ -802,10 +859,16 @@ onMounted(load);
         ><el-button
           type="primary"
           :loading="submitting"
-          :disabled="!conditions || !conditions.canApply || limitsLoading || qrUploading"
+          :disabled="
+            !conditions?.canApply || !recipientReady || limitsLoading || qrUploading || submitting
+          "
           data-test="submit-withdrawal"
           @click="submit"
-          >{{ t("funds.submit") }}</el-button
+          >{{
+            confirmationAmount
+              ? t("funds.confirmAmount", { amount: confirmationAmount })
+              : t("funds.submit")
+          }}</el-button
         ></template
       >
     </el-dialog>
@@ -1001,11 +1064,87 @@ h1 {
 .conditions-summary .el-alert {
   margin-bottom: var(--tcrm-space-3);
 }
-.withdrawal-amount :deep(.el-input__wrapper) {
-  min-height: 44px;
+.amount-card {
+  padding: var(--tcrm-space-3);
+  border: 1px solid color-mix(in srgb, var(--tcrm-color-primary) 15%, var(--tcrm-color-border));
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-order-band);
+}
+.amount-label {
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+.amount-label strong {
+  color: var(--tcrm-color-primary-text);
+}
+.receipt-section {
+  display: grid;
+  gap: var(--tcrm-space-2);
+  margin-bottom: var(--tcrm-space-3);
+}
+.receipt-section h3 {
+  margin: 0;
+}
+.recipient-summary,
+.account-choices {
+  padding: var(--tcrm-space-3);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-control);
   background: var(--tcrm-color-page);
 }
+.recipient-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.recipient-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: var(--tcrm-radius-control);
+  background: var(--tcrm-color-primary);
+  color: var(--tcrm-color-on-primary);
+  font-weight: 600;
+}
+.recipient-summary__name {
+  flex: 1 1 180px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-choices {
+  display: grid;
+  width: 100%;
+  gap: var(--tcrm-space-1);
+}
+.account-choices :deep(.el-radio) {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 36px;
+  margin: 0;
+  padding: var(--tcrm-space-1) var(--tcrm-space-2);
+  border-radius: var(--tcrm-radius-control);
+}
+.account-choices :deep(.el-radio.is-checked) {
+  background: var(--tcrm-color-card);
+}
+.account-choices :deep(.el-radio__label) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.withdrawal-amount :deep(.el-input__wrapper) {
+  min-height: 44px;
+  background: var(--tcrm-color-card);
+}
 .withdrawal-amount :deep(.el-input__inner) {
+  font-size: var(--tcrm-font-size-amount-detail) !important;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1022,16 +1161,13 @@ h1 {
   margin-bottom: var(--tcrm-space-3);
 }
 .manual-account {
-  margin-bottom: var(--tcrm-space-3);
   padding: var(--tcrm-space-3) var(--tcrm-space-3) 0;
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-control);
   background: var(--tcrm-color-page);
 }
 .method-picker {
-  display: grid;
-  width: 100%;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
   gap: var(--tcrm-space-2);
 }
 .method-picker :deep(.el-radio-button__inner) {
@@ -1039,6 +1175,11 @@ h1 {
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-control);
   box-shadow: none;
+}
+.method-picker :deep(.el-radio-button.is-active .el-radio-button__inner) {
+  border-color: var(--tcrm-color-primary);
+  background: var(--tcrm-color-card);
+  color: var(--tcrm-color-primary-text);
 }
 .withdrawal-note summary {
   cursor: pointer;
@@ -1100,15 +1241,6 @@ h1 {
   padding: var(--tcrm-space-6);
   text-align: center;
   color: var(--tcrm-color-text-secondary);
-}
-.account-link {
-  margin-top: var(--tcrm-space-2);
-  color: var(--tcrm-color-primary-text);
-  text-decoration: none;
-}
-.account-link:hover,
-.account-link:focus-visible {
-  text-decoration: underline;
 }
 .el-alert {
   margin-bottom: var(--tcrm-space-3);
