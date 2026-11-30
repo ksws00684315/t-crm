@@ -72,13 +72,14 @@ async function page(items: PayoutAccountVO[]) {
   return mountPage();
 }
 
-async function mountPage() {
+async function mountPage(embedded = false) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useLocaleStore().setLocale("en-US");
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push("/payout-accounts");
   const wrapper = mount(PayoutAccountsPage, {
+    props: { embedded },
     attachTo: document.body,
     global: { plugins: [ElementPlus, i18n, pinia, router] }
   });
@@ -108,6 +109,19 @@ describe("payout accounts page", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("添加 PayPal 或 USDT 账户，用于接收提现款项。");
     expect(wrapper.text()).toContain("收款账户");
+  });
+
+  it("summarizes saved accounts in the embedded manager with masked details", async () => {
+    vi.mocked(api.listPayoutAccounts).mockResolvedValue([
+      account({ defaultAccount: true, maskedAccount: "ad***@example.com" })
+    ]);
+    const wrapper = await mountPage(true);
+    const card = wrapper.get('[data-test="account-11"]');
+    expect(card.get('[data-test="type"]').text()).toBe("PayPal");
+    expect(card.get('[data-test="account"]').text()).toBe("ad***@example.com (Ada Lovelace)");
+    expect(card.get('[data-test="default-tag"]').text()).toBe("Default account");
+    expect(card.get('[data-test="disable"]').text()).toBe("Delete");
+    expect(card.find('[data-test="submitted-at"]').exists()).toBe(false);
   });
 
   it("renders each account card with type, full account and only the default tag", async () => {

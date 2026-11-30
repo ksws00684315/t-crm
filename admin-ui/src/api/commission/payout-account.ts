@@ -12,7 +12,7 @@ export interface PayoutAccountRowVO {
   holderName: string | null;
   /** PayPal only (task 25, R18): ISO 4217, null for USDT. */
   currency: string | null;
-  network: "TRC20" | "ERC20" | "BEP20" | "SOL" | "TON" | null;
+  network: string | null;
   qrFileId: string | null;
   /** Accounts are in effect at once (task 82); PENDING and REJECTED are history only. */
   status: "PENDING" | "APPROVED" | "REJECTED" | "DISABLED";

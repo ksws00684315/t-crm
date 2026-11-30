@@ -1,5 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import ElementPlus, { ElOption, ElSelect } from "element-plus";
+import ElementPlus from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/locales";
@@ -72,10 +72,7 @@ async function chooseType(wrapper: VueWrapper, value: "PAYPAL" | "USDT") {
 }
 
 async function chooseNetwork(wrapper: VueWrapper, value: string) {
-  const select = wrapper.findAllComponents(ElSelect)[0];
-  if (!select) throw new Error("network select was not rendered");
-  select.vm.$emit("update:model-value", value);
-  await flushPromises();
+  await wrapper.get('input[data-test="network-input"]').setValue(value);
 }
 
 async function submit(wrapper: VueWrapper) {
@@ -152,14 +149,9 @@ describe("payout account dialog", () => {
     expect((wrapper.get("#payout-account").element as HTMLInputElement).value).toBe("");
   });
 
-  it("validates the USDT fields and offers the five networks", async () => {
+  it("validates the USDT fields and accepts a hand-entered network", async () => {
     const wrapper = await openDialog(null);
     await chooseType(wrapper, "USDT");
-
-    const networks = wrapper
-      .findAllComponents(ElOption)
-      .map(option => String(option.props("value")));
-    expect(networks).toEqual(["TRC20", "ERC20", "BEP20", "SOL", "TON"]);
 
     await wrapper.get("#payout-account").setValue("TQ5x K9aZ");
     await submit(wrapper);
@@ -167,14 +159,14 @@ describe("payout account dialog", () => {
 
     await wrapper.get("#payout-account").setValue("TQ5xK9aZPn7vQm");
     await submit(wrapper);
-    expect(wrapper.text()).toContain("Choose the network.");
+    expect(wrapper.text()).toContain("Enter a valid network name, up to 16 characters.");
 
-    await chooseNetwork(wrapper, "TRC20");
+    await chooseNetwork(wrapper, "Polygon PoS");
     await submit(wrapper);
     expect(api.createPayoutAccount).toHaveBeenCalledWith({
       accountType: "USDT",
       account: "TQ5xK9aZPn7vQm",
-      network: "TRC20"
+      network: "Polygon PoS"
     });
   });
 
@@ -288,23 +280,17 @@ describe("payout account dialog", () => {
     expect(wrapper.emitted("saved")).toBeUndefined();
   });
 
-  it("offers PayPal currencies with USD default and sends the chosen one (task 25b)", async () => {
+  it("defaults PayPal to USD and accepts other three-letter currency codes", async () => {
     const wrapper = await openDialog(null);
     await chooseType(wrapper, "PAYPAL");
-    const currencySelect = wrapper
-      .findAllComponents(ElSelect)
-      .find(item => item.find('[data-test="currency-input"]').exists());
-    expect(currencySelect).toBeDefined();
-    expect(currencySelect!.props("modelValue")).toBe("USD");
-    expect(
-      currencySelect!.findAllComponents(ElOption).map(option => String(option.props("value")))
-    ).toEqual(["USD", "EUR", "GBP", "CNY"]);
-    // The default is USD, and the payload always carries a currency for PayPal.
+    const currencyInput = wrapper.get('input[data-test="currency-input"]');
+    expect((currencyInput.element as HTMLInputElement).value).toBe("USD");
+    await currencyInput.setValue("cad");
     await wrapper.get("#payout-account").setValue("ada@example.com");
     await wrapper.get("#payout-holder").setValue("Ada");
     await submit(wrapper);
     expect(api.createPayoutAccount).toHaveBeenCalledWith(
-      expect.objectContaining({ accountType: "PAYPAL", currency: "USD" })
+      expect.objectContaining({ accountType: "PAYPAL", currency: "CAD" })
     );
   });
 });

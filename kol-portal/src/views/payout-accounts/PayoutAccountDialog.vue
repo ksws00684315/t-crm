@@ -11,7 +11,7 @@ import {
 } from "@/api/payout-account";
 import type { PayoutAccountVO } from "@/api/payout-account";
 import { ApiError } from "@/utils/http/error";
-import { checkQrFile, USDT_NETWORKS, type UsdtNetwork } from "@/utils/payout-account";
+import { checkQrFile, PAYOUT_CURRENCY, PAYOUT_NETWORK } from "@/utils/payout-account";
 import { useSubmission } from "@/utils/useSubmission";
 
 defineOptions({ name: "PayoutAccountDialog" });
@@ -33,15 +33,11 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const { busy, validation, failure, errorText, submit } = useSubmission();
 
-/** Currencies in the picker, USD first because it is the default. */
-const PAYPAL_CURRENCIES = ["USD", "EUR", "GBP", "CNY"] as const;
-
 const accountType = ref<"" | "PAYPAL" | "USDT">("");
 const accountValue = ref("");
 const holderName = ref("");
-/** PayPal currencies offered in the picker (task 25b §3.6); USD is the default. */
 const currency = ref("USD");
-const network = ref<"" | UsdtNetwork>("");
+const network = ref("");
 const qrFileId = ref<string | null>(null);
 const qrPreviewUrl = ref<string | null>(null);
 const qrInput = ref<HTMLInputElement | null>(null);
@@ -131,7 +127,7 @@ function validate(): boolean {
       validation.value = "payoutAccounts.form.holderRange";
       return false;
     }
-    if (!currency.value) {
+    if (!PAYOUT_CURRENCY.test(currency.value.trim())) {
       validation.value = "payoutAccounts.form.currencyRequired";
       return false;
     }
@@ -140,7 +136,7 @@ function validate(): boolean {
       validation.value = "payoutAccounts.form.accountPattern";
       return false;
     }
-    if (network.value === "") {
+    if (!PAYOUT_NETWORK.test(network.value.trim())) {
       validation.value = "payoutAccounts.form.networkRequired";
       return false;
     }
@@ -158,12 +154,12 @@ function save() {
             accountType: "PAYPAL" as const,
             account: trimmed,
             holderName: holderName.value.trim(),
-            currency: currency.value
+            currency: currency.value.trim().toUpperCase()
           }
         : {
             accountType: "USDT" as const,
             account: trimmed,
-            network: network.value as UsdtNetwork,
+            network: network.value.trim(),
             ...(qrFileId.value ? { qrFileId: qrFileId.value } : {})
           };
     try {
@@ -219,13 +215,29 @@ function close() {
       @submit.prevent="save"
     >
       <el-form-item :label="t('payoutAccounts.form.type')">
-        <el-radio-group v-model="accountType" data-test="type-input" :disabled="busy">
+        <el-radio-group
+          v-model="accountType"
+          class="payout-methods"
+          data-test="type-input"
+          :disabled="busy"
+        >
           <el-radio-button value="PAYPAL">{{ t("payoutAccounts.type.PAYPAL") }}</el-radio-button>
           <el-radio-button value="USDT">{{ t("payoutAccounts.type.USDT") }}</el-radio-button>
         </el-radio-group>
       </el-form-item>
 
-      <el-form-item :label="t('payoutAccounts.form.account')" for="payout-account">
+      <el-form-item
+        :label="
+          t(
+            accountType === 'PAYPAL'
+              ? 'funds.paypalEmail'
+              : accountType === 'USDT'
+                ? 'funds.usdtAddress'
+                : 'payoutAccounts.form.account'
+          )
+        "
+        for="payout-account"
+      >
         <el-input
           id="payout-account"
           v-model="accountValue"
@@ -243,37 +255,35 @@ function close() {
 
       <el-form-item
         v-if="accountType === 'PAYPAL'"
-        :label="t('payoutAccounts.form.currency')"
-        for="payout-currency"
-      >
-        <el-select
-          id="payout-currency"
-          v-model="currency"
-          data-test="currency-input"
-          :disabled="busy"
-        >
-          <el-option v-for="item in PAYPAL_CURRENCIES" :key="item" :label="item" :value="item" />
-        </el-select>
-      </el-form-item>
-
-      <el-form-item
-        v-if="accountType === 'PAYPAL'"
         :label="t('payoutAccounts.holder')"
         for="payout-holder"
       >
         <el-input id="payout-holder" v-model="holderName" maxlength="64" :disabled="busy" />
       </el-form-item>
+      <el-form-item
+        v-if="accountType === 'PAYPAL'"
+        :label="t('payoutAccounts.form.currency')"
+        for="payout-currency"
+      >
+        <el-input
+          id="payout-currency"
+          v-model="currency"
+          maxlength="3"
+          data-test="currency-input"
+          :placeholder="t('payoutAccounts.form.currencyExample')"
+          :disabled="busy"
+        />
+      </el-form-item>
 
       <template v-if="accountType === 'USDT'">
         <el-form-item :label="t('payoutAccounts.form.network')">
-          <el-select v-model="network" data-test="network-input" :disabled="busy">
-            <el-option
-              v-for="item in USDT_NETWORKS"
-              :key="item"
-              :label="t(`payoutAccounts.network.${item}`)"
-              :value="item"
-            />
-          </el-select>
+          <el-input
+            v-model="network"
+            maxlength="16"
+            data-test="network-input"
+            :placeholder="t('payoutAccounts.form.networkExample')"
+            :disabled="busy"
+          />
         </el-form-item>
 
         <el-form-item :label="t('payoutAccounts.form.qr')">
@@ -329,11 +339,26 @@ function close() {
 .el-alert {
   margin-bottom: var(--tcrm-space-4);
 }
+.inline-form {
+  padding: var(--tcrm-space-3);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-page);
+}
 .inline-form :deep(.el-form-item) {
   margin-bottom: var(--tcrm-space-3);
 }
-.el-select {
+.inline-form .payout-methods {
+  display: grid;
   width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tcrm-space-2);
+}
+.inline-form .payout-methods :deep(.el-radio-button__inner) {
+  width: 100%;
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-control);
+  box-shadow: none;
 }
 .dialog-actions {
   display: flex;

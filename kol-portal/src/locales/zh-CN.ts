@@ -275,7 +275,6 @@ const zhCN: MessageSchema = {
     usdtAddressPlaceholder: "请输入 USDT 收款地址",
     payoutCurrency: "收款币种",
     addNote: "+ 添加备注（选填）",
-    confirmAmount: "确认提现 {amount}",
     amountAboveAvailable: "提现金额不能超过可提现余额 {available}",
 
     belowMinimum: "未满门槛",
@@ -339,7 +338,7 @@ const zhCN: MessageSchema = {
     cannotApply: "当前账户暂不符合提现条件。",
     resubmit: "重新申请",
     note: "备注（可选）",
-    submit: "提交申请",
+    submit: "确认提现",
     submitFailed: "提现申请提交失败。",
     manageAccounts: "管理收款账户",
     status: {
@@ -369,6 +368,8 @@ const zhCN: MessageSchema = {
     notFound: "页面不存在"
   },
   payoutAccounts: {
+    defaultAccountLabel: "默认账户",
+    deleteAccount: "删除",
     title: "收款账户",
     create: "添加收款账户",
     createTitle: "添加收款账户",
@@ -410,9 +411,11 @@ const zhCN: MessageSchema = {
       accountPattern: "地址只能包含字母和数字。",
       holderRange: "请填写收款人（1～64 字符）。",
       currency: "币种",
-      currencyRequired: "请选择币种。",
+      currencyRequired: "请输入三位字母的币种代码。",
+      currencyExample: "例如 USD",
       network: "网络",
-      networkRequired: "请选择网络。",
+      networkRequired: "请输入有效网络名称，最多 16 个字符。",
+      networkExample: "例如 TRC20",
       qr: "二维码（可选）",
       qrAdd: "上传二维码",
       qrRemove: "移除",

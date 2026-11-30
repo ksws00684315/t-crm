@@ -1,8 +1,11 @@
-/** USDT networks the backend accepts (design §4.11); used by the form and its tests. */
+/** Preset networks offered by the profile form. */
 export const USDT_NETWORKS = ["TRC20", "ERC20", "BEP20", "SOL", "TON"] as const;
 export type UsdtNetwork = (typeof USDT_NETWORKS)[number];
 
 /** A wallet address is letters and digits only, 3–128 characters (backend `@Pattern` + `@Size`). */
+export const PAYOUT_CURRENCY = /^[A-Za-z]{3}$/;
+export const PAYOUT_NETWORK = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,15}$/;
+
 export const ALNUM_ACCOUNT = /^[0-9A-Za-z]{3,128}$/;
 
 /** Outcome of the QR pre-check; the backend still validates the file header and size. */

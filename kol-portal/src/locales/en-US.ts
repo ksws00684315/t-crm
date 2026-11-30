@@ -279,7 +279,6 @@ const enUS = {
     usdtAddressPlaceholder: "Enter your USDT payout address",
     payoutCurrency: "Payout currency",
     addNote: "+ Add a note (optional)",
-    confirmAmount: "Confirm {amount} withdrawal",
     amountAboveAvailable: "Withdrawal cannot exceed the available balance of {available}",
 
     belowMinimum: "Below minimum",
@@ -343,7 +342,7 @@ const enUS = {
     cannotApply: "This account is not currently eligible to submit a withdrawal.",
     resubmit: "Reapply",
     note: "Note (optional)",
-    submit: "Submit request",
+    submit: "Confirm withdrawal",
     submitFailed: "The withdrawal request could not be submitted.",
     manageAccounts: "Manage payout accounts",
     status: {
@@ -374,6 +373,8 @@ const enUS = {
     notFound: "Page not found"
   },
   payoutAccounts: {
+    defaultAccountLabel: "Default account",
+    deleteAccount: "Delete",
     title: "Payout accounts",
     create: "Add payout account",
     createTitle: "Add payout account",
@@ -415,9 +416,11 @@ const enUS = {
       accountPattern: "The address may contain letters and digits only.",
       holderRange: "Enter the receiver name (1–64 characters).",
       currency: "Currency",
-      currencyRequired: "Choose the currency.",
+      currencyRequired: "Enter a three-letter currency code.",
+      currencyExample: "e.g. USD",
       network: "Network",
-      networkRequired: "Choose the network.",
+      networkRequired: "Enter a valid network name, up to 16 characters.",
+      networkExample: "e.g. TRC20",
       qr: "QR code (optional)",
       qrAdd: "Upload QR code",
       qrRemove: "Remove",

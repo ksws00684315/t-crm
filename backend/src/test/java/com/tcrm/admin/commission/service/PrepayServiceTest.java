@@ -28,7 +28,6 @@ import com.tcrm.admin.commission.model.PrepayPageQuery;
 import com.tcrm.admin.commission.model.PrepayPaymentRow;
 import com.tcrm.admin.commission.model.PrepayRecipientRow;
 import com.tcrm.admin.commission.model.PrepayWrite;
-import com.tcrm.admin.commission.model.UsdtNetwork;
 import com.tcrm.admin.kol.api.KolApi;
 import com.tcrm.admin.kol.api.KolRefDTO;
 import com.tcrm.admin.security.api.AccountDTO;
@@ -1035,7 +1034,7 @@ class PrepayServiceTest {
     usdt.setId(34L);
     usdt.setAccountType(PayoutAccountType.USDT);
     usdt.setCurrency(null);
-    usdt.setUsdtNetwork(UsdtNetwork.TRC20);
+    usdt.setUsdtNetwork("TRC20");
     usdt.setAccountMasked("TQ***cdef");
     usdt.setHolderName(null);
     when(accounts.selectList(any())).thenReturn(List.of(account(), usdt));

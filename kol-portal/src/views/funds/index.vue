@@ -25,7 +25,12 @@ import { uploadQrFile } from "@/api/payout-account";
 import { formatInstant } from "@/utils/format";
 import { ApiError } from "@/utils/http/error";
 import { centsMoney, formatMoney, moneyCents } from "@/utils/money";
-import { checkQrFile } from "@/utils/payout-account";
+import {
+  ALNUM_ACCOUNT,
+  checkQrFile,
+  PAYOUT_CURRENCY,
+  PAYOUT_NETWORK
+} from "@/utils/payout-account";
 import { randomUuid } from "@/utils/uuid";
 import { isNegativeAmount, workspaceFigures } from "@/utils/workspace";
 
@@ -74,17 +79,17 @@ const selectedAccount = computed(() =>
 const validManualAccount = computed(() =>
   form.type === "PAYPAL"
     ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.account.trim()) &&
-      Boolean(form.currency && form.holder.trim())
-    : /^[A-Za-z0-9]{3,128}$/.test(form.account.trim()) && Boolean(form.network && form.qrFileId)
+      PAYOUT_CURRENCY.test(form.currency.trim()) &&
+      Boolean(form.holder.trim())
+    : ALNUM_ACCOUNT.test(form.account.trim()) &&
+      PAYOUT_NETWORK.test(form.network.trim()) &&
+      Boolean(form.qrFileId)
 );
 const recipientReady = computed(() =>
   manualAccount.value ? validManualAccount.value : Boolean(selectedAccount.value)
 );
 const amountCents = computed(() =>
   /^\d+(\.\d{1,2})?$/.test(form.amount.trim()) ? moneyCents(form.amount.trim()) : null
-);
-const confirmationAmount = computed(() =>
-  amountCents.value !== null && amountCents.value > 0n ? money(centsMoney(amountCents.value)) : ""
 );
 function accountName(account: WithdrawalAccountOption) {
   const method = account.accountType === "PAYPAL" ? "PayPal" : "USDT";
@@ -313,8 +318,8 @@ async function submit() {
               type: form.type,
               account: form.account.trim(),
               ...(form.type === "PAYPAL"
-                ? { currency: form.currency, holder: form.holder.trim() }
-                : { network: form.network, qrFileId: form.qrFileId })
+                ? { currency: form.currency.trim().toUpperCase(), holder: form.holder.trim() }
+                : { network: form.network.trim(), qrFileId: form.qrFileId })
             }
           }
         : { payoutAccountId: form.payoutAccountId }),
@@ -559,8 +564,7 @@ onMounted(load);
       >
       <!-- A comment-only slot falls back to DataTable's "0 in total". Keep a real element. -->
       <template #toolbar>
-        <span v-if="!failure" class="records-total">{{ t("table.total", { total }) }}</span>
-        <span v-else />
+        <span hidden />
       </template>
       <template #cell-orderNo="{ row }"
         ><CopyText v-if="row.orderNo" :value="row.orderNo" /><span v-else>—</span></template
@@ -798,24 +802,20 @@ onMounted(load);
               ><el-input v-model="form.holder" maxlength="64" data-test="withdrawal-holder"
             /></el-form-item>
             <el-form-item v-if="form.type === 'PAYPAL'" :label="t('funds.payoutCurrency')">
-              <el-select v-model="form.currency">
-                <el-option
-                  v-for="currency in ['USD', 'EUR', 'GBP', 'CNY']"
-                  :key="currency"
-                  :value="currency"
-                  :label="currency"
-                />
-              </el-select>
+              <el-input
+                v-model="form.currency"
+                maxlength="3"
+                :placeholder="t('payoutAccounts.form.currencyExample')"
+                data-test="withdrawal-currency"
+              />
             </el-form-item>
             <el-form-item v-else :label="t('funds.network')">
-              <el-select v-model="form.network">
-                <el-option
-                  v-for="network in ['TRC20', 'ERC20', 'BEP20', 'SOL', 'TON']"
-                  :key="network"
-                  :value="network"
-                  :label="network"
-                />
-              </el-select>
+              <el-input
+                v-model="form.network"
+                maxlength="16"
+                :placeholder="t('payoutAccounts.form.networkExample')"
+                data-test="withdrawal-network"
+              />
             </el-form-item>
             <el-form-item
               v-if="form.type === 'USDT'"
@@ -867,11 +867,7 @@ onMounted(load);
           "
           data-test="submit-withdrawal"
           @click="submit"
-          >{{
-            confirmationAmount
-              ? t("funds.confirmAmount", { amount: confirmationAmount })
-              : t("funds.submit")
-          }}</el-button
+          >{{ t("funds.submit") }}</el-button
         ></template
       >
     </el-dialog>
@@ -916,9 +912,6 @@ h1 {
   align-items: center;
   gap: var(--tcrm-space-3);
   margin-bottom: var(--tcrm-space-1);
-}
-.records-total {
-  color: var(--tcrm-color-text-secondary);
 }
 .records-table h2 {
   margin: 0;

@@ -2,7 +2,7 @@ package com.tcrm.admin.commission.controller;
 
 import com.tcrm.admin.commission.model.PayoutAccountStatus;
 import com.tcrm.admin.commission.model.PayoutAccountType;
-import com.tcrm.admin.commission.model.UsdtNetwork;
+import com.tcrm.admin.commission.service.AccountMasker;
 import com.tcrm.admin.commission.service.PayoutAccountService;
 import java.time.Instant;
 
@@ -16,13 +16,14 @@ public record KolPayoutAccountVO(
     String account,
     String holderName,
     String currency,
-    UsdtNetwork network,
+    String network,
     Long qrFileId,
     PayoutAccountStatus status,
     boolean defaultAccount,
     String rejectReason,
     Instant lastSubmittedAt,
-    Instant reviewedTime) {
+    Instant reviewedTime,
+    String maskedAccount) {
   static KolPayoutAccountVO from(PayoutAccountService.KolAccountDTO a) {
     return new KolPayoutAccountVO(
         a.id(),
@@ -36,6 +37,7 @@ public record KolPayoutAccountVO(
         a.defaultAccount(),
         a.rejectReason(),
         a.lastSubmittedAt(),
-        a.reviewedTime());
+        a.reviewedTime(),
+        AccountMasker.mask(a.account()));
   }
 }

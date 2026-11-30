@@ -203,6 +203,8 @@ describe("withdrawal field validation (task 104)", () => {
     await wrapper.get('[data-test="withdrawal-account"]').setValue("creator@example.test");
     await wrapper.get('[data-test="withdrawal-holder"]').setValue("Creator");
     expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeUndefined();
+    await wrapper.get('input[data-test="withdrawal-currency"]').setValue("cad");
+    expect(wrapper.get('[data-test="submit-withdrawal"]').text()).toBe(enUS.funds.submit);
     await submit("250.00");
     expect(api.submitWithdrawal).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,7 +213,7 @@ describe("withdrawal field validation (task 104)", () => {
           type: "PAYPAL",
           account: "creator@example.test",
           holder: "Creator",
-          currency: "USD"
+          currency: "CAD"
         }
       })
     );
@@ -381,6 +383,7 @@ describe("creator withdrawal application", () => {
     await wrapper.get('[data-test="withdrawal-account-type"] input[value="USDT"]').setValue();
     await flushPromises();
     await wrapper.get('[data-test="withdrawal-account"]').setValue("T1234567890");
+    await wrapper.get('input[data-test="withdrawal-network"]').setValue("Polygon PoS");
     expect(wrapper.find('[data-test="withdrawal-holder"]').exists()).toBe(false);
     expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeDefined();
     const input = wrapper.get('[data-test="withdrawal-qr"] input[type="file"]');
@@ -399,7 +402,7 @@ describe("creator withdrawal application", () => {
         account: {
           type: "USDT",
           account: "T1234567890",
-          network: "TRC20",
+          network: "Polygon PoS",
           qrFileId: "9007199254740993"
         }
       })

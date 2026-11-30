@@ -2,7 +2,6 @@ package com.tcrm.admin.commission.controller;
 
 import com.tcrm.admin.commission.model.PayoutAccountStatus;
 import com.tcrm.admin.commission.model.PayoutAccountType;
-import com.tcrm.admin.commission.model.UsdtNetwork;
 import com.tcrm.admin.commission.service.PayoutAccountService;
 import java.time.Instant;
 
@@ -19,7 +18,7 @@ public record AdminPayoutAccountVO(
     String accountMasked,
     String holderName,
     String currency,
-    UsdtNetwork network,
+    String network,
     Long qrFileId,
     PayoutAccountStatus status,
     boolean defaultAccount,
