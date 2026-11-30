@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, Plus } from "@element-plus/icons-vue";
+import { Plus } from "@element-plus/icons-vue";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -73,18 +73,16 @@ watch(() => [form.amount, form.payoutAccountId, form.account, form.holder], clea
 const columns = computed<DataColumn[]>(() => {
   const zh = locale.value === "zh-CN";
   return [
-    { key: "appliedAt", label: t("funds.appliedAt"), minWidth: zh ? 180 : 200 },
+    { key: "appliedAt", label: t("funds.eventTime"), align: "left", minWidth: 220 },
+    { key: "orderNo", label: t("orders.orderNo"), minWidth: 130 },
     {
       key: "applicationNo",
       align: "left" as const,
       label: t("funds.applicationNo"),
       minWidth: 210
     },
-    { key: "type", label: t("funds.type"), minWidth: zh ? 110 : 200 },
     { key: "amount", label: t("funds.amount"), minWidth: 130, amount: true },
     { key: "status", label: t("funds.statusLabel"), minWidth: zh ? 190 : 250 },
-    { key: "recipient", align: "left" as const, label: t("funds.recipient"), minWidth: 200 },
-    { key: "receivedAt", label: t("funds.receivedAt"), minWidth: zh ? 180 : 200 },
     { key: "actions", label: t("common.actions"), width: zh ? 110 : 150 }
   ];
 });
@@ -94,9 +92,8 @@ type StepKey = "frozen" | "withdrawable" | "withdrawing" | "withdrawn";
 const steps = computed<{ key: StepKey; tone: string; amount: string }[]>(() =>
   figures.value
     ? [
-        { key: "frozen", tone: "warning", amount: figures.value.frozen },
         { key: "withdrawable", tone: "success", amount: figures.value.available },
-        { key: "withdrawing", tone: "neutral", amount: figures.value.occupied },
+        { key: "frozen", tone: "warning", amount: figures.value.frozen },
         { key: "withdrawn", tone: "neutral", amount: figures.value.commissionPaid }
       ]
     : []
@@ -391,8 +388,18 @@ onMounted(load);
       <el-skeleton v-if="loading && !summary" :rows="4" animated />
       <template v-if="summary">
         <h2 id="progress-title">{{ t("funds.progressTitle") }}</h2>
+        <p
+          v-if="figures && moneyCents(figures.occupied) > 0n"
+          class="payout-banner"
+          data-test="step-withdrawing"
+        >
+          {{ t("funds.stepWithdrawing") }}
+          <strong data-test="step-withdrawing-amount"
+            ><AmountText :value="figures.occupied"
+          /></strong>
+        </p>
         <ol class="progress-steps">
-          <template v-for="(step, index) in steps" :key="step.key">
+          <template v-for="step in steps" :key="step.key">
             <li
               class="progress-step"
               :class="`progress-step--${step.tone}`"
@@ -409,9 +416,6 @@ onMounted(load);
                 ><AmountText :value="step.amount"
               /></strong>
               <span class="progress-step__caption">{{ t(stepText[step.key][1]) }}</span>
-            </li>
-            <li v-if="index < steps.length - 1" class="progress-arrow" aria-hidden="true">
-              <el-icon :size="16"><ArrowRight /></el-icon>
             </li>
           </template>
         </ol>
@@ -445,9 +449,8 @@ onMounted(load);
         <span v-if="!failure" class="records-total">{{ t("table.total", { total }) }}</span>
         <span v-else />
       </template>
-      <template #cell-appliedAt="{ row }">{{ formatInstant(row.appliedAt) }}</template>
+      <template #cell-orderNo>—</template>
       <template #cell-applicationNo="{ row }"><CopyText :value="row.applicationNo" /></template>
-      <template #cell-type="{ row }">{{ recordType(row.type) }}</template>
       <template #cell-amount="{ row }"
         ><span data-test="fund-record-amount">{{ recordAmount(row) }}</span></template
       >
@@ -456,20 +459,25 @@ onMounted(load);
           statusLabel(row.publicStatus)
         }}</el-tag></template
       >
-      <template #cell-recipient="{ row }">
-        <el-tooltip
-          v-if="row.maskedRecipient"
-          :content="t('funds.recipientMaskedHint')"
-          placement="top"
-          :trigger="['hover', 'focus']"
-        >
-          <span class="fund-record-recipient" tabindex="0" data-test="fund-record-recipient">{{
-            row.maskedRecipient
-          }}</span>
-        </el-tooltip>
-        <span v-else>—</span>
+      <template #cell-appliedAt="{ row }">
+        <div class="record-event">
+          <strong>{{ recordType(row.type) }}</strong>
+          <small>{{ formatInstant(row.appliedAt) }}</small>
+          <el-tooltip
+            v-if="row.maskedRecipient"
+            :content="t('funds.recipientMaskedHint')"
+            placement="top"
+            :trigger="['hover', 'focus']"
+          >
+            <span class="fund-record-recipient" tabindex="0" data-test="fund-record-recipient">{{
+              row.maskedRecipient
+            }}</span>
+          </el-tooltip>
+          <small v-if="row.receivedAt">
+            {{ t("funds.receivedAt") }} · {{ formatInstant(row.receivedAt) }}
+          </small>
+        </div>
       </template>
-      <template #cell-receivedAt="{ row }">{{ formatInstant(row.receivedAt) }}</template>
       <template #actions="{ row }">
         <RowActions v-if="hasActions(row)" :actions="rowActions(row)" />
         <span v-else>-</span>
@@ -758,7 +766,7 @@ h1 {
 }
 .progress-steps {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: var(--tcrm-space-3);
   margin: 0;
@@ -810,16 +818,17 @@ h1 {
 .progress-step__caption {
   color: var(--tcrm-color-text-secondary);
 }
-.progress-arrow {
+.payout-banner {
+  margin: 0;
+  padding: var(--tcrm-space-3);
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-primary-light, var(--tcrm-color-success-bg));
   display: flex;
-  align-items: center;
-  color: var(--tcrm-color-text-secondary);
+  gap: var(--tcrm-space-2);
 }
-/* The icon is 16px (规范 13 §4.5); the global type reset would otherwise shrink it to the body size. */
-.progress-arrow :deep(.el-icon),
-.progress-arrow :deep(svg) {
-  width: 16px;
-  height: 16px;
+.record-event {
+  display: grid;
+  gap: var(--tcrm-space-1);
 }
 .progress-note {
   margin: 0;
@@ -943,13 +952,10 @@ small {
 }
 @media (max-width: 1279px) {
   .progress-steps {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .progress-arrow {
-    display: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (max-width: 479px) {
+@media (max-width: 767px) {
   .progress-steps {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--tcrm-space-2);

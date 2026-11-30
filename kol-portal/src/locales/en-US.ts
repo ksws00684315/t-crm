@@ -269,6 +269,7 @@ const enUS = {
     }
   },
   funds: {
+    eventTime: "Activity and time",
     title: "Funds",
     statusUnknown: "Unknown",
     progressTitle: "Commission progress",
