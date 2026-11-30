@@ -44,7 +44,7 @@ class CommissionWalletPostingTest {
 
   @BeforeEach
   void prepare() {
-    when(kols.listByIds(List.of(22L)))
+    when(kols.listByIdsIncludingDeleted(List.of(22L)))
         .thenReturn(List.of(new KolRefDTO(22L, "KOL-test", "Test", true, 5L)));
   }
 
@@ -172,9 +172,21 @@ class CommissionWalletPostingTest {
 
   @Test
   void shouldRejectCreditForMissingKol() {
-    when(kols.listByIds(List.of(22L))).thenReturn(List.of());
+    when(kols.listByIdsIncludingDeleted(List.of(22L))).thenReturn(List.of());
     fails(() -> service.postCommissionCredit(command("100")), ErrorCode.COMMON_NOT_FOUND);
     assertThat(writes).isEmpty();
+  }
+
+  @Test
+  void shouldCreditCommissionReleasedAfterTheKolWasCleaned() {
+    // Task 163: cleanup soft-deletes the KOL; commission released afterwards must still post.
+    when(kols.listByIdsIncludingDeleted(List.of(22L)))
+        .thenReturn(List.of(new KolRefDTO(22L, "KOL-test", "Test", false, 5L)));
+
+    assertThat(service.postCommissionCredit(command("100"))).isEqualByComparingTo("-200");
+
+    assertThat(writes.stream().map(Write::sql).toList())
+        .anySatisfy(sql -> assertThat(sql).contains("INSERT INTO crm_commission_ledger"));
   }
 
   @Test

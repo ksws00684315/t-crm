@@ -12,6 +12,7 @@ import com.tcrm.admin.shared.AuditSanitizer;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TenantScope;
+import com.tcrm.admin.shared.api.UnreleasedCommissionApi;
 import com.tcrm.admin.system.api.ExternalAuditApi;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -31,9 +34,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class IdleKolCleanupService {
+  private static final Logger LOG = LoggerFactory.getLogger(IdleKolCleanupService.class);
   private final KolCleanupApi cleanup;
   private final KolItemApi items;
   private final KolCleanupItemApi cleanupItems;
+  private final UnreleasedCommissionApi positions;
   private final OrderMapper orders;
   private final CurrentUserContext current;
   private final ExternalAuditApi audit;
@@ -44,6 +49,7 @@ public class IdleKolCleanupService {
       KolCleanupApi cleanup,
       KolItemApi items,
       KolCleanupItemApi cleanupItems,
+      UnreleasedCommissionApi positions,
       OrderMapper orders,
       CurrentUserContext current,
       ExternalAuditApi audit,
@@ -52,6 +58,7 @@ public class IdleKolCleanupService {
     this.cleanup = cleanup;
     this.items = items;
     this.cleanupItems = cleanupItems;
+    this.positions = positions;
     this.orders = orders;
     this.current = current;
     this.audit = audit;
@@ -135,6 +142,9 @@ public class IdleKolCleanupService {
                   if (user.ownScope() && !user.id().equals(snap.bdUserId())) {
                     throw new BusinessException(ErrorCode.AUTH_FORBIDDEN);
                   }
+                  if (positions.hasUnreleasedCommission(kolId)) {
+                    throw new BusinessException(ErrorCode.KOL_CLEANUP_COMMISSION_UNRELEASED);
+                  }
                   cleanupItems.createPendingItems(
                       snap.id(),
                       snap.kolCode(),
@@ -201,6 +211,10 @@ public class IdleKolCleanupService {
               Instant lastOrder = lastPayByKol(List.of(kolId)).get(kolId);
               Instant idleSince = lastOrder != null ? lastOrder : candidate.idleSince();
               if (idleSince == null || !idleSince.isBefore(cutoff)) {
+                return false;
+              }
+              if (positions.hasUnreleasedCommission(kolId)) {
+                LOG.info("idle cleanup skipped: KOL {} still has unreleased commission", kolId);
                 return false;
               }
               cleanupItems.createPendingItems(
