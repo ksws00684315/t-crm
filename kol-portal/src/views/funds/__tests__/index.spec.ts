@@ -150,7 +150,7 @@ describe("funds page title and masked accounts (task 104)", () => {
   it("puts the only page title at the top of the first card and drops the table title", async () => {
     await page({ realTable: true });
     const card = wrapper.get('[data-test="progress-card"]');
-    expect(card.element.firstElementChild?.tagName).toBe("H1");
+    expect(card.get(".funds-heading").element.firstElementChild?.tagName).toBe("H1");
     expect(wrapper.findAll("h1")).toHaveLength(1);
     expect(wrapper.find(".data-table__page-title").exists()).toBe(false);
     expect(wrapper.find('[data-test="progress-card"]').text()).not.toContain(
