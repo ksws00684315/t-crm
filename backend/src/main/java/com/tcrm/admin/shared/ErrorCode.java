@@ -49,8 +49,7 @@ public enum ErrorCode {
   KOL_REGISTER_CODE_INVALID(404, "Register link is invalid or no longer usable"),
   KOL_REGISTER_TOO_FREQUENT(429, "Too many registration attempts; try again later"),
   KOL_MULTIPLE_PRIMARY(400, "At most one social account can be the primary one"),
-  KOL_CLEANUP_COMMISSION_UNRELEASED(
-      409, "KOL still has commission that has not been released into the wallet"),
+  KOL_CLEANUP_COMMISSION_UNRELEASED(409, "KOL still has unreleased commission"),
   LINK_TEMPLATE_INVALID(400, "Link template must be an enabled template of this company"),
   LINK_TEMPLATE_NOT_FOUND(404, "Link template not found"),
   LINK_TEMPLATE_CODE_EXISTS(409, "Template code already exists"),
