@@ -194,6 +194,10 @@ describe("withdrawal field validation (task 104)", () => {
     expect((wrapper.get('[data-test="withdrawal-amount"]').element as HTMLInputElement).value).toBe(
       "1000.00"
     );
+    const amount = wrapper.get('[data-test="withdrawal-amount"]');
+    await amount.setValue("220.00");
+    await wrapper.get('[data-test="withdrawal-fill-amount"]').trigger("click");
+    expect((amount.element as HTMLInputElement).value).toBe("1000.00");
     expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeDefined();
     expect(wrapper.find('[data-test="withdrawal-recipient"]').exists()).toBe(false);
     await wrapper.get('[data-test="withdrawal-account"]').setValue("creator@example.test");

@@ -708,10 +708,13 @@ onMounted(load);
             data-test="withdrawal-amount"
           >
             <template #prefix>¥</template>
-            <template v-if="conditions" #suffix>
+            <template #suffix>
               <el-button
+                v-if="conditions"
                 link
                 type="primary"
+                class="withdrawal-fill-amount"
+                data-test="withdrawal-fill-amount"
                 :disabled="!conditions.canApply"
                 @click="form.amount = conditions.available"
               >
@@ -1143,10 +1146,16 @@ h1 {
   min-height: 44px;
   background: var(--tcrm-color-card);
 }
-.withdrawal-amount :deep(.el-input__inner) {
+:global(#app .withdrawal-amount .el-input__inner),
+:global(.el-overlay .withdrawal-amount .el-input__inner) {
   font-size: var(--tcrm-font-size-amount-detail) !important;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.withdrawal-fill-amount {
+  padding: 0 var(--tcrm-space-2);
+  border-radius: var(--tcrm-radius-control);
+  background: var(--tcrm-color-order-band);
 }
 .amount-label {
   display: flex;
