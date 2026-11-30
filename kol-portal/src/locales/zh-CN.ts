@@ -265,6 +265,11 @@ const zhCN: MessageSchema = {
     }
   },
   funds: {
+    belowMinimum: "未满门槛",
+    shortfall: "满 {minimum} 可提现，还差 {difference}",
+    minimumProgress: "提现门槛进度",
+    belowMinimumApply: "暂不可提现（未满 {amount}）",
+
     fullAmount: "全部",
     eventTime: "事项与时间",
     title: "资金明细",

@@ -389,6 +389,29 @@ describe("commission progress (task 92 section 4.1)", () => {
     expect(wrapper.text()).not.toContain("Estimated");
   });
 
+  it("shows the remaining amount and disables withdrawal below the configured minimum", async () => {
+    vi.mocked(api.getFundSummary).mockResolvedValue({
+      fundSummary: summary({ availableCny: "68.55" })
+    });
+    await page();
+    const card = wrapper.get('[data-test="step-withdrawable"]');
+    expect(card.text()).toContain("Below minimum");
+    expect(card.text()).toContain("¥131.45");
+    expect(card.text()).toContain("34%");
+    expect(Number(card.get("progress").attributes("value"))).toBe(34.27);
+    expect(card.get('[data-test="apply-withdrawal"]').attributes("disabled")).toBeDefined();
+  });
+
+  it("allows opening the withdrawal form at the exact minimum", async () => {
+    vi.mocked(api.getFundSummary).mockResolvedValue({
+      fundSummary: summary({ availableCny: "200.00" })
+    });
+    await page();
+    const card = wrapper.get('[data-test="step-withdrawable"]');
+    expect(card.find("progress").exists()).toBe(false);
+    expect(card.get('[data-test="apply-withdrawal"]').attributes("disabled")).toBeUndefined();
+  });
+
   it("shows a negative withdrawable amount in red", async () => {
     vi.mocked(api.getFundSummary).mockResolvedValue({
       fundSummary: summary({ availableCny: "-25.50" })
@@ -479,7 +502,8 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
 
   it("does not open the dialog without the parameter", async () => {
     await page();
-    expect(api.getWithdrawalConditions).not.toHaveBeenCalled();
+    expect(api.getWithdrawalConditions).toHaveBeenCalledTimes(1);
+    expect(wrapper.findComponent(ElDialog).props("modelValue")).toBe(false);
     expect(nav.replace).not.toHaveBeenCalled();
   });
 

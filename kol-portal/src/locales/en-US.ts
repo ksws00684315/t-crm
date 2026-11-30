@@ -269,6 +269,11 @@ const enUS = {
     }
   },
   funds: {
+    belowMinimum: "Below minimum",
+    shortfall: "Minimum {minimum}. Still needed: {difference}",
+    minimumProgress: "Progress toward the withdrawal minimum",
+    belowMinimumApply: "Withdrawal unavailable (under {amount})",
+
     fullAmount: "Max",
     eventTime: "Activity and time",
     title: "Funds",

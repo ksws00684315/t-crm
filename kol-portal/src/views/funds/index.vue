@@ -24,7 +24,7 @@ import RowActions, { type RowAction } from "@/components/RowActions.vue";
 import { uploadQrFile } from "@/api/payout-account";
 import { formatInstant } from "@/utils/format";
 import { ApiError } from "@/utils/http/error";
-import { formatMoney, moneyCents } from "@/utils/money";
+import { centsMoney, formatMoney, moneyCents } from "@/utils/money";
 import { checkQrFile } from "@/utils/payout-account";
 import { randomUuid } from "@/utils/uuid";
 import { isNegativeAmount, workspaceFigures } from "@/utils/workspace";
@@ -37,6 +37,8 @@ const summary = ref<FundSummary | null>(null);
 const records = ref<(FundRecord & { rowKey: string })[]>([]);
 const accounts = ref<WithdrawalAccountOption[]>([]);
 const conditions = ref<WithdrawalConditions | null>(null);
+const withdrawalMinimum = ref<string | null>(null);
+let pendingConditions: Promise<WithdrawalConditions> | undefined;
 const loading = ref(false);
 const failure = ref(false);
 const page = ref(1);
@@ -116,13 +118,40 @@ const prepayNote = computed(() => {
     pending: money(summary.value.prepayOutstandingCny)
   });
 });
+const amountShortfall = computed(() => {
+  if (withdrawalMinimum.value === null || !figures.value) return null;
+  const minimum = moneyCents(withdrawalMinimum.value);
+  const available = moneyCents(figures.value.available);
+  if (minimum <= 0n || available >= minimum) return null;
+  return {
+    minimum: money(centsMoney(minimum)),
+    shortfall: money(centsMoney(minimum - available)),
+    percent: available <= 0n ? 0 : Number((available * 10000n) / minimum) / 100
+  };
+});
+
+function loadConditions() {
+  pendingConditions ??= getWithdrawalConditions()
+    .then(result => {
+      withdrawalMinimum.value = result.currency === "CNY" ? result.minimum : null;
+      return result;
+    })
+    .finally(() => {
+      pendingConditions = undefined;
+    });
+  return pendingConditions;
+}
+
 async function load() {
   loading.value = true;
   failure.value = false;
   try {
     const [summaryResult, history] = await Promise.all([
       getFundSummary(),
-      getFundRecords({ page: page.value, size: size.value })
+      getFundRecords({ page: page.value, size: size.value }),
+      loadConditions().catch(() => {
+        withdrawalMinimum.value = null;
+      })
     ]);
     summary.value = summaryResult.fundSummary;
     records.value = history.items.map(item => ({ ...item, rowKey: `${item.type}-${item.id}` }));
@@ -170,10 +199,7 @@ async function openApply(previousId = "", previousAmount = "") {
     qrFileId: ""
   });
   try {
-    const [limits, options] = await Promise.all([
-      getWithdrawalConditions(),
-      getWithdrawalAccounts()
-    ]);
+    const [limits, options] = await Promise.all([loadConditions(), getWithdrawalAccounts()]);
     conditions.value = limits;
     accounts.value = options;
     form.payoutAccountId = options.find(option => option.id)?.id ?? "manual";
@@ -421,7 +447,10 @@ onMounted(load);
           <template v-for="step in steps" :key="step.key">
             <li
               class="progress-step"
-              :class="`progress-step--${step.tone}`"
+              :class="[
+                `progress-step--${step.tone}`,
+                { 'progress-step--below-minimum': step.key === 'withdrawable' && amountShortfall }
+              ]"
               :data-test="`step-${step.key}`"
             >
               <span class="progress-step__label">
@@ -431,6 +460,9 @@ onMounted(load);
                   class="progress-step__dot"
                   aria-hidden="true"
                 />
+                <span v-else-if="amountShortfall" class="progress-step__badge">
+                  {{ t("funds.belowMinimum") }}
+                </span>
               </span>
               <strong
                 class="progress-step__amount"
@@ -441,16 +473,37 @@ onMounted(load);
                 :data-test="`step-${step.key}-amount`"
                 ><AmountText :value="step.amount"
               /></strong>
-              <span class="progress-step__caption">{{ t(stepText[step.key][1]) }}</span>
+              <div v-if="step.key === 'withdrawable' && amountShortfall" class="shortfall">
+                <div class="shortfall__caption">
+                  <i18n-t keypath="funds.shortfall" tag="span" scope="global">
+                    <template #minimum>{{ amountShortfall.minimum }}</template>
+                    <template #difference
+                      ><strong>{{ amountShortfall.shortfall }}</strong></template
+                    >
+                  </i18n-t>
+                  <span aria-hidden="true">{{ Math.floor(amountShortfall.percent) }}%</span>
+                </div>
+                <progress
+                  :aria-label="t('funds.minimumProgress')"
+                  :value="amountShortfall.percent"
+                  max="100"
+                />
+              </div>
+              <span v-else class="progress-step__caption">{{ t(stepText[step.key][1]) }}</span>
               <el-button
                 v-if="step.key === 'withdrawable'"
                 class="progress-step__apply"
-                type="primary"
                 data-test="apply-withdrawal"
+                :type="amountShortfall ? 'default' : 'primary'"
+                :disabled="Boolean(amountShortfall)"
                 @click="openApply()"
               >
-                {{ t("funds.apply") }}
-                <el-icon class="el-icon--right"><ArrowRight /></el-icon>
+                {{
+                  amountShortfall
+                    ? t("funds.belowMinimumApply", { amount: amountShortfall.minimum })
+                    : t("funds.apply")
+                }}
+                <el-icon v-if="!amountShortfall" class="el-icon--right"><ArrowRight /></el-icon>
               </el-button>
             </li>
           </template>
@@ -886,6 +939,64 @@ h1 {
 }
 .progress-step__apply {
   margin-top: var(--tcrm-space-3);
+}
+.progress-step--below-minimum {
+  border-color: var(--tcrm-color-border);
+  background: var(--tcrm-color-card);
+}
+.progress-step--below-minimum .progress-step__amount:not(.negative) {
+  color: var(--tcrm-color-text);
+}
+.progress-step__badge {
+  padding: 0 var(--tcrm-space-2);
+  border-radius: 999px;
+  background: var(--tcrm-color-page);
+  white-space: nowrap;
+}
+.shortfall {
+  width: 100%;
+  margin-top: var(--tcrm-space-1);
+}
+.shortfall__caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--tcrm-space-2);
+  margin-bottom: var(--tcrm-space-1);
+  color: var(--tcrm-color-text-secondary);
+}
+.shortfall__caption strong {
+  color: var(--tcrm-color-text);
+}
+.shortfall progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  color: var(--tcrm-color-primary);
+  background: var(--tcrm-color-page);
+}
+.shortfall progress::-webkit-progress-bar {
+  border-radius: inherit;
+  background: var(--tcrm-color-page);
+}
+.shortfall progress::-webkit-progress-value {
+  border-radius: inherit;
+  background: var(--tcrm-color-primary);
+}
+.shortfall progress::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--tcrm-color-primary);
+}
+.progress-step--below-minimum .progress-step__apply {
+  max-width: 100%;
+  white-space: normal;
+  background: var(--tcrm-color-page);
+  color: var(--tcrm-color-text-secondary);
+  border-color: transparent;
 }
 .payout-banner {
   margin: 0;
