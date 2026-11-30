@@ -56,12 +56,12 @@ beforeEach(() => {
 });
 
 describe("creator order details", () => {
-  it("shows all distinct commission rates in an order with multiple SKUs", async () => {
+  it("shows a single rate when multiple SKUs share it", async () => {
     vi.mocked(getCreatorOrders).mockResolvedValue({
       items: [
         {
           ...order,
-          items: [...order.items, { ...order.items[0], skuName: "Red", rateSnapshot: "0.10" }]
+          items: [...order.items, { ...order.items[0], skuName: "Red", rateSnapshot: "0.15" }]
         }
       ],
       total: 1,
@@ -69,7 +69,7 @@ describe("creator order details", () => {
       size: 20
     });
     const wrapper = await mountPage();
-    expect(wrapper.get('[data-test="order-rates"]').text()).toContain("15.00% / 10.00%");
+    expect(wrapper.get('[data-test="order-rates"]').text()).toContain("15.00%");
     wrapper.unmount();
   });
   it("explains a zero commission while the order is in after-sales (task 113)", async () => {
@@ -123,8 +123,7 @@ describe("creator order details", () => {
     const table = wrapper.get(".orders-table");
     const rows = table.findAll(".order-group-item");
     expect(rows).toHaveLength(2);
-    expect(rows[0].text()).toContain("¥0.10");
-    expect(rows[1].text()).toContain("¥0.20");
+    expect(table.text().match(/¥0\.30/g)).toHaveLength(1);
     expect(table.text().match(/¥128\.00/g)).toHaveLength(1);
     expect(table.get(".order-group-header td").attributes("colspan")).toBe("5");
     wrapper.unmount();

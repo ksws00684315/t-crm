@@ -8,6 +8,7 @@ import AmountText from "@/components/AmountText.vue";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
+import { sumDecimals } from "@/utils/money";
 import { formatInstant } from "@/utils/format";
 import { localDateRangeToUtc, recentLocalDateRange } from "@/utils/orders";
 
@@ -84,7 +85,12 @@ function rowClass({ row }: { row: object }) {
 }
 
 const orderSpan: TableProps<object>["spanMethod"] = ({ row, column }) => {
-  if (column.property !== "orderStatus" && column.property !== "payAmount") return;
+  if (
+    column.property !== "orderStatus" &&
+    column.property !== "payAmount" &&
+    column.property !== "commission"
+  )
+    return;
   const { order, index } = row as OrderRow;
   return index === 0 ? [Math.max(order.items.length, 1), 1] : [0, 0];
 };
@@ -97,7 +103,12 @@ function rate(order: CreatorOrder) {
     const number = Number(value);
     return [Number.isFinite(number) ? `${(number * 100).toFixed(2)}%` : value];
   });
-  return [...new Set(values)].join(" / ") || "—";
+  const distinct = [...new Set(values)];
+  return distinct.length === 1 ? distinct[0] : "—";
+}
+
+function commission(order: CreatorOrder) {
+  return sumDecimals(order.items.map(item => item.commissionAmount));
 }
 
 function statusLabel(value: string) {
@@ -364,7 +375,7 @@ onMounted(load);
       </template>
       <template #cell-payAmount="{ row }"><AmountText :value="row.order.payAmount" /></template>
       <template #cell-commission="{ row }">
-        <AmountText v-if="row.item?.commissionAmount != null" :value="row.item.commissionAmount" />
+        <AmountText v-if="commission(row.order) != null" :value="commission(row.order)!" />
         <span v-else>—</span>
         <el-tooltip
           v-if="row.order.afterSales && row.index === 0"
@@ -400,6 +411,11 @@ onMounted(load);
               }}</el-tag></span
             >
             <span>{{ t("orders.orderAmount") }} <AmountText :value="order.payAmount" /></span>
+            <span>
+              {{ t("orders.commissionAmount") }}
+              <AmountText v-if="commission(order) != null" :value="commission(order)!" />
+              <template v-else>—</template>
+            </span>
           </div>
           <div v-for="(item, itemIndex) in order.items" :key="itemIndex" class="order-card__item">
             <div class="order-product">
@@ -418,11 +434,6 @@ onMounted(load);
               </div>
             </div>
             <span>{{ t("orders.quantity") }} {{ item.quantity }}</span>
-            <span>
-              {{ t("orders.commissionAmount") }}
-              <AmountText v-if="item.commissionAmount != null" :value="item.commissionAmount" />
-              <template v-else>—</template>
-            </span>
           </div>
           <span v-if="order.afterSales" class="after-sales-note">{{
             t("orders.afterSalesHint")
@@ -499,9 +510,25 @@ onMounted(load);
   margin-inline-start: auto;
 }
 .orders-page :deep(.list-search__form .el-form-item) {
-  flex: 1 1 145px;
-  min-width: 120px;
-  max-width: 260px;
+  flex: 1 1 155px;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+  max-width: 285px;
+}
+.orders-page :deep(.list-search__form .el-form-item__label) {
+  margin-bottom: 0;
+  padding-inline-end: var(--tcrm-space-2);
+  white-space: nowrap;
+}
+.orders-page :deep(.list-search__form .el-form-item__content) {
+  flex: 1;
+  width: auto;
+}
+@media (max-width: 767px) {
+  .orders-page :deep(.list-search__form .el-form-item) {
+    min-width: min(100%, 220px);
+  }
 }
 .order-product {
   display: flex;
