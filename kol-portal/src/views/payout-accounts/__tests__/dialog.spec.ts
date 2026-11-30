@@ -53,12 +53,12 @@ function account(overrides: Partial<PayoutAccountVO> = {}): PayoutAccountVO {
   };
 }
 
-async function openDialog(editing: PayoutAccountVO | null) {
+async function openDialog(editing: PayoutAccountVO | null, inline = false) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useLocaleStore().setLocale("en-US");
   const wrapper = mount(PayoutAccountDialog, {
-    props: { modelValue: true, account: editing },
+    props: { modelValue: true, account: editing, inline },
     attachTo: document.body,
     global: { plugins: [ElementPlus, i18n, pinia] }
   });
@@ -138,6 +138,18 @@ describe("payout account dialog", () => {
       currency: "USD"
     });
     expect(wrapper.emitted("saved")).toHaveLength(1);
+  });
+
+  it("saves an inline account and leaves an empty form ready for another account", async () => {
+    const wrapper = await openDialog(null, true);
+    await chooseType(wrapper, "PAYPAL");
+    await wrapper.get("#payout-account").setValue("ada@example.com");
+    await wrapper.get("#payout-holder").setValue("Ada Lovelace");
+    await submit(wrapper);
+
+    expect(wrapper.emitted("saved")).toHaveLength(1);
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+    expect((wrapper.get("#payout-account").element as HTMLInputElement).value).toBe("");
   });
 
   it("validates the USDT fields and offers the five networks", async () => {

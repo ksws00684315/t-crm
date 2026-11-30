@@ -265,6 +265,7 @@ const zhCN: MessageSchema = {
     }
   },
   funds: {
+    fullAmount: "全部",
     eventTime: "事项与时间",
     title: "资金明细",
     statusUnknown: "未知",

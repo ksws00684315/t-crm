@@ -18,6 +18,8 @@ import PayoutAccountDialog from "./PayoutAccountDialog.vue";
 
 defineOptions({ name: "PayoutAccountsPage" });
 
+defineProps<{ embedded?: boolean }>();
+
 const { t } = useI18n();
 
 const accounts = ref<PayoutAccountVO[]>([]);
@@ -148,8 +150,8 @@ load();
 </script>
 
 <template>
-  <section class="payout">
-    <div class="payout__head">
+  <section class="payout" :class="{ 'payout--embedded': embedded }">
+    <div v-if="!embedded" class="payout__head">
       <h1>{{ t("payoutAccounts.title") }}</h1>
       <el-button type="primary" data-test="create" @click="openCreate">
         {{ t("payoutAccounts.create") }}
@@ -169,7 +171,7 @@ load();
 
     <div v-loading="loading" class="payout__list">
       <el-empty v-if="!loading && accounts.length === 0" :description="t('payoutAccounts.empty')">
-        <el-button type="primary" data-test="empty-create" @click="openCreate">{{
+        <el-button v-if="!embedded" type="primary" data-test="empty-create" @click="openCreate">{{
           t("payoutAccounts.create")
         }}</el-button>
       </el-empty>
@@ -249,15 +251,21 @@ load();
       </el-card>
     </div>
 
+    <section v-if="embedded" class="payout__add">
+      <h3>{{ t("payoutAccounts.createTitle") }}</h3>
+      <PayoutAccountDialog :model-value="true" :account="null" inline @saved="onSaved" />
+    </section>
     <PayoutAccountDialog
       v-model="dialogVisible"
       :account="editing"
+      :append-to-body="embedded"
       @saved="onSaved"
       @conflict="onConflict"
     />
 
     <el-dialog
       :model-value="qrViewUrl !== null"
+      :append-to-body="embedded"
       :title="t('payoutAccounts.qrTitle')"
       width="min(420px, calc(100vw - 24px))"
       @update:model-value="closeQrView"
@@ -280,6 +288,28 @@ load();
   display: flex;
   flex-direction: column;
   gap: var(--tcrm-space-4);
+}
+.payout__add {
+  padding-top: var(--tcrm-space-3);
+  border-top: 1px solid var(--tcrm-color-border);
+}
+.payout__add h3 {
+  margin: 0 0 var(--tcrm-space-3);
+}
+.payout--embedded .payout__list {
+  min-height: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+.payout--embedded .payout__card {
+  background: var(--tcrm-color-page);
+}
+.payout--embedded .payout__card:has([data-test="default-tag"]) {
+  background: var(--tcrm-color-order-band);
+}
+.payout--embedded :deep(.el-card__body),
+.payout--embedded :deep(.el-empty) {
+  padding: var(--tcrm-space-3);
 }
 .payout__head {
   display: flex;

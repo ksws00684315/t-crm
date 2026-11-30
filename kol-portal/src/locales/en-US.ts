@@ -269,6 +269,7 @@ const enUS = {
     }
   },
   funds: {
+    fullAmount: "Max",
     eventTime: "Activity and time",
     title: "Funds",
     statusUnknown: "Unknown",

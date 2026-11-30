@@ -326,11 +326,7 @@ describe("creator withdrawal application", () => {
     );
     await page();
     await apply();
-    const typeSelect = wrapper
-      .findAllComponents(ElSelect)
-      .find(select => select.attributes("data-test") === "withdrawal-account-type");
-    if (!typeSelect) throw new Error("Withdrawal account type selector was not rendered");
-    typeSelect.vm.$emit("update:modelValue", "USDT");
+    await wrapper.get('[data-test="withdrawal-account-type"] input[value="USDT"]').setValue();
     await flushPromises();
     await wrapper.get('[data-test="withdrawal-account"]').setValue("T1234567890");
     await wrapper.get('[data-test="withdrawal-holder"]').setValue("Creator");
@@ -487,13 +483,16 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
     expect(nav.replace).not.toHaveBeenCalled();
   });
 
-  it("puts the apply and manage-accounts actions in one card, the second leading to the accounts", async () => {
+  it("puts the apply and manage-accounts actions in one card, the second opening the accounts manager", async () => {
     await page();
     const card = wrapper.get('[data-test="action-card"]');
     expect(card.findAll("button")).toHaveLength(2);
     expect(card.get('[data-test="apply-withdrawal"]').text()).toBe(enUS.funds.apply);
     await card.get('[data-test="manage-accounts"]').trigger("click");
-    expect(nav.push).toHaveBeenCalledWith("/payout-accounts");
+    expect(wrapper.findAllComponents(ElDialog).some(dialog => dialog.props("modelValue"))).toBe(
+      true
+    );
+    expect(nav.push).not.toHaveBeenCalled();
     // No second apply button or accounts link remains elsewhere on the page.
     expect(wrapper.findAll('[data-test="apply-withdrawal"]')).toHaveLength(1);
   });

@@ -16,6 +16,7 @@ import {
   type WithdrawalAccountOption,
   type WithdrawalConditions
 } from "@/api/creator";
+import PayoutAccountsPage from "@/views/payout-accounts/index.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import AmountText from "@/components/AmountText.vue";
 import CopyText from "@/components/CopyText.vue";
@@ -42,6 +43,7 @@ const page = ref(1);
 const size = ref(20);
 const total = ref(0);
 const applyVisible = ref(false);
+const accountsVisible = ref(false);
 const submitting = ref(false);
 const limitsLoading = ref(false);
 const qrUploading = ref(false);
@@ -131,6 +133,20 @@ async function load() {
     loading.value = false;
   }
 }
+async function refreshWithdrawalAccounts() {
+  if (!applyVisible.value) return;
+  try {
+    const options = await getWithdrawalAccounts();
+    if (!applyVisible.value) return;
+    accounts.value = options;
+    if (!manualAccount.value && !options.some(account => account.id === form.payoutAccountId)) {
+      form.payoutAccountId = options[0]?.id ?? "manual";
+    }
+  } catch {
+    // Submission still validates the current selection if the list cannot be refreshed.
+  }
+}
+
 async function openApply(previousId = "", previousAmount = "") {
   if (limitsLoading.value || submitting.value || qrUploading.value) return;
   applyError.value = "";
@@ -380,7 +396,7 @@ onMounted(load);
           <el-button type="primary" data-test="apply-withdrawal" @click="openApply()">{{
             t("funds.apply")
           }}</el-button>
-          <el-button data-test="manage-accounts" @click="router.push('/payout-accounts')">{{
+          <el-button data-test="manage-accounts" @click="accountsVisible = true">{{
             t("funds.manageAccounts")
           }}</el-button>
         </div>
@@ -567,26 +583,6 @@ onMounted(load);
         @submit.prevent="submit"
       >
         <div v-if="conditions" class="conditions-summary" data-test="withdrawal-conditions">
-          <dl class="balance-overview">
-            <div class="balance-primary">
-              <dt>{{ t("funds.currentlyWithdrawable") }}</dt>
-              <dd class="tcrm-amount-detail">
-                <AmountText :value="conditions.available" :currency="conditions.currency" />
-              </dd>
-            </div>
-            <div>
-              <dt>{{ t("funds.stepWithdrawing") }}</dt>
-              <dd><AmountText :value="conditions.occupied" :currency="conditions.currency" /></dd>
-            </div>
-            <div>
-              <dt>{{ t("funds.stepFrozen") }}</dt>
-              <dd><AmountText :value="conditions.frozen" :currency="conditions.currency" /></dd>
-            </div>
-            <div>
-              <dt>{{ t("funds.totalCommissionLabel") }}</dt>
-              <dd><AmountText :value="conditions.estimated" :currency="conditions.currency" /></dd>
-            </div>
-          </dl>
           <el-alert
             v-if="conditions.withdrawalFrozen"
             type="warning"
@@ -607,18 +603,44 @@ onMounted(load);
           />
         </div>
         <el-form-item
-          :label="t('funds.amount')"
+          for="withdrawal-amount"
           :error="applyFieldErrors.amount || undefined"
           data-test="withdrawal-amount-field"
         >
-          <el-input v-model="form.amount" inputmode="decimal" data-test="withdrawal-amount"
-            ><template #append>{{ conditions?.currency ?? "CNY" }}</template></el-input
-          ><small>{{
-            t("funds.minimum", {
-              amount: conditions ? money(conditions.minimum, conditions.currency) : "—"
-            })
-          }}</small></el-form-item
-        >
+          <template #label>
+            <span class="amount-label">
+              {{ t("funds.amount") }}
+              <small v-if="conditions">
+                {{ t("funds.currentlyWithdrawable") }}
+                <strong
+                  ><AmountText :value="conditions.available" :currency="conditions.currency"
+                /></strong>
+              </small>
+            </span>
+          </template>
+          <el-input
+            id="withdrawal-amount"
+            v-model="form.amount"
+            inputmode="decimal"
+            class="withdrawal-amount"
+            data-test="withdrawal-amount"
+          >
+            <template #prefix>{{ conditions?.currency ?? "CNY" }}</template>
+            <template v-if="conditions" #suffix>
+              <el-button
+                link
+                type="primary"
+                :disabled="!conditions.canApply"
+                @click="form.amount = conditions.available"
+              >
+                {{ t("funds.fullAmount") }}
+              </el-button>
+            </template>
+          </el-input>
+          <small v-if="conditions">{{
+            t("funds.minimum", { amount: money(conditions.minimum, conditions.currency) })
+          }}</small>
+        </el-form-item>
         <el-form-item
           :label="t('funds.recipient')"
           :error="applyFieldErrors.recipient || undefined"
@@ -632,16 +654,20 @@ onMounted(load);
               :key="account.id"
               :value="account.id"
               :label="`${account.accountType} · ${account.account}`" /></el-select
-          ><RouterLink to="/payout-accounts" class="account-link">{{
+          ><el-button link type="primary" class="account-link" @click="accountsVisible = true">{{
             t("funds.manageAccounts")
-          }}</RouterLink></el-form-item
+          }}</el-button></el-form-item
         >
-        <template v-if="manualAccount">
+        <div v-if="manualAccount" class="manual-account">
           <el-form-item :label="t('funds.accountType')">
-            <el-select v-model="form.type" data-test="withdrawal-account-type">
-              <el-option value="PAYPAL" label="PayPal" />
-              <el-option value="USDT" label="USDT" />
-            </el-select>
+            <el-radio-group
+              v-model="form.type"
+              class="method-picker"
+              data-test="withdrawal-account-type"
+            >
+              <el-radio-button value="PAYPAL">PayPal</el-radio-button>
+              <el-radio-button value="USDT">USDT</el-radio-button>
+            </el-radio-group>
           </el-form-item>
           <el-form-item
             :label="form.type === 'PAYPAL' ? t('funds.paypalEmail') : t('funds.usdtAddress')"
@@ -702,10 +728,17 @@ onMounted(load);
             <small>{{ t("payoutAccounts.form.qrHint") }}</small>
             <el-tag v-if="form.qrFileId" type="success">{{ t("account.qrUploaded") }}</el-tag>
           </el-form-item>
-        </template>
-        <el-form-item :label="t('funds.note')"
-          ><el-input v-model="form.note" type="textarea" maxlength="500" show-word-limit
-        /></el-form-item>
+        </div>
+        <details class="withdrawal-note">
+          <summary>{{ t("funds.note") }}</summary>
+          <el-input
+            v-model="form.note"
+            :aria-label="t('funds.note')"
+            type="textarea"
+            maxlength="500"
+            show-word-limit
+          />
+        </details>
       </el-form>
       <template #footer
         ><el-button :disabled="submitting || qrUploading" @click="applyVisible = false">{{
@@ -720,6 +753,18 @@ onMounted(load);
           >{{ t("funds.submit") }}</el-button
         ></template
       >
+    </el-dialog>
+    <el-dialog
+      v-model="accountsVisible"
+      class="withdrawal-dialog"
+      data-test="payout-manager"
+      :title="t('payoutAccounts.title')"
+      width="min(460px, calc(100vw - 24px))"
+      append-to-body
+      destroy-on-close
+      @closed="refreshWithdrawalAccounts"
+    >
+      <PayoutAccountsPage v-if="accountsVisible" embedded />
     </el-dialog>
   </section>
 </template>
@@ -844,39 +889,54 @@ h1 {
 .action-card .el-button {
   margin: 0;
 }
-.conditions-summary {
-  display: grid;
-  gap: var(--tcrm-space-1);
-  margin-bottom: var(--tcrm-space-4);
-  padding: var(--tcrm-space-3);
+.conditions-summary .el-alert {
+  margin-bottom: var(--tcrm-space-3);
+}
+.withdrawal-amount :deep(.el-input__wrapper) {
+  min-height: 44px;
+  background: var(--tcrm-color-page);
+}
+.withdrawal-amount :deep(.el-input__inner) {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.amount-label {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: var(--tcrm-space-2);
+}
+.apply-form :deep(.el-form-item__label) {
+  width: 100%;
+}
+.apply-form :deep(.el-form-item) {
+  margin-bottom: var(--tcrm-space-3);
+}
+.manual-account {
+  margin-bottom: var(--tcrm-space-3);
+  padding: var(--tcrm-space-3) var(--tcrm-space-3) 0;
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-control);
-  background: var(--tcrm-color-order-band);
+  background: var(--tcrm-color-page);
 }
-.balance-overview {
+.method-picker {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--tcrm-space-2) var(--tcrm-space-3);
-  margin: 0;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tcrm-space-2);
 }
-.balance-overview dt {
-  color: var(--tcrm-color-text-secondary);
+.method-picker :deep(.el-radio-button__inner) {
+  width: 100%;
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-control);
+  box-shadow: none;
 }
-.balance-overview dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font-weight: 600;
-}
-.balance-primary {
-  grid-column: 1 / -1;
-  padding-bottom: var(--tcrm-space-2);
-  border-bottom: 1px solid var(--tcrm-color-border);
-}
-.balance-primary dd {
+.withdrawal-note summary {
+  cursor: pointer;
   color: var(--tcrm-color-primary-text);
 }
-.conditions-summary .el-alert {
-  margin: var(--tcrm-space-2) 0 0;
+.withdrawal-note[open] summary {
+  margin-bottom: var(--tcrm-space-2);
 }
 .negative {
   color: var(--tcrm-color-danger);
@@ -959,9 +1019,6 @@ small {
   .progress-steps {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--tcrm-space-2);
-  }
-  .balance-overview {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 767px) {

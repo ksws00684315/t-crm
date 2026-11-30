@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Close, Plus } from "@element-plus/icons-vue";
+import { ElDialog } from "element-plus";
 import { nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
@@ -17,6 +18,8 @@ defineOptions({ name: "PayoutAccountDialog" });
 
 const props = defineProps<{
   modelValue: boolean;
+  inline?: boolean;
+  appendToBody?: boolean;
   /** Null creates a new account; a value edits that account (any account not yet disabled). */
   account: PayoutAccountVO | null;
 }>();
@@ -176,6 +179,10 @@ function save() {
       throw error;
     }
     emit("saved");
+    if (props.inline) {
+      resetForm();
+      return;
+    }
     emit("update:modelValue", false);
     await nextTick();
     if (qrPreviewUrl.value) clearQr();
@@ -188,16 +195,29 @@ function close() {
 </script>
 
 <template>
-  <el-dialog
-    :model-value="modelValue"
-    :title="account ? t('payoutAccounts.editTitle') : t('payoutAccounts.createTitle')"
-    width="min(520px, calc(100vw - 24px))"
-    :close-on-click-modal="false"
+  <component
+    :is="inline ? 'div' : ElDialog"
+    v-bind="
+      inline
+        ? {}
+        : {
+            modelValue,
+            title: account ? t('payoutAccounts.editTitle') : t('payoutAccounts.createTitle'),
+            width: 'min(520px, calc(100vw - 24px))',
+            closeOnClickModal: false,
+            appendToBody
+          }
+    "
     @update:model-value="close"
     @closed="clearQr"
   >
     <el-alert v-if="errorText" role="alert" type="error" :closable="false" :title="errorText" />
-    <el-form label-position="top" novalidate @submit.prevent="save">
+    <el-form
+      :class="{ 'inline-form': inline }"
+      label-position="top"
+      novalidate
+      @submit.prevent="save"
+    >
       <el-form-item :label="t('payoutAccounts.form.type')">
         <el-radio-group v-model="accountType" data-test="type-input" :disabled="busy">
           <el-radio-button value="PAYPAL">{{ t("payoutAccounts.type.PAYPAL") }}</el-radio-button>
@@ -294,7 +314,7 @@ function close() {
       </template>
 
       <div class="dialog-actions">
-        <el-button native-type="button" :disabled="busy" @click="close">
+        <el-button v-if="!inline" native-type="button" :disabled="busy" @click="close">
           {{ t("common.cancel") }}
         </el-button>
         <el-button native-type="submit" type="primary" :loading="busy" :disabled="busy">
@@ -302,12 +322,15 @@ function close() {
         </el-button>
       </div>
     </el-form>
-  </el-dialog>
+  </component>
 </template>
 
 <style scoped>
 .el-alert {
   margin-bottom: var(--tcrm-space-4);
+}
+.inline-form :deep(.el-form-item) {
+  margin-bottom: var(--tcrm-space-3);
 }
 .el-select {
   width: 100%;
