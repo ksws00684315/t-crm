@@ -53,12 +53,18 @@ function account(overrides: Partial<PayoutAccountVO> = {}): PayoutAccountVO {
   };
 }
 
-async function openDialog(editing: PayoutAccountVO | null, inline = false) {
+async function openDialog(editing: PayoutAccountVO | null, inline = false, profileCreate = false) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useLocaleStore().setLocale("en-US");
   const wrapper = mount(PayoutAccountDialog, {
-    props: { modelValue: true, account: editing, inline },
+    props: {
+      modelValue: true,
+      account: editing,
+      inline,
+      profileCreate,
+      defaultOnCreate: profileCreate
+    },
     attachTo: document.body,
     global: { plugins: [ElementPlus, i18n, pinia] }
   });
@@ -147,6 +153,21 @@ describe("payout account dialog", () => {
     expect(wrapper.emitted("saved")).toHaveLength(1);
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
     expect((wrapper.get("#payout-account").element as HTMLInputElement).value).toBe("");
+  });
+
+  it("uses the existing default-account action after creating an account from the profile", async () => {
+    vi.mocked(api.createPayoutAccount).mockResolvedValue({
+      id: "71",
+      defaultAccount: false
+    } as PayoutAccountVO);
+    const wrapper = await openDialog(null, true, true);
+    await wrapper.get("#payout-account").setValue("ada@example.test");
+    await wrapper.get("#payout-holder").setValue("Ada");
+    await submit(wrapper);
+
+    expect(api.createPayoutAccount).toHaveBeenCalledTimes(1);
+    expect(api.setDefaultPayoutAccount).toHaveBeenCalledWith("71");
+    expect(wrapper.emitted("saved")).toHaveLength(1);
   });
 
   it("validates the USDT fields and accepts a hand-entered network", async () => {

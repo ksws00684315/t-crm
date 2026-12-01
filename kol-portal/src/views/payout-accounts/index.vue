@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CopyDocument } from "@element-plus/icons-vue";
+import { CopyDocument, Hide, View } from "@element-plus/icons-vue";
 import { computed, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -18,7 +18,7 @@ import PayoutAccountDialog from "./PayoutAccountDialog.vue";
 
 defineOptions({ name: "PayoutAccountsPage" });
 
-const props = defineProps<{ embedded?: boolean }>();
+const props = defineProps<{ embedded?: boolean; profileCard?: boolean }>();
 
 const { t } = useI18n();
 
@@ -35,6 +35,8 @@ const listError = computed(() => (accounts.value.length === 0 ? loadRequest.erro
 const loading = computed(() => loadRequest.busy.value);
 
 const dialogVisible = ref(false);
+const adding = ref(false);
+const visibleAccounts = ref(new Set<string>());
 const editing = ref<PayoutAccountVO | null>(null);
 const actingId = ref<string | null>(null);
 const qrViewUrl = ref<string | null>(null);
@@ -141,7 +143,13 @@ async function copyAccount(account: PayoutAccountVO) {
   if (copied) ElMessage.success(t("payoutAccounts.copied"));
 }
 
+function toggleAccountNumber(id: string) {
+  if (visibleAccounts.value.has(id)) visibleAccounts.value.delete(id);
+  else visibleAccounts.value.add(id);
+}
+
 function onSaved() {
+  adding.value = false;
   ElMessage.success(t("payoutAccounts.submitted"));
   void load();
 }
@@ -158,7 +166,20 @@ load();
 </script>
 
 <template>
-  <section class="payout" :class="{ 'payout--embedded': embedded }">
+  <section class="payout" :class="{ 'payout--embedded': embedded, 'payout--profile': profileCard }">
+    <header v-if="profileCard" class="payout__profile-heading">
+      <h2 class="tcrm-role-section">{{ t("account.payoutInfo") }}</h2>
+      <el-button
+        v-if="accounts.length && !adding"
+        type="primary"
+        plain
+        size="small"
+        data-test="profile-add-payout"
+        @click="adding = true"
+      >
+        + {{ t("payoutAccounts.create") }}
+      </el-button>
+    </header>
     <div v-if="!embedded" class="payout__head">
       <h1>{{ t("payoutAccounts.title") }}</h1>
       <el-button type="primary" data-test="create" @click="openCreate">
@@ -177,8 +198,11 @@ load();
       t("account.retry")
     }}</el-button>
 
-    <div v-loading="loading" class="payout__list">
-      <p v-if="embedded && !loading && !listError && !accounts.length" class="payout__empty">
+    <div v-if="!profileCard || accounts.length || loading" v-loading="loading" class="payout__list">
+      <p
+        v-if="embedded && !profileCard && !loading && !listError && !accounts.length"
+        class="payout__empty"
+      >
         {{ t("payoutAccounts.empty") }}
       </p>
       <el-empty
@@ -199,7 +223,11 @@ load();
       >
         <div v-if="embedded" class="payout__summary">
           <div class="payout__summary-heading">
-            <strong data-test="type">{{ t(`payoutAccounts.type.${account.accountType}`) }}</strong>
+            <strong data-test="type">{{
+              profileCard && account.accountType === "USDT"
+                ? typeText(account)
+                : t(`payoutAccounts.type.${account.accountType}`)
+            }}</strong>
             <el-tag
               v-if="account.defaultAccount"
               size="small"
@@ -209,7 +237,33 @@ load();
               {{ t("payoutAccounts.defaultAccountLabel") }}
             </el-tag>
           </div>
-          <span class="payout__summary-account" data-test="account">
+          <div v-if="profileCard" class="payout__profile-account">
+            <span class="payout__summary-account" data-test="account">
+              {{
+                visibleAccounts.has(account.id) ? account.account : account.maskedAccount || "••••"
+              }}
+            </span>
+            <el-button
+              link
+              :aria-label="
+                t(
+                  visibleAccounts.has(account.id)
+                    ? 'account.hidePayoutAccount'
+                    : 'account.showPayoutAccount'
+                )
+              "
+              @click="toggleAccountNumber(account.id)"
+            >
+              <el-icon><Hide v-if="visibleAccounts.has(account.id)" /><View v-else /></el-icon>
+            </el-button>
+            <el-button link :aria-label="t('common.copy')" @click="copyAccount(account)">
+              <el-icon><CopyDocument /></el-icon>
+            </el-button>
+            <small v-if="account.holderName"
+              >{{ t("payoutAccounts.holder") }} · {{ account.holderName }}</small
+            >
+          </div>
+          <span v-else class="payout__summary-account" data-test="account">
             {{ account.maskedAccount || "••••"
             }}{{ account.holderName ? ` (${account.holderName})` : "" }}
           </span>
@@ -284,7 +338,17 @@ load();
       </el-card>
     </div>
 
-    <section v-if="embedded" class="payout__add">
+    <PayoutAccountDialog
+      v-if="profileCard && !loading && !listError && (!accounts.length || adding)"
+      :model-value="true"
+      :account="null"
+      inline
+      profile-create
+      :default-on-create="!accounts.length"
+      @saved="onSaved"
+      @update:model-value="adding = false"
+    />
+    <section v-if="embedded && !profileCard" class="payout__add">
       <h3>{{ t("payoutAccounts.createTitle") }}</h3>
       <PayoutAccountDialog :model-value="true" :account="null" inline @saved="onSaved" />
     </section>
@@ -321,6 +385,31 @@ load();
   display: flex;
   flex-direction: column;
   gap: var(--tcrm-space-4);
+}
+.payout__profile-heading,
+.payout__profile-account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tcrm-space-2);
+  align-items: center;
+}
+.payout__profile-heading {
+  justify-content: space-between;
+}
+.payout__profile-heading h2 {
+  margin: 0;
+}
+.payout--profile .payout__list {
+  max-height: none;
+}
+.payout--profile .payout__card {
+  background: var(--tcrm-color-card);
+}
+.payout--profile .payout__summary {
+  flex-basis: 200px;
+}
+.payout__profile-account .el-button {
+  margin: 0;
 }
 .payout__add {
   padding-top: var(--tcrm-space-3);

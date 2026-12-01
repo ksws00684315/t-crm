@@ -70,6 +70,15 @@ const zhCN: MessageSchema = {
     resetSuccess: "密码已重置，请登录。"
   },
   account: {
+    promotionAccounts: "推广账号",
+    verifiedPromotion: "已认证 · 可推广",
+    promotionPlaceholder: "{'@'}username 或主页 URL",
+    removePromotionConfirm: "确定移除此推广账号？",
+    showPayoutAccount: "显示完整账号",
+    hidePayoutAccount: "隐藏完整账号",
+    saveAsDefaultPayout: "设为默认收款账户",
+    payoutDefaultFailed: "账户已保存，设置默认账户失败。",
+
     title: "我的信息",
     readOnlyStatus: "账号与佣金状态",
     company: "所属公司",

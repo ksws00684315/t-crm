@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { Close, Plus } from "@element-plus/icons-vue";
-import { ElDialog } from "element-plus";
+import { ElDialog, ElMessage } from "element-plus";
 import { nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   createPayoutAccount,
+  setDefaultPayoutAccount,
   downloadQrFile,
   updatePayoutAccount,
   uploadQrFile
@@ -19,6 +20,8 @@ defineOptions({ name: "PayoutAccountDialog" });
 const props = defineProps<{
   modelValue: boolean;
   inline?: boolean;
+  profileCreate?: boolean;
+  defaultOnCreate?: boolean;
   appendToBody?: boolean;
   /** Null creates a new account; a value edits that account (any account not yet disabled). */
   account: PayoutAccountVO | null;
@@ -33,6 +36,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const { busy, validation, failure, errorText, submit } = useSubmission();
 
+const makeDefault = ref(false);
 const accountType = ref<"" | "PAYPAL" | "USDT">("");
 const accountValue = ref("");
 const holderName = ref("");
@@ -55,6 +59,7 @@ function resetForm() {
   clearQr();
   validation.value = "";
   failure.value = null;
+  makeDefault.value = Boolean(props.defaultOnCreate);
   accountType.value = props.account?.accountType ?? (props.inline ? "PAYPAL" : "");
   accountValue.value = props.account?.account ?? "";
   holderName.value = props.account?.holderName ?? "";
@@ -164,7 +169,18 @@ function save() {
           };
     try {
       if (props.account) await updatePayoutAccount(props.account.id, payload);
-      else await createPayoutAccount(payload);
+      else {
+        const created = await createPayoutAccount(payload);
+        if (props.profileCreate && makeDefault.value && !created.defaultAccount) {
+          try {
+            await setDefaultPayoutAccount(created.id);
+          } catch (error) {
+            ElMessage.warning(
+              error instanceof ApiError ? error.displayMessage : t("account.payoutDefaultFailed")
+            );
+          }
+        }
+      }
     } catch (error) {
       // 404 on edit means the account was disabled (or is not ours) meanwhile; the page explains it.
       if (props.account && error instanceof ApiError && error.status === 404) {
@@ -323,12 +339,20 @@ function close() {
         </el-form-item>
       </template>
 
+      <el-checkbox v-if="profileCreate" v-model="makeDefault" :disabled="busy">
+        {{ t("account.saveAsDefaultPayout") }}
+      </el-checkbox>
       <div class="dialog-actions">
-        <el-button v-if="!inline" native-type="button" :disabled="busy" @click="close">
+        <el-button
+          v-if="!inline || (profileCreate && !defaultOnCreate)"
+          native-type="button"
+          :disabled="busy"
+          @click="close"
+        >
           {{ t("common.cancel") }}
         </el-button>
         <el-button native-type="submit" type="primary" :loading="busy" :disabled="busy">
-          {{ t("payoutAccounts.form.submit") }}
+          {{ t(profileCreate ? "common.save" : "payoutAccounts.form.submit") }}
         </el-button>
       </div>
     </el-form>

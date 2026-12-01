@@ -70,6 +70,15 @@ const enUS = {
     resetSuccess: "Your password has been reset. Please sign in."
   },
   account: {
+    promotionAccounts: "Promotion account",
+    verifiedPromotion: "Verified · Ready to promote",
+    promotionPlaceholder: "{'@'}username or profile URL",
+    removePromotionConfirm: "Remove this promotion account?",
+    showPayoutAccount: "Show full account",
+    hidePayoutAccount: "Hide full account",
+    saveAsDefaultPayout: "Set as default payout account",
+    payoutDefaultFailed: "Account saved. Could not set it as the default.",
+
     title: "My information",
     readOnlyStatus: "Account and commission status",
     company: "Company",
