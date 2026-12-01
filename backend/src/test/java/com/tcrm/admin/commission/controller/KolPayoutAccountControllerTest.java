@@ -17,7 +17,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tcrm.admin.KolMvcSupport;
 import com.tcrm.admin.commission.model.PayoutAccountStatus;
 import com.tcrm.admin.commission.model.PayoutAccountType;
-import com.tcrm.admin.commission.model.UsdtNetwork;
 import com.tcrm.admin.commission.service.BizFileService;
 import com.tcrm.admin.commission.service.PayoutAccountService;
 import com.tcrm.admin.commission.service.PrepayService;
@@ -79,7 +78,7 @@ class KolPayoutAccountControllerTest {
         "TQ5xnPW9tZ3kA7qL9aZ",
         null,
         null,
-        UsdtNetwork.TRC20,
+        "TRC20",
         55L,
         status,
         false,
@@ -107,7 +106,7 @@ class KolPayoutAccountControllerTest {
             json(
                     post(BASE),
                     "{\"accountType\":\"USDT\",\"account\":\" TQ5xnPW9tZ3kA7qL9aZ \","
-                        + "\"network\":\"TRC20\",\"qrFileId\":\"55\"}")
+                        + "\"network\":\"Polygon PoS\",\"qrFileId\":\"55\"}")
                 .header(KolMvcSupport.TOKEN_HEADER, token()))
         .andExpect(status().isOk());
 
@@ -115,6 +114,7 @@ class KolPayoutAccountControllerTest {
     verify(accounts).create(eq(9007199254740993L), command.capture(), any());
     assertThat(command.getValue().account()).isEqualTo("TQ5xnPW9tZ3kA7qL9aZ");
     assertThat(command.getValue().qrFileId()).isEqualTo(55L);
+    assertThat(command.getValue().network()).isEqualTo("Polygon PoS");
   }
 
   @Test

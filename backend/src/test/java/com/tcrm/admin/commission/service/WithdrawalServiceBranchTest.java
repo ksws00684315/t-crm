@@ -192,14 +192,14 @@ class WithdrawalServiceBranchTest {
                 null,
                 null,
                 new WithdrawalService.AccountInput(
-                    "USDT", "TQ5xnPW9tZ3kA7qL9aZ", "Holder", null, "TRC20", 42L),
+                    "USDT", "TQ5xnPW9tZ3kA7qL9aZ", "Holder", null, "Polygon PoS", 42L),
                 null));
     assertThat(applied.status()).isEqualTo("PENDING_REVIEW");
     // bad network, non-alphanumeric address, currency on USDT
     for (WithdrawalService.AccountInput bad :
         List.of(
             new WithdrawalService.AccountInput(
-                "USDT", "TQ5xnPW9tZ3kA7qL9aZ", "Holder", null, "NOPE", null),
+                "USDT", "TQ5xnPW9tZ3kA7qL9aZ", "Holder", null, "NO!PE", null),
             new WithdrawalService.AccountInput(
                 "USDT", "bad address!", "Holder", null, "TRC20", null),
             new WithdrawalService.AccountInput(

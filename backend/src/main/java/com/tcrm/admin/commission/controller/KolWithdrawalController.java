@@ -98,11 +98,22 @@ public class KolWithdrawalController {
                         : new AccountInput(
                             request.account().type(),
                             request.account().account(),
-                            request.account().holder(),
+                            recipientHolder(request.account(), kol),
                             request.account().currency(),
                             request.account().network(),
                             request.account().qrFileId()),
                     request.note()))));
+  }
+
+  private static String recipientHolder(AccountRequest account, KolAccountDTO kol) {
+    if ("USDT".equals(account.type()) && (account.holder() == null || account.holder().isBlank())) {
+      String name = kol.name() == null ? kol.kolCode() : kol.name().strip();
+      if (name.length() <= 64) {
+        return name;
+      }
+      return name.substring(0, Character.isLowSurrogate(name.charAt(64)) ? 63 : 64);
+    }
+    return account.holder();
   }
 
   /** Withdraws before the review; the money stops being occupied (12.02). */
@@ -117,7 +128,7 @@ public class KolWithdrawalController {
   public record AccountRequest(
       @NotBlank String type,
       @NotBlank String account,
-      @NotBlank String holder,
+      String holder,
       String currency,
       String network,
       @Min(1) Long qrFileId) {}
@@ -162,7 +173,14 @@ public class KolWithdrawalController {
   }
 
   record RecipientOptionVO(
-      String id, String type, String account, String holder, String currency, String network) {
+      String id,
+      String type,
+      String account,
+      String holder,
+      String currency,
+      String network,
+      boolean defaultAccount,
+      String maskedAccount) {
     static RecipientOptionVO from(RecipientOption option) {
       return new RecipientOptionVO(
           Long.toString(option.id()),
@@ -170,7 +188,9 @@ public class KolWithdrawalController {
           option.account(),
           option.holder(),
           option.currency(),
-          option.network());
+          option.network(),
+          option.defaultAccount(),
+          option.maskedAccount());
     }
   }
 

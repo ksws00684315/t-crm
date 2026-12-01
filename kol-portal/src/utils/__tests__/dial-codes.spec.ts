@@ -80,6 +80,8 @@ describe("country helpers", () => {
     expect(byDial).toContain("DE");
     const byDigits = filterCountries("49", "en-US").map(country => country.iso);
     expect(byDigits).toContain("DE");
+    expect(filterCountries("Germany", "zh-CN")[0]?.iso).toBe("DE");
+    expect(filterCountries("CA", "en-US")[0]?.iso).toBe("CA");
     expect(filterCountries("", "en-US").length).toBe(DIAL_COUNTRIES.length);
   });
 

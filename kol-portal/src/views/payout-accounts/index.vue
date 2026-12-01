@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CopyDocument } from "@element-plus/icons-vue";
+import { CopyDocument, Hide, View } from "@element-plus/icons-vue";
 import { computed, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -18,14 +18,25 @@ import PayoutAccountDialog from "./PayoutAccountDialog.vue";
 
 defineOptions({ name: "PayoutAccountsPage" });
 
+const props = defineProps<{ embedded?: boolean; profileCard?: boolean }>();
+
 const { t } = useI18n();
 
 const accounts = ref<PayoutAccountVO[]>([]);
+const displayAccounts = computed(() =>
+  props.embedded
+    ? [...accounts.value].sort(
+        (left, right) => Number(right.defaultAccount) - Number(left.defaultAccount)
+      )
+    : accounts.value
+);
 const loadRequest = useSubmission();
 const listError = computed(() => (accounts.value.length === 0 ? loadRequest.errorText.value : ""));
 const loading = computed(() => loadRequest.busy.value);
 
 const dialogVisible = ref(false);
+const adding = ref(false);
+const visibleAccounts = ref(new Set<string>());
 const editing = ref<PayoutAccountVO | null>(null);
 const actingId = ref<string | null>(null);
 const qrViewUrl = ref<string | null>(null);
@@ -66,10 +77,11 @@ async function setDefault(account: PayoutAccountVO) {
 }
 
 async function disable(account: PayoutAccountVO) {
+  const action = t(props.embedded ? "payoutAccounts.deleteAccount" : "payoutAccounts.disable");
   try {
-    await ElMessageBox.confirm(t("payoutAccounts.disableConfirm"), t("payoutAccounts.disable"), {
+    await ElMessageBox.confirm(t("payoutAccounts.disableConfirm"), action, {
       type: "warning",
-      confirmButtonText: t("payoutAccounts.disable"),
+      confirmButtonText: action,
       cancelButtonText: t("common.cancel")
     });
   } catch {
@@ -121,7 +133,7 @@ function closeQrView(): void {
 
 function typeText(account: PayoutAccountVO): string {
   if (account.accountType === "USDT")
-    return t("payoutAccounts.type.USDT") + " · " + t(`payoutAccounts.network.${account.network}`);
+    return t("payoutAccounts.type.USDT") + " · " + account.network;
   return t("payoutAccounts.type.PAYPAL") + (account.currency ? " · " + account.currency : "");
 }
 
@@ -131,7 +143,13 @@ async function copyAccount(account: PayoutAccountVO) {
   if (copied) ElMessage.success(t("payoutAccounts.copied"));
 }
 
+function toggleAccountNumber(id: string) {
+  if (visibleAccounts.value.has(id)) visibleAccounts.value.delete(id);
+  else visibleAccounts.value.add(id);
+}
+
 function onSaved() {
+  adding.value = false;
   ElMessage.success(t("payoutAccounts.submitted"));
   void load();
 }
@@ -148,8 +166,21 @@ load();
 </script>
 
 <template>
-  <section class="payout">
-    <div class="payout__head">
+  <section class="payout" :class="{ 'payout--embedded': embedded, 'payout--profile': profileCard }">
+    <header v-if="profileCard" class="payout__profile-heading">
+      <h2 class="tcrm-role-section">{{ t("account.payoutInfo") }}</h2>
+      <el-button
+        v-if="accounts.length && !adding"
+        type="primary"
+        plain
+        size="small"
+        data-test="profile-add-payout"
+        @click="adding = true"
+      >
+        + {{ t("payoutAccounts.create") }}
+      </el-button>
+    </header>
+    <div v-if="!embedded" class="payout__head">
       <h1>{{ t("payoutAccounts.title") }}</h1>
       <el-button type="primary" data-test="create" @click="openCreate">
         {{ t("payoutAccounts.create") }}
@@ -167,50 +198,108 @@ load();
       t("account.retry")
     }}</el-button>
 
-    <div v-loading="loading" class="payout__list">
-      <el-empty v-if="!loading && accounts.length === 0" :description="t('payoutAccounts.empty')">
+    <div v-if="!profileCard || accounts.length || loading" v-loading="loading" class="payout__list">
+      <p
+        v-if="embedded && !profileCard && !loading && !listError && !accounts.length"
+        class="payout__empty"
+      >
+        {{ t("payoutAccounts.empty") }}
+      </p>
+      <el-empty
+        v-if="!embedded && !loading && !accounts.length"
+        :description="t('payoutAccounts.empty')"
+      >
         <el-button type="primary" data-test="empty-create" @click="openCreate">{{
           t("payoutAccounts.create")
         }}</el-button>
       </el-empty>
 
       <el-card
-        v-for="account in accounts"
+        v-for="account in displayAccounts"
         :key="account.id"
         class="payout__card"
         shadow="never"
         :data-test="`account-${account.id}`"
       >
-        <div class="payout__card-head">
-          <span class="payout__type" data-test="type">{{ typeText(account) }}</span>
-          <span class="payout__tags">
-            <el-tag v-if="account.defaultAccount" size="small" data-test="default-tag">
-              {{ t("payoutAccounts.defaultTag") }}
+        <div v-if="embedded" class="payout__summary">
+          <div class="payout__summary-heading">
+            <strong data-test="type">{{
+              profileCard && account.accountType === "USDT"
+                ? typeText(account)
+                : t(`payoutAccounts.type.${account.accountType}`)
+            }}</strong>
+            <el-tag
+              v-if="account.defaultAccount"
+              size="small"
+              type="success"
+              data-test="default-tag"
+            >
+              {{ t("payoutAccounts.defaultAccountLabel") }}
             </el-tag>
-          </span>
-        </div>
-
-        <dl class="payout__fields">
-          <dt>{{ t("payoutAccounts.account") }}</dt>
-          <dd class="payout__account">
-            <span class="payout__account-value" data-test="account">{{ account.account }}</span>
+          </div>
+          <div v-if="profileCard" class="payout__profile-account">
+            <span class="payout__summary-account" data-test="account">
+              {{
+                visibleAccounts.has(account.id) ? account.account : account.maskedAccount || "••••"
+              }}
+            </span>
             <el-button
               link
-              type="primary"
-              :aria-label="t('common.copy')"
-              data-test="copy-account"
-              @click="copyAccount(account)"
+              :aria-label="
+                t(
+                  visibleAccounts.has(account.id)
+                    ? 'account.hidePayoutAccount'
+                    : 'account.showPayoutAccount'
+                )
+              "
+              @click="toggleAccountNumber(account.id)"
             >
+              <el-icon><Hide v-if="visibleAccounts.has(account.id)" /><View v-else /></el-icon>
+            </el-button>
+            <el-button link :aria-label="t('common.copy')" @click="copyAccount(account)">
               <el-icon><CopyDocument /></el-icon>
             </el-button>
-          </dd>
-          <template v-if="account.accountType === 'PAYPAL'">
-            <dt>{{ t("payoutAccounts.holder") }}</dt>
-            <dd>{{ account.holderName }}</dd>
-          </template>
-          <dt>{{ t("payoutAccounts.submittedAt") }}</dt>
-          <dd data-test="submitted-at">{{ formatInstant(account.lastSubmittedAt) }}</dd>
-        </dl>
+            <small v-if="account.holderName"
+              >{{ t("payoutAccounts.holder") }} · {{ account.holderName }}</small
+            >
+          </div>
+          <span v-else class="payout__summary-account" data-test="account">
+            {{ account.maskedAccount || "••••"
+            }}{{ account.holderName ? ` (${account.holderName})` : "" }}
+          </span>
+        </div>
+        <template v-else>
+          <div class="payout__card-head">
+            <span class="payout__type" data-test="type">{{ typeText(account) }}</span>
+            <span class="payout__tags">
+              <el-tag v-if="account.defaultAccount" size="small" data-test="default-tag">
+                {{ t("payoutAccounts.defaultTag") }}
+              </el-tag>
+            </span>
+          </div>
+
+          <dl class="payout__fields">
+            <dt>{{ t("payoutAccounts.account") }}</dt>
+            <dd class="payout__account">
+              <span class="payout__account-value" data-test="account">{{ account.account }}</span>
+              <el-button
+                link
+                type="primary"
+                :aria-label="t('common.copy')"
+                data-test="copy-account"
+                @click="copyAccount(account)"
+              >
+                <el-icon><CopyDocument /></el-icon>
+              </el-button>
+            </dd>
+            <template v-if="account.accountType === 'PAYPAL'">
+              <dt>{{ t("payoutAccounts.holder") }}</dt>
+              <dd>{{ account.holderName }}</dd>
+            </template>
+            <dt>{{ t("payoutAccounts.submittedAt") }}</dt>
+            <dd data-test="submitted-at">{{ formatInstant(account.lastSubmittedAt) }}</dd>
+          </dl>
+        </template>
 
         <div class="payout__actions">
           <el-button
@@ -243,21 +332,37 @@ load();
             :loading="actingId === account.id"
             @click="disable(account)"
           >
-            {{ t("payoutAccounts.disable") }}
+            {{ t(embedded ? "payoutAccounts.deleteAccount" : "payoutAccounts.disable") }}
           </el-button>
         </div>
       </el-card>
     </div>
 
     <PayoutAccountDialog
+      v-if="profileCard && !loading && !listError && (!accounts.length || adding)"
+      :model-value="true"
+      :account="null"
+      inline
+      profile-create
+      :default-on-create="!accounts.length"
+      @saved="onSaved"
+      @update:model-value="adding = false"
+    />
+    <section v-if="embedded && !profileCard" class="payout__add">
+      <h3>{{ t("payoutAccounts.createTitle") }}</h3>
+      <PayoutAccountDialog :model-value="true" :account="null" inline @saved="onSaved" />
+    </section>
+    <PayoutAccountDialog
       v-model="dialogVisible"
       :account="editing"
+      :append-to-body="embedded"
       @saved="onSaved"
       @conflict="onConflict"
     />
 
     <el-dialog
       :model-value="qrViewUrl !== null"
+      :append-to-body="embedded"
       :title="t('payoutAccounts.qrTitle')"
       width="min(420px, calc(100vw - 24px))"
       @update:model-value="closeQrView"
@@ -280,6 +385,83 @@ load();
   display: flex;
   flex-direction: column;
   gap: var(--tcrm-space-4);
+}
+.payout__profile-heading,
+.payout__profile-account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tcrm-space-2);
+  align-items: center;
+}
+.payout__profile-heading {
+  justify-content: space-between;
+}
+.payout__profile-heading h2 {
+  margin: 0;
+}
+.payout--profile .payout__list {
+  max-height: none;
+}
+.payout--profile .payout__card {
+  background: var(--tcrm-color-card);
+}
+.payout--profile .payout__summary {
+  flex-basis: 200px;
+}
+.payout__profile-account .el-button {
+  margin: 0;
+}
+.payout__add {
+  padding-top: var(--tcrm-space-3);
+  border-top: 1px solid var(--tcrm-color-border);
+}
+.payout__add h3 {
+  margin: 0 0 var(--tcrm-space-3);
+}
+.payout--embedded .payout__list {
+  min-height: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+.payout--embedded .payout__card {
+  background: var(--tcrm-color-page);
+}
+.payout--embedded .payout__card:has([data-test="default-tag"]) {
+  background: var(--tcrm-color-order-band);
+}
+.payout__empty {
+  margin: 0;
+  padding: var(--tcrm-space-3);
+  color: var(--tcrm-color-text-secondary);
+  text-align: center;
+}
+.payout--embedded :deep(.el-card__body) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--tcrm-space-2);
+  padding: var(--tcrm-space-3);
+}
+.payout--embedded .payout__actions {
+  margin: 0;
+}
+.payout__summary {
+  min-width: 0;
+  flex: 1 1 150px;
+}
+.payout__summary-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+  margin-bottom: var(--tcrm-space-1);
+}
+.payout__summary-account {
+  overflow-wrap: anywhere;
+  color: var(--tcrm-color-text-secondary);
+}
+.payout--embedded .payout__card:has([data-test="default-tag"]) {
+  border-color: color-mix(in srgb, var(--tcrm-color-primary) 26%, var(--tcrm-color-card));
 }
 .payout__head {
   display: flex;

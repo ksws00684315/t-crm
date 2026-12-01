@@ -22,10 +22,11 @@ export interface PayoutAccountVO {
   id: string;
   accountType: "PAYPAL" | "USDT";
   account: string;
+  maskedAccount?: string | null;
   holderName: string | null;
   /** PayPal only (task 25, R18): ISO 4217 currency; null for USDT. */
   currency: string | null;
-  network: "TRC20" | "ERC20" | "BEP20" | "SOL" | "TON" | null;
+  network: string | null;
   qrFileId: string | null;
   status: "PENDING" | "APPROVED" | "REJECTED" | "DISABLED";
   defaultAccount: boolean;
@@ -41,7 +42,7 @@ export interface PayoutAccountPayload {
   holderName?: string;
   /** PayPal only (task 25, R18): ISO 4217; the form always sends one. */
   currency?: string;
-  network?: "TRC20" | "ERC20" | "BEP20" | "SOL" | "TON";
+  network?: string;
   qrFileId?: string;
 }
 

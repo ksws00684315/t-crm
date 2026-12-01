@@ -308,16 +308,20 @@ export function countriesByName(locale: string): readonly DialCountry[] {
   );
 }
 
-/** Selector search: matches the shown name or the leading digits of a dial code ("+49", "49"). */
+/** Match either language, a region abbreviation, or a calling code prefix. */
 export function filterCountries(query: string, locale: string): readonly DialCountry[] {
   const text = query.trim().toLowerCase();
   if (!text) return countriesByName(locale);
   const digits = text.replace(/^\+/, "");
-  return countriesByName(locale).filter(
+  const exactRegion = BY_ISO.get(text.toUpperCase());
+  const matches = countriesByName(locale).filter(
     country =>
-      countryName(country, locale).toLowerCase().includes(text) ||
-      (digits.length > 0 && country.dial.startsWith(digits))
+      country !== exactRegion &&
+      (country.zh.includes(text) ||
+        country.en.toLowerCase().includes(text) ||
+        (digits.length > 0 && country.dial.startsWith(digits)))
   );
+  return exactRegion ? [exactRegion, ...matches] : matches;
 }
 
 export function findCountry(iso: string): DialCountry | undefined {

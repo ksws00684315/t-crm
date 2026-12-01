@@ -425,7 +425,7 @@ public class PrepayService {
                           account.getId(),
                           account.getAccountType() == null ? null : account.getAccountType().name(),
                           account.getCurrency(),
-                          account.getUsdtNetwork() == null ? null : account.getUsdtNetwork().name(),
+                          account.getUsdtNetwork(),
                           account.getAccountMasked(),
                           account.getHolderName()))
               .toList();
@@ -1038,7 +1038,7 @@ public class PrepayService {
             : // Unknown stored type reads back as null instead of NPE (#106)
             account.getAccountType() == null ? null : account.getAccountType().name(),
         manual ? null : account.getCurrency(),
-        manual || account.getUsdtNetwork() == null ? null : account.getUsdtNetwork().name(),
+        manual ? null : account.getUsdtNetwork(),
         manual ? null : account.getHolderName(),
         cipherText,
         manual ? "***" : account.getAccountMasked(),

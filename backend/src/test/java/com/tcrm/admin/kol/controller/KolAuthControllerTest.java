@@ -244,6 +244,22 @@ class KolAuthControllerTest {
   }
 
   @Test
+  void shouldUpdateOwnOptionalContactInfoOnly() throws Exception {
+    when(auth.me()).thenReturn(kol());
+    when(profiles.get()).thenReturn(profile());
+    when(accounts.getById(9007199254740993L)).thenReturn(kol());
+    mvc.perform(
+            put("/kol-api/me/contact-info")
+                .header(KolMvcSupport.TOKEN_HEADER, KolMvcSupport.actAs(current, kol()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"phone\":\"+15550002222\",\"whatsapp\":null}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.phone").value("+15550002222"))
+        .andExpect(jsonPath("$.data.primaryPlatform").value("TikTok"));
+    verify(profiles).updateContactInfo("+15550002222", null, "127.0.0.1");
+  }
+
+  @Test
   void shouldAcceptAnEmptyBody_asClearingThePrimarySocialSlot() throws Exception {
     when(auth.me()).thenReturn(kol());
     when(profiles.get()).thenReturn(profile());

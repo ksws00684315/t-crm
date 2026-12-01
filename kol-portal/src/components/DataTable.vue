@@ -7,7 +7,7 @@
 -->
 <script setup lang="ts">
 import { Download, FullScreen, Refresh, ScaleToOriginal, Setting } from "@element-plus/icons-vue";
-import type { TableInstance } from "element-plus";
+import type { TableInstance, TableProps } from "element-plus";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AccessibleCell from "@/components/AccessibleCell.vue";
@@ -80,6 +80,8 @@ const props = withDefaults(
      * every row or a per-row function, handed straight to el-table.
      */
     rowClassName?: string | ((scope: { row: object; rowIndex: number }) => string);
+    groupHeader?: (row: object) => boolean;
+    spanMethod?: TableProps<object>["spanMethod"];
   }>(),
   {
     loading: false,
@@ -110,6 +112,13 @@ const emit = defineEmits<{
 }>();
 
 const tableRef = ref<TableInstance>();
+
+function resolveSpanMethod(scope: Parameters<NonNullable<TableProps<object>["spanMethod"]>>[0]) {
+  if (props.groupHeader?.(scope.row)) {
+    return scope.columnIndex === 0 ? [1, visibleColumns.value.length] : [0, 0];
+  }
+  return props.spanMethod?.(scope);
+}
 
 /** Below 768px, drop the right fixed action column so it scrolls with the table (L-100). */
 const narrowViewport = ref(false);
@@ -530,6 +539,7 @@ function canMove(index: number, delta: -1 | 1): boolean {
         :data="rows"
         :row-key="rowKey"
         :row-class-name="rowClassName"
+        :span-method="groupHeader || spanMethod ? resolveSpanMethod : undefined"
         size="default"
         :max-height="plain ? undefined : (tableMaxHeight ?? undefined)"
         :default-expand-all="defaultExpandAll"
@@ -563,13 +573,15 @@ function canMove(index: number, delta: -1 | 1): boolean {
           :width="columnWidth(column)"
           :min-width="columnMinWidth(column)"
           :fixed="
-            column.key === 'actions'
-              ? narrowViewport
-                ? undefined
-                : 'right'
-              : column.key === columns[0]?.key
-                ? 'left'
-                : undefined
+            groupHeader
+              ? undefined
+              : column.key === 'actions'
+                ? narrowViewport
+                  ? undefined
+                  : 'right'
+                : column.key === columns[0]?.key
+                  ? 'left'
+                  : undefined
           "
           :align="column.align ?? 'center'"
           :header-align="column.align ?? 'center'"
@@ -579,7 +591,8 @@ function canMove(index: number, delta: -1 | 1): boolean {
           :class-name="column.amount ? 'tcrm-amount' : undefined"
         >
           <template #default="{ row }">
-            <template v-if="column.key === 'actions'">
+            <slot v-if="groupHeader?.(row)" name="group-header" :row="row" />
+            <template v-else-if="column.key === 'actions'">
               <slot name="actions" :row="row" />
             </template>
             <AccessibleCell v-else-if="column.align === 'left' && !column.interactive">

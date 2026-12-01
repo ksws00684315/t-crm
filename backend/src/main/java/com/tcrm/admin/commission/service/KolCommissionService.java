@@ -2,7 +2,6 @@ package com.tcrm.admin.commission.service;
 
 import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper;
 import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper.KolMoneyRow;
-import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper.PrepayPaymentRow;
 import com.tcrm.admin.commission.mapper.CommissionItemStateMapper;
 import com.tcrm.admin.commission.mapper.WithdrawalMapper;
 import com.tcrm.admin.shared.PageResult;
@@ -10,12 +9,9 @@ import com.tcrm.admin.shared.TenantScope;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,28 +26,17 @@ public class KolCommissionService {
   private final CommissionFinanceQueryMapper finance;
   private final WithdrawalMapper withdrawals;
   private final WithdrawalFundingSource funding;
-  private final Clock clock;
+  private final Clock clock = Clock.systemUTC();
 
-  @Autowired
   public KolCommissionService(
       CommissionItemStateMapper states,
       CommissionFinanceQueryMapper finance,
       WithdrawalMapper withdrawals,
       WithdrawalFundingSource funding) {
-    this(states, finance, withdrawals, funding, Clock.systemUTC());
-  }
-
-  KolCommissionService(
-      CommissionItemStateMapper states,
-      CommissionFinanceQueryMapper finance,
-      WithdrawalMapper withdrawals,
-      WithdrawalFundingSource funding,
-      Clock clock) {
     this.states = states;
     this.finance = finance;
     this.withdrawals = withdrawals;
     this.funding = funding;
-    this.clock = clock;
   }
 
   /** Five-layer money of the overview (amounts scale 2, all plain strings in the VO). */
@@ -83,7 +68,7 @@ public class KolCommissionService {
       String paid,
       String commissionPaid) {}
 
-  /** One unified fund record: a commission withdrawal application or a paid prepay. */
+  /** One withdrawal application. */
   public record FundRecord(
       long id,
       String type,
@@ -156,19 +141,11 @@ public class KolCommissionService {
     return TenantScope.callCompany(
         tenantId,
         () -> {
-          // Every commission withdrawal application (task 92, any status) and the paid prepay
-          // payments on one list, newest application first. Unpaid prepays stay hidden.
-          List<FundRecord> all = new ArrayList<>();
-          for (var row : withdrawals.listKolWithdrawals(kolId)) {
-            all.add(toWithdrawalRecord(row));
-          }
-          for (PrepayPaymentRow row : finance.prepayPayments(List.of(kolId), null, null)) {
-            all.add(toRecord(row));
-          }
-          all.sort(
-              Comparator.comparing(
-                      FundRecord::appliedAt, Comparator.nullsLast(Comparator.reverseOrder()))
-                  .thenComparing(FundRecord::sourceId, Comparator.reverseOrder()));
+          List<FundRecord> all =
+              withdrawals.listKolWithdrawals(kolId).stream()
+                  .filter(row -> !"WITHDRAWN".equals(row.status()))
+                  .map(KolCommissionService::toWithdrawalRecord)
+                  .toList();
           long total = all.size();
           int from = (page - 1) * size;
           List<FundRecord> items =
@@ -192,27 +169,8 @@ public class KolCommissionService {
         row.withdrawalId());
   }
 
-  private static FundRecord toRecord(PrepayPaymentRow row) {
-    return new FundRecord(
-        row.paymentId(),
-        "PREPAY",
-        row.appliedAt(),
-        row.sourceNo(),
-        row.amountCny().toPlainString(),
-        "CNY",
-        row.maskedRecipient(),
-        row.paidAt(),
-        publicStatus(row.sourceStatus()),
-        row.sourceId());
-  }
-
   private static BigDecimal nz(BigDecimal value) {
     return value == null ? BigDecimal.ZERO.setScale(2) : value;
-  }
-
-  /** Creators see paid results only; the status maps to the public wording of §6.3. */
-  private static String publicStatus(String prepayStatus) {
-    return "PAID".equals(prepayStatus) ? "PAID" : prepayStatus == null ? "" : prepayStatus;
   }
 
   private static String text(BigDecimal value) {

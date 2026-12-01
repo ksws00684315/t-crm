@@ -9,7 +9,6 @@ import com.tcrm.admin.commission.model.FileBizType;
 import com.tcrm.admin.commission.model.PayoutAccountDO;
 import com.tcrm.admin.commission.model.PayoutAccountStatus;
 import com.tcrm.admin.commission.model.PayoutAccountType;
-import com.tcrm.admin.commission.model.UsdtNetwork;
 import com.tcrm.admin.kol.api.KolApi;
 import com.tcrm.admin.kol.api.KolRefDTO;
 import com.tcrm.admin.security.api.AccountDTO;
@@ -36,6 +35,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class PayoutAccountService {
+  public static final String NETWORK_PATTERN = "[A-Za-z0-9][A-Za-z0-9 ._-]{0,15}";
+
   private final SystemConfigApi configs;
 
   /** KOL-side write payload after bean validation; one shape per account type. */
@@ -44,7 +45,7 @@ public class PayoutAccountService {
       String account,
       String holderName,
       String currency,
-      UsdtNetwork network,
+      String network,
       Long qrFileId) {}
 
   /** Actor details the KOL audit needs; built by the controller from the request. */
@@ -57,7 +58,7 @@ public class PayoutAccountService {
       String account,
       String holderName,
       String currency,
-      UsdtNetwork network,
+      String network,
       Long qrFileId,
       PayoutAccountStatus status,
       boolean defaultAccount,
@@ -75,7 +76,7 @@ public class PayoutAccountService {
       String accountMasked,
       String holderName,
       String currency,
-      UsdtNetwork network,
+      String network,
       Long qrFileId,
       PayoutAccountStatus status,
       boolean defaultAccount,
@@ -93,7 +94,7 @@ public class PayoutAccountService {
       String account,
       String holderName,
       String currency,
-      UsdtNetwork network,
+      String network,
       Long qrFileId,
       PayoutAccountStatus status,
       boolean defaultAccount,
@@ -399,7 +400,7 @@ public class PayoutAccountService {
     return c.type() == PayoutAccountType.PAYPAL ? c.currency() : null;
   }
 
-  private static UsdtNetwork networkOf(SaveCommand c) {
+  private static String networkOf(SaveCommand c) {
     return c.type() == PayoutAccountType.USDT ? c.network() : null;
   }
 

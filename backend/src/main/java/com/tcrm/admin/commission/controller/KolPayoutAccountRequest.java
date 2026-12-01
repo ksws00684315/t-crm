@@ -1,7 +1,6 @@
 package com.tcrm.admin.commission.controller;
 
 import com.tcrm.admin.commission.model.PayoutAccountType;
-import com.tcrm.admin.commission.model.UsdtNetwork;
 import com.tcrm.admin.commission.service.PayoutAccountService;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
@@ -17,8 +16,8 @@ public record KolPayoutAccountRequest(
     @NotNull PayoutAccountType accountType,
     @NotNull @Size(min = 3, max = 128) String account,
     @Size(max = 64) String holderName,
-    @Size(min = 3, max = 3) @Pattern(regexp = "[A-Z]{3}") String currency,
-    UsdtNetwork network,
+    @Size(min = 3, max = 3) @Pattern(regexp = "[A-Za-z]{3}") String currency,
+    @Pattern(regexp = PayoutAccountService.NETWORK_PATTERN) String network,
     @Min(1) Long qrFileId) {
   private static final String ALNUM = "^[A-Za-z0-9]+$";
 
@@ -33,7 +32,7 @@ public record KolPayoutAccountRequest(
     return accountType != PayoutAccountType.USDT
         || (notBlank(account)
             && account.strip().matches(ALNUM)
-            && network != null
+            && notBlank(network)
             && (currency == null || currency.isBlank()));
   }
 
@@ -43,7 +42,12 @@ public record KolPayoutAccountRequest(
 
   PayoutAccountService.SaveCommand toCommand() {
     return new PayoutAccountService.SaveCommand(
-        accountType, account.strip(), text(holderName), text(currency), network, qrFileId);
+        accountType,
+        account.strip(),
+        text(holderName),
+        currency == null ? null : currency.toUpperCase(java.util.Locale.ROOT),
+        text(network),
+        qrFileId);
   }
 
   private static String text(String value) {

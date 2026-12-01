@@ -11,7 +11,6 @@ import { loadSession } from "@/utils/session";
 import { ApiError } from "@/utils/http/error";
 import * as registerApi from "@/api/register";
 import type { AuthSession } from "@/api/auth";
-import PhoneNumberInput from "@/components/PhoneNumberInput.vue";
 import RegisterPage from "../index.vue";
 
 vi.mock("@/api/register", () => ({
@@ -224,10 +223,7 @@ describe("register page (02.01)", () => {
       "register-confirm": "register-pass-1",
       "register-handle": "david"
     });
-    const whatsapp = wrapper.findAllComponents(PhoneNumberInput)[1];
-    whatsapp.findComponent(ElSelect).vm.$emit("update:modelValue", "DE");
-    await flushPromises();
-    await wrapper.get("#register-whatsapp").setValue("171 642 2826");
+    await wrapper.get("#register-whatsapp").setValue("+49 171 642 2826");
     choosePlatform(wrapper, "TikTok");
     await wrapper.get("form").trigger("submit");
     await flushPromises();

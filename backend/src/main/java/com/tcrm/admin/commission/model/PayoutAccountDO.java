@@ -33,7 +33,7 @@ public class PayoutAccountDO {
   /** ISO 4217; PayPal only. */
   private String currency;
 
-  private UsdtNetwork usdtNetwork;
+  private String usdtNetwork;
 
   private Long qrFileId;
 
@@ -126,11 +126,11 @@ public class PayoutAccountDO {
     this.currency = value;
   }
 
-  public UsdtNetwork getUsdtNetwork() {
+  public String getUsdtNetwork() {
     return usdtNetwork;
   }
 
-  public void setUsdtNetwork(UsdtNetwork value) {
+  public void setUsdtNetwork(String value) {
     this.usdtNetwork = value;
   }
 

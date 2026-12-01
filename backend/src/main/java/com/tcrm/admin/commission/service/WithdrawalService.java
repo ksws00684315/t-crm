@@ -13,7 +13,6 @@ import com.tcrm.admin.commission.model.FinanceTaskQuery;
 import com.tcrm.admin.commission.model.FinanceTaskRow;
 import com.tcrm.admin.commission.model.PayoutAccountDO;
 import com.tcrm.admin.commission.model.PayoutAccountStatus;
-import com.tcrm.admin.commission.model.UsdtNetwork;
 import com.tcrm.admin.commission.model.WithdrawalPageQuery;
 import com.tcrm.admin.commission.model.WithdrawalRow;
 import com.tcrm.admin.commission.model.WithdrawalRows;
@@ -549,15 +548,22 @@ public class WithdrawalService {
                             cipher.decrypt(account.getAccountCipher()),
                             account.getHolderName(),
                             account.getCurrency(),
-                            account.getUsdtNetwork() == null
-                                ? null
-                                : account.getUsdtNetwork().name()))
+                            account.getUsdtNetwork(),
+                            Boolean.TRUE.equals(account.getIsDefault()),
+                            account.getAccountMasked()))
                 .toList());
   }
 
   /** One referenceable approved account of the signed-in creator. */
   public record RecipientOption(
-      Long id, String type, String account, String holder, String currency, String network) {}
+      Long id,
+      String type,
+      String account,
+      String holder,
+      String currency,
+      String network,
+      boolean defaultAccount,
+      String maskedAccount) {}
 
   /** The creator's own applications, newest first. */
   @Transactional(readOnly = true)
@@ -1541,7 +1547,7 @@ public class WithdrawalService {
           account.getAccountCipher(),
           account.getAccountMasked(),
           account.getCurrency(),
-          account.getUsdtNetwork() == null ? null : account.getUsdtNetwork().name(),
+          account.getUsdtNetwork(),
           account.getHolderName(),
           account.getQrFileId());
     }
@@ -1562,7 +1568,7 @@ public class WithdrawalService {
           "PAYPAL",
           cipher.encrypt(account),
           AccountMasker.mask(account),
-          requireAccountValue(input.currency(), 8),
+          payoutCurrency(input.currency()),
           null,
           holder,
           null);
@@ -1571,12 +1577,8 @@ public class WithdrawalService {
       if (!account.matches("[A-Za-z0-9]+") || input.currency() != null) {
         throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
       }
-      if (input.network() == null) {
-        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
-      }
-      try {
-        UsdtNetwork.valueOf(input.network());
-      } catch (IllegalArgumentException exception) {
+      String network = requireAccountValue(input.network(), 16);
+      if (!network.matches(PayoutAccountService.NETWORK_PATTERN)) {
         throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
       }
       return new AccountSnapshot(
@@ -1585,11 +1587,19 @@ public class WithdrawalService {
           cipher.encrypt(account),
           AccountMasker.mask(account),
           null,
-          input.network(),
+          network,
           holder,
           input.qrFileId());
     }
     throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
+  }
+
+  private static String payoutCurrency(String value) {
+    String currency = requireAccountValue(value, 3);
+    if (!currency.matches("[A-Za-z]{3}")) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
+    }
+    return currency.toUpperCase(java.util.Locale.ROOT);
   }
 
   private static String holder(AccountInput input) {

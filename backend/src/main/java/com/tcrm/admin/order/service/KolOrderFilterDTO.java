@@ -15,4 +15,28 @@ public record KolOrderFilterDTO(
     String productName,
     String settlementStatus,
     int page,
-    int size) {}
+    int size,
+    Instant orderFrom,
+    Instant orderTo) {
+  public KolOrderFilterDTO(
+      Instant payFrom,
+      Instant payTo,
+      String orderStatus,
+      String orderNo,
+      String productName,
+      String settlementStatus,
+      int page,
+      int size) {
+    this(
+        payFrom,
+        payTo,
+        orderStatus,
+        orderNo,
+        productName,
+        settlementStatus,
+        page,
+        size,
+        null,
+        null);
+  }
+}

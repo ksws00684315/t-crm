@@ -11,10 +11,8 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,43 +65,40 @@ public class CommissionOrderStateService implements CommissionOrderStateApi {
     List<CommissionItemStateDO> own =
         rows.stream().filter(row -> kolId == nz(row.getKolId())).toList();
     Map<Long, BigDecimal> rates = latestRates(own);
-    Map<Long, String> occupationByItem = occupations(own);
+    Map<Long, Funding> fundingByItem = fundingByItem(kolId, own);
     List<ItemCommissionStateDTO> result = new ArrayList<>(own.size());
     for (CommissionItemStateDO row : own) {
-      result.add(toDto(row, rates.get(row.getId()), occupationByItem));
+      result.add(
+          toDto(
+              row,
+              rates.get(row.getId()),
+              fundingByItem.getOrDefault(row.getOrderItemId(), Funding.NONE)));
     }
     return result;
   }
 
-  /**
-   * Withdrawal occupations of the creator's item lines (task 63): which lines are occupied by an
-   * active application ({@code WITHDRAWING}) and which by a paid one ({@code WITHDRAWN}).
-   */
-  private Map<Long, String> occupations(List<CommissionItemStateDO> rows) {
-    Map<Long, String> result = new HashMap<>();
+  private record Funding(BigDecimal paid, BigDecimal pending) {
+    private static final Funding NONE = new Funding(BigDecimal.ZERO, BigDecimal.ZERO);
+
+    private Funding add(Funding other) {
+      return new Funding(paid.add(other.paid), pending.add(other.pending));
+    }
+  }
+
+  private Map<Long, Funding> fundingByItem(long kolId, List<CommissionItemStateDO> rows) {
+    Map<Long, Funding> result = new HashMap<>();
     if (rows.isEmpty()) {
       return result;
     }
-    Set<Long> paidItems = new HashSet<>();
-    Set<Long> activeItems = new HashSet<>();
-    for (OccupationRow row : withdrawals.listOccupationsByKol(kolIdOf(rows))) {
-      if ("PAID".equals(row.status())) {
-        paidItems.add(row.orderItemId());
-      } else {
-        activeItems.add(row.orderItemId());
-      }
-    }
-    for (Long item : paidItems) {
-      result.put(item, STATUS_WITHDRAWN);
-    }
-    for (Long item : activeItems) {
-      result.putIfAbsent(item, STATUS_WITHDRAWING);
+    for (OccupationRow row : withdrawals.listOccupationsByKol(kolId)) {
+      BigDecimal amount = money(row.occupiedCny());
+      Funding funding =
+          "PAID".equals(row.status())
+              ? new Funding(amount, BigDecimal.ZERO)
+              : new Funding(BigDecimal.ZERO, amount);
+      result.merge(row.orderItemId(), funding, Funding::add);
     }
     return result;
-  }
-
-  private static long kolIdOf(List<CommissionItemStateDO> rows) {
-    return rows.isEmpty() ? 0L : nz(rows.getFirst().getKolId());
   }
 
   private Map<Long, BigDecimal> latestRates(List<CommissionItemStateDO> rows) {
@@ -120,7 +115,7 @@ public class CommissionOrderStateService implements CommissionOrderStateApi {
   }
 
   private ItemCommissionStateDTO toDto(
-      CommissionItemStateDO row, BigDecimal rate, Map<Long, String> occupations) {
+      CommissionItemStateDO row, BigDecimal rate, Funding funding) {
     BigDecimal commissionAmount = null;
     BigDecimal releasedAmount = null;
     String status = STATUS_INVALID;
@@ -133,9 +128,10 @@ public class CommissionOrderStateService implements CommissionOrderStateApi {
       releasedAmount = released;
       // The withdrawal occupation (task 63) outranks the release ladder: an occupied line is
       // WITHDRAWING until its application is paid, then WITHDRAWN.
-      String occupation = occupations.get(row.getOrderItemId());
-      if (occupation != null) {
-        status = occupation;
+      if (funding.paid().signum() > 0) {
+        status = STATUS_WITHDRAWN;
+      } else if (funding.pending().signum() > 0) {
+        status = STATUS_WITHDRAWING;
       } else if (Boolean.TRUE.equals(row.getAfterSales())) {
         // An unconcluded refund keeps the line frozen even when it was released before (task 81
         // PR review, 2026-10-30): the line cannot be withdrawn while the refund is open. Checked
@@ -159,7 +155,13 @@ public class CommissionOrderStateService implements CommissionOrderStateApi {
         commissionAmount,
         releasedAmount,
         Boolean.TRUE.equals(row.getAfterSales()),
-        commissionAmount == null ? null : CommissionSettlementRules.commissionable(row));
+        commissionAmount == null ? null : CommissionSettlementRules.commissionable(row),
+        funding.paid(),
+        funding.pending());
+  }
+
+  private static BigDecimal money(BigDecimal value) {
+    return value == null ? BigDecimal.ZERO : value;
   }
 
   private static long nz(Long value) {

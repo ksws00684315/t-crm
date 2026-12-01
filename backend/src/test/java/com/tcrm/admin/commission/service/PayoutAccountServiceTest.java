@@ -20,7 +20,6 @@ import com.tcrm.admin.commission.model.FileBizType;
 import com.tcrm.admin.commission.model.PayoutAccountDO;
 import com.tcrm.admin.commission.model.PayoutAccountStatus;
 import com.tcrm.admin.commission.model.PayoutAccountType;
-import com.tcrm.admin.commission.model.UsdtNetwork;
 import com.tcrm.admin.kol.api.KolApi;
 import com.tcrm.admin.kol.api.KolRefDTO;
 import com.tcrm.admin.security.api.AccountDTO;
@@ -85,7 +84,7 @@ class PayoutAccountServiceTest {
 
   private static PayoutAccountService.SaveCommand usdt(Long qrFileId) {
     return new PayoutAccountService.SaveCommand(
-        PayoutAccountType.USDT, "TQ5xnPW9tZ3kA7qL9aZ", null, null, UsdtNetwork.TRC20, qrFileId);
+        PayoutAccountType.USDT, "TQ5xnPW9tZ3kA7qL9aZ", null, null, "TRC20", qrFileId);
   }
 
   private static PayoutAccountDO account(PayoutAccountStatus status) {
@@ -153,7 +152,7 @@ class PayoutAccountServiceTest {
     assertThat(saved.getValue().getAccountCipher()).startsWith("v1:");
     assertThat(saved.getValue().getAccountMasked()).isEqualTo("TQ5x…L9aZ");
     assertThat(saved.getValue().getHolderName()).isNull();
-    assertThat(saved.getValue().getUsdtNetwork()).isEqualTo(UsdtNetwork.TRC20);
+    assertThat(saved.getValue().getUsdtNetwork()).isEqualTo("TRC20");
     assertThat(saved.getValue().getCreateBy()).isEqualTo(KOL);
     verify(files).claimQrFile(KOL, 55L, ACCOUNT_ID);
     verify(audit)

@@ -114,6 +114,41 @@ public class KolPortalProfileService {
         "{\"kolId\":\"" + account.id() + "\"}");
   }
 
+  /** Replaces the creator's optional contact fields without touching promotion data. */
+  @Transactional
+  public void updateContactInfo(String phone, String whatsapp, String clientIp) {
+    String normalizedPhone = optionalNumber(phone);
+    String normalizedWhatsapp = optionalNumber(whatsapp);
+    KolAccountDTO account = current.kol();
+    requireOwnRow(account, true);
+    var update =
+        new LambdaUpdateWrapper<KolDO>()
+            .eq(KolDO::getId, account.id())
+            .eq(KolDO::getTenantId, account.tenantId())
+            .set(KolDO::getPhone, normalizedPhone)
+            .set(KolDO::getWhatsapp, normalizedWhatsapp)
+            .set(KolDO::getUpdateTime, Instant.now());
+    if (kols.update(null, update) != 1) {
+      throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
+    }
+    audit.recordKolOperation(
+        account.tenantId(),
+        account.email(),
+        "KolProfile",
+        "Update contact information",
+        "/kol-api/me/contact-info",
+        clientIp,
+        "{\"kolId\":\"" + account.id() + "\"}");
+  }
+
+  private static String optionalNumber(String value) {
+    String number = trimToNull(value);
+    if (number != null && !number.matches(KolRules.WHATSAPP_PATTERN)) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
+    }
+    return number;
+  }
+
   /** Effective time of the newest promotion-config record, or null when none exists. */
   private Instant latestConfigEffectiveTime(long kolId) {
     List<KolPromotionRecordDO> records =

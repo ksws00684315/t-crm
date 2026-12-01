@@ -1075,8 +1075,7 @@ class WithdrawalServiceScopeTest {
     account.setAccountMasked("m***d");
     account.setHolderName("Creator Name");
     account.setCurrency(currency);
-    account.setUsdtNetwork(
-        network == null ? null : com.tcrm.admin.commission.model.UsdtNetwork.valueOf(network));
+    account.setUsdtNetwork(network);
     account.setStatus(PayoutAccountStatus.APPROVED);
     return account;
   }

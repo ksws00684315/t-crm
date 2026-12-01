@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import LocaleSwitch from "@/components/LocaleSwitch.vue";
-withDefaults(defineProps<{ title: string; brand?: boolean }>(), { brand: false });
+defineProps<{ title: string; brand?: boolean; gradient?: boolean }>();
 </script>
 
 <template>
-  <main class="auth-shell">
+  <main class="auth-shell" :class="{ 'auth-shell--gradient': gradient }">
     <div class="auth-shell__bar"><LocaleSwitch /></div>
     <el-card class="auth-shell__card" shadow="never">
       <h1 class="auth-shell__title" :class="{ 'auth-shell__title--brand': brand }">{{ title }}</h1>
@@ -22,6 +22,33 @@ withDefaults(defineProps<{ title: string; brand?: boolean }>(), { brand: false }
   min-height: 100%;
   padding: var(--tcrm-space-6) var(--tcrm-space-4);
   padding-top: calc(var(--tcrm-space-4) + var(--tcrm-control-height-mobile) + var(--tcrm-space-4));
+}
+.auth-shell--gradient {
+  isolation: isolate;
+  overflow: clip;
+  background: var(--tcrm-auth-background);
+}
+.auth-shell--gradient::before,
+.auth-shell--gradient::after {
+  position: absolute;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  filter: blur(80px);
+}
+.auth-shell--gradient::before {
+  top: -10%;
+  left: -10%;
+  width: 50vw;
+  height: 50vw;
+  background: var(--tcrm-auth-glow-top-left);
+}
+.auth-shell--gradient::after {
+  right: -10%;
+  bottom: -10%;
+  width: 40vw;
+  height: 40vw;
+  background: var(--tcrm-auth-glow-bottom-right);
 }
 .auth-shell__bar {
   position: absolute;

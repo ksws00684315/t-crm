@@ -11,6 +11,15 @@
   --tcrm-color-primary-text: #2457d6;
   --tcrm-color-on-primary: #ffffff;
   --tcrm-color-page: #f5f6f8;
+  --tcrm-auth-background: linear-gradient(135deg, #e6efff 0%, #f5f7fa 50%, #e8f0fe 100%);
+  --tcrm-auth-glow-top-left: radial-gradient(circle, rgb(100 150 255 / 15%) 0%, transparent 70%);
+  --tcrm-auth-glow-bottom-right: radial-gradient(circle, rgb(74 114 255 / 10%) 0%, transparent 70%);
+  --tcrm-registration-background: linear-gradient(135deg, #ebf3ff 0%, #f5f7fa 50%, #e8f0fe 100%);
+  --tcrm-registration-illustration-shadow: 0 20px 30px rgb(74 114 255 / 15%);
+  --tcrm-registration-card-shadow: 0 24px 72px rgb(43 74 138 / 13%);
+  --tcrm-registration-button: linear-gradient(110deg, #234cd0, #315bdc);
+  --tcrm-registration-button-hover: linear-gradient(110deg, #2e58dc, #3c66e5);
+  --tcrm-registration-layout-gap: clamp(32px, 6vw, 88px);
   --tcrm-color-card: #ffffff;
   --tcrm-color-muted: #f0f2f5;
   --tcrm-color-border: #e2e5ea;

@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.tcrm.admin.order.api.CommissionOrderStateApi;
 import com.tcrm.admin.order.mapper.OrderItemMapper;
 import com.tcrm.admin.order.mapper.OrderMapper;
 import com.tcrm.admin.order.mapper.RefundMapper;
@@ -48,13 +49,128 @@ class KolOrderServiceTest {
   private final com.tcrm.admin.order.api.CommissionOrderStateApi commissionStates =
       mock(com.tcrm.admin.order.api.CommissionOrderStateApi.class);
   private final KolOrderService service =
-      new KolOrderService(orders, items, refunds, current, commissionStates);
+      new KolOrderService(
+          orders,
+          items,
+          refunds,
+          current,
+          commissionStates,
+          org.mockito.Mockito.mock(com.tcrm.admin.product.api.ProductAccessApi.class));
 
   @BeforeEach
   void setUp() {
     when(current.kol()).thenReturn(kol());
     when(items.selectList(any())).thenReturn(List.of(item(21L, 700L, "25.00", "5.00")));
     when(commissionStates.listByOrderItemIds(anyLong(), any())).thenReturn(List.of());
+  }
+
+  @Test
+  void classifiesOrderCommissionUsingPaidAndPendingAllocationAmounts() {
+    OrderDO order = new OrderDO();
+    order.setPayAmount(new BigDecimal("100.00"));
+    assertCommissionStatus(order, "0", List.of(), KolOrderDTO.CommissionStatus.UNPAID);
+
+    order.setPayTime(Instant.parse("2026-10-15T12:00:00Z"));
+    assertCommissionStatus(order, "100", List.of(), KolOrderDTO.CommissionStatus.REFUNDED);
+    assertCommissionStatus(
+        order, "12", List.of(commission("10", "0", "0", "0")), KolOrderDTO.CommissionStatus.FROZEN);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "0", "10")),
+        KolOrderDTO.CommissionStatus.FROZEN);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "0", "3")),
+        KolOrderDTO.CommissionStatus.WITHDRAWABLE);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "3", "7")),
+        KolOrderDTO.CommissionStatus.PARTIALLY_WITHDRAWN);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "10", "0"), commission("4", "0", "0", "0")),
+        KolOrderDTO.CommissionStatus.PARTIALLY_WITHDRAWN);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "10", "0")),
+        KolOrderDTO.CommissionStatus.WITHDRAWN);
+  }
+
+  @Test
+  void shouldKeepIncompleteOrZeroValueOrdersOutOfWithdrawnAndRefundedStates() {
+    OrderDO order = order(21L, "123456789012", "ATTRIBUTED", "PAID");
+    order.setPayAmount(BigDecimal.ZERO);
+    var unknown =
+        new CommissionOrderStateApi.ItemCommissionStateDTO(
+            21L, 22L, CommissionOrderStateApi.STATUS_INVALID, null, null, null, false);
+    assertCommissionStatus(order, "0", List.of(unknown), KolOrderDTO.CommissionStatus.FROZEN);
+
+    order.setPayAmount(new BigDecimal("100.00"));
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "10", "0"), unknown),
+        KolOrderDTO.CommissionStatus.PARTIALLY_WITHDRAWN);
+  }
+
+  @Test
+  void shouldShowFullOrderRefundWithoutRequiringEveryRefundToBeLinkedToASku() {
+    OrderDO order = order(21L, "123456789012", "ATTRIBUTED", "PAID");
+    order.setPayAmount(new BigDecimal("30.00"));
+    when(orders.selectPage(any(), any())).thenReturn(page(order));
+    when(refunds.selectList(any()))
+        .thenReturn(List.of(refund(21L, "10.00", "SUCCESS"), refund(21L, "20.00", "SUCCESS")));
+
+    var result =
+        service.page(
+            new KolOrderFilterDTO(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                1,
+                20,
+                null,
+                Instant.parse("2026-10-31T00:00:00Z")));
+
+    assertThat(result.items().getFirst().commissionStatus())
+        .isEqualTo(KolOrderDTO.CommissionStatus.REFUNDED);
+    var query = ArgumentCaptor.forClass(Wrapper.class);
+    verify(orders).selectPage(any(), query.capture());
+    assertThat(query.getValue().getSqlSegment())
+        .contains("order_time <")
+        .contains("ORDER BY order_time DESC");
+  }
+
+  private static void assertCommissionStatus(
+      OrderDO order,
+      String refund,
+      List<CommissionOrderStateApi.ItemCommissionStateDTO> lines,
+      KolOrderDTO.CommissionStatus expected) {
+    assertThat(KolOrderService.commissionStatus(order, new BigDecimal(refund), lines.size(), lines))
+        .isEqualTo(expected);
+  }
+
+  private static CommissionOrderStateApi.ItemCommissionStateDTO commission(
+      String accrued, String released, String paid, String pending) {
+    return new CommissionOrderStateApi.ItemCommissionStateDTO(
+        1L,
+        2L,
+        "FROZEN",
+        new BigDecimal("0.10"),
+        new BigDecimal(accrued),
+        new BigDecimal(released),
+        false,
+        null,
+        new BigDecimal(paid),
+        new BigDecimal(pending));
   }
 
   @Test
@@ -99,6 +215,7 @@ class KolOrderServiceTest {
             new KolOrderDTO(
                 "1234****9012",
                 order.getPayTime(),
+                order.getOrderTime(),
                 "PAID",
                 new BigDecimal("30.00"),
                 new BigDecimal("5.00"),
@@ -114,7 +231,8 @@ class KolOrderServiceTest {
                         com.tcrm.admin.order.api.CommissionOrderStateApi.STATUS_INVALID,
                         null,
                         null)),
-                false));
+                false,
+                KolOrderDTO.CommissionStatus.FROZEN));
     var query = ArgumentCaptor.forClass(Wrapper.class);
     verify(orders).selectPage(any(), query.capture());
     assertThat(query.getValue().getSqlSegment())
@@ -164,6 +282,10 @@ class KolOrderServiceTest {
         .isInstanceOf(BusinessException.class);
     assertThatThrownBy(
             () -> service.page(new KolOrderFilterDTO(null, null, null, null, null, null, 1, 0)))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(
+            () ->
+                service.page(new KolOrderFilterDTO(null, null, null, null, null, null, 10_001, 20)))
         .isInstanceOf(BusinessException.class);
   }
 

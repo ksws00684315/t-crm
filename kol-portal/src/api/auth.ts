@@ -78,6 +78,14 @@ export const updateMe = (data: {
   }
   return http.request<KolProfile>({ method: "PUT", url: "/me", data });
 };
+export function updateMyContactInfo(data: { phone: string | null; whatsapp: string | null }) {
+  if (isDemoMode) {
+    demoProfile = { ...demoProfile, ...data };
+    return Promise.resolve(demoProfile);
+  }
+  return http.request<KolProfile>({ method: "PUT", url: "/me/contact-info", data });
+}
+
 export const changePassword = (data: { oldPassword: string; newPassword: string }) =>
   isDemoMode
     ? Promise.resolve({

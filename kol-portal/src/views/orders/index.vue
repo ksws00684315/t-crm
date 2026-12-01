@@ -1,224 +1,230 @@
 <script setup lang="ts">
+import type { TableProps } from "element-plus";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { formatInstant } from "@/utils/format";
 import {
   getCreatorOrders,
-  getCreatorOrderSummary,
   type CreatorOrder,
-  type CreatorOrderSummary,
-  type SettlementStatus
+  type CreatorOrderLine,
+  type OrderCommissionStatus
 } from "@/api/creator";
+import type { OrderStatus } from "@/api/orders";
 import AmountText from "@/components/AmountText.vue";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
-import { formatMoney, sumDecimals } from "@/utils/money";
-import { localDateRangeToUtc, recentLocalDateRange, type OrderRangeDays } from "@/utils/orders";
+import { sumDecimals } from "@/utils/money";
+import { formatInstant } from "@/utils/format";
+import { localDateRangeToUtc, recentLocalDateRange } from "@/utils/orders";
 
 defineOptions({ name: "OrdersPage" });
-const { t, locale } = useI18n();
-const range = ref<OrderRangeDays | "custom">(30);
+const { t } = useI18n();
+const periods = ["live", "week", "rolling", "day", "month", "custom", "all"] as const;
+type Period = (typeof periods)[number];
+const range = ref<Period>("rolling");
+const day = ref("");
+const month = ref("");
 const dates = ref<[string, string]>(recentLocalDateRange(30));
 const customDates = ref<[Date, Date] | null>(null);
 const orderNo = ref("");
 const productName = ref("");
-const status = ref<SettlementStatus | "">("");
+const status = ref<OrderStatus | "">("");
 const orders = ref<CreatorOrder[]>([]);
 const total = ref(0);
 const page = ref(1);
 const size = ref(20);
 const loading = ref(false);
 const error = ref(false);
-const expanded = ref(new Set<number>());
-const summary = ref<CreatorOrderSummary | null>(null);
-const summaryLoading = ref(false);
-const summaryFailed = ref(false);
-let summaryRequest = 0;
-const statusOptions: SettlementStatus[] = [
-  "WITHDRAWN",
-  "FROZEN",
-  "INVALID",
-  "NO_COMMISSION",
-  "WITHDRAWING",
-  "WITHDRAWABLE"
+let request = 0;
+
+const statusOptions: OrderStatus[] = [
+  "UNPAID",
+  "PAID",
+  "SHIPPED",
+  "RECEIVED",
+  "COMPLETED",
+  "CLOSED",
+  "UNKNOWN"
 ];
-/** Column floors per language (规范 11 §2). English narrows L-119 columns so that at 1280 the
- * order status column is visible without horizontal scrolling; the English after-sales tag drops
- * under the amount (see .after-sales-tag) instead of holding the 190px commission floor. */
-const columns = computed<DataColumn[]>(() => {
-  const zh = locale.value === "zh-CN";
-  return [
-    {
-      key: "orderNo",
-      align: "left" as const,
-      label: t("orders.orderNo"),
-      minWidth: zh ? 150 : 130
-    },
-    { key: "product", align: "left" as const, label: t("orders.productSku"), minWidth: 150 },
-    { key: "payAmount", label: t("orders.orderAmount"), minWidth: zh ? 120 : 110, amount: true },
-    { key: "payTime", label: t("orders.payTime"), minWidth: 180 },
-    { key: "rate", label: t("orders.commissionRate"), minWidth: zh ? 110 : 125 },
-    // Room for the after-sales tag next to the amount (task 113, zh only since task 135).
-    {
-      key: "commission",
-      label: t("orders.commissionAmount"),
-      minWidth: zh ? 190 : 130,
-      amount: true
-    },
-    {
-      key: "settlementStatus",
-      label: t("orders.settlementStatus"),
-      // 160: the longest tag "Pending verification" still overflowed 140 by ~8px and 150 by
-      // ~3px at 1280 English (task 135, browser-audit rework).
-      minWidth: zh ? 130 : 160
-    }
-  ];
-});
-function money(value: string) {
-  return formatMoney(value, "CNY");
+const columns = computed<DataColumn[]>(() => [
+  { key: "product", label: t("orders.productInfo"), align: "left", minWidth: 245, tooltip: false },
+  { key: "quantity", label: t("orders.quantity"), minWidth: 80 },
+  { key: "orderStatus", label: t("orders.orderStatus"), minWidth: 130 },
+  { key: "payAmount", label: t("orders.orderAmount"), minWidth: 125, amount: true },
+  {
+    key: "commission",
+    label: t("orders.commissionAmount"),
+    minWidth: 180,
+    amount: true,
+    tooltip: false
+  },
+  { key: "commissionStatus", label: t("orders.commissionStatus"), minWidth: 140 }
+]);
+
+interface OrderRow {
+  id: string;
+  kind: "header" | "item";
+  order: CreatorOrder;
+  item?: CreatorOrderLine;
+  index: number;
 }
-function dateLabel(value: string) {
-  const text = formatInstant(value);
-  return text === "-" ? "—" : text;
+
+const tableRows = computed(() =>
+  orders.value.flatMap((order, index): OrderRow[] => [
+    { id: `${index}-header`, kind: "header", order, index: 0 },
+    ...(order.items.length ? order.items : [undefined]).map((item, itemIndex): OrderRow => ({
+      id: `${index}-${itemIndex}`,
+      kind: "item",
+      order,
+      item,
+      index: itemIndex
+    }))
+  ])
+);
+
+function isGroupHeader(row: object) {
+  return (row as OrderRow).kind === "header";
 }
-function productLabel(row: CreatorOrder) {
-  return (
-    row.items
-      .map(item => `${item.itemName}${item.skuName ? ` · ${item.skuName}` : ""}`)
-      .join(" / ") || "—"
-  );
+
+function rowClass({ row }: { row: object }) {
+  return isGroupHeader(row) ? "order-group-header" : "order-group-item";
 }
-function commission(row: CreatorOrder) {
-  return sumDecimals(row.items.map(item => item.commissionAmount));
+
+const orderSpan: TableProps<object>["spanMethod"] = ({ row, column }) => {
+  if (
+    column.property !== "orderStatus" &&
+    column.property !== "payAmount" &&
+    column.property !== "commission" &&
+    column.property !== "commissionStatus"
+  )
+    return;
+  const { order, index } = row as OrderRow;
+  return index === 0 ? [Math.max(order.items.length, 1), 1] : [0, 0];
+};
+
+function rate(order: CreatorOrder) {
+  const values = order.items.flatMap(item => {
+    const value = item.rateSnapshot;
+    if (value == null || !value.trim()) return [];
+    if (value.includes("%")) return [value];
+    const number = Number(value);
+    return [Number.isFinite(number) ? `${(number * 100).toFixed(2)}%` : value];
+  });
+  const distinct = [...new Set(values)];
+  return distinct.length === 1 ? distinct[0] : "—";
 }
-function rate(row: CreatorOrder) {
-  const values = [
-    ...new Set(
-      row.items.map(item => item.rateSnapshot).filter((value): value is string => value != null)
-    )
-  ];
-  return (
-    values
-      .map(value => {
-        if (value.includes("%")) return value;
-        const number = Number(value);
-        return Number.isFinite(number) ? `${(number * 100).toFixed(2)}%` : value;
-      })
-      .join(" / ") || "—"
-  );
+
+function commission(order: CreatorOrder) {
+  return sumDecimals(order.items.map(item => item.commissionAmount));
 }
-function statusType(value?: SettlementStatus | null): "success" | "warning" | "info" | "primary" {
-  return (
-    {
-      WITHDRAWN: "success",
-      FROZEN: "warning",
-      INVALID: "info",
-      NO_COMMISSION: "info",
-      WITHDRAWING: "primary",
-      WITHDRAWABLE: "success"
-    } as const
-  )[value ?? "INVALID"];
+
+const commissionStatusTone = {
+  FROZEN: "warning",
+  WITHDRAWABLE: "success",
+  WITHDRAWN: "success",
+  PARTIALLY_WITHDRAWN: "primary",
+  REFUNDED: "info",
+  UNPAID: "info"
+} as const satisfies Record<OrderCommissionStatus, string>;
+
+function statusLabel(value: string) {
+  const status = statusOptions.find(option => option === value) ?? "UNKNOWN";
+  return t(`orders.statuses.${status}`);
 }
-function hasSplitSettlement(row: CreatorOrder) {
-  return row.items.some(
-    item => item.settlementStatus && item.settlementStatus !== row.settlementStatus
-  );
+
+const statusTone = {
+  UNPAID: "warning",
+  PAID: "primary",
+  SHIPPED: "primary",
+  RECEIVED: "success",
+  COMPLETED: "success",
+  CLOSED: "info",
+  UNKNOWN: "info"
+} as const;
+
+function statusType(value: string) {
+  return statusTone[statusOptions.find(option => option === value) ?? "UNKNOWN"];
 }
-function toggle(index: number) {
-  const next = new Set(expanded.value);
-  if (next.has(index)) next.delete(index);
-  else next.add(index);
-  expanded.value = next;
-}
-/** The filters shared by the list and the summary, so both always cover the same orders. */
+
 function currentFilter() {
-  const [payFrom, payTo] = localDateRangeToUtc(...dates.value);
+  const [orderFrom, orderTo] = localDateRangeToUtc(...dates.value);
   return {
-    payFrom,
-    payTo,
+    ...(range.value === "all" ? {} : { orderFrom, orderTo }),
     ...(orderNo.value.trim() ? { orderNo: orderNo.value.trim() } : {}),
     ...(productName.value.trim() ? { productName: productName.value.trim() } : {}),
-    ...(status.value ? { settlementStatus: status.value } : {})
+    ...(status.value ? { orderStatus: status.value } : {})
   };
 }
-const summaryCards = computed(() => [
-  // Task 115 §2.4 (amount terms §5a): order sales, estimated refund, commission base and
-  // estimated commission, in this order.
-  { key: "orderSales", label: "orders.summaryOrderSales", amount: summary.value?.orderSalesCny },
-  {
-    key: "estimatedRefund",
-    label: "orders.summaryEstimatedRefund",
-    amount: summary.value?.estimatedRefundCny
-  },
-  {
-    key: "commissionBase",
-    label: "orders.summaryCommissionBase",
-    amount: summary.value?.commissionBaseCny
-  },
-  {
-    key: "estimatedCommission",
-    label: "orders.summaryEstimatedCommission",
-    amount: summary.value?.estimatedCommissionCny
-  }
-]);
-async function loadSummary() {
-  const current = ++summaryRequest;
-  summaryLoading.value = true;
-  summaryFailed.value = false;
-  try {
-    const result = await getCreatorOrderSummary(currentFilter());
-    if (current !== summaryRequest) return;
-    summary.value = result;
-  } catch {
-    if (current !== summaryRequest) return;
-    // Never show zeros for figures that did not load.
-    summary.value = null;
-    summaryFailed.value = true;
-  } finally {
-    if (current === summaryRequest) summaryLoading.value = false;
-  }
-}
+
+let appliedFilter = currentFilter();
+
 async function load() {
+  const current = ++request;
   loading.value = true;
   error.value = false;
   try {
-    const result = await getCreatorOrders({
-      ...currentFilter(),
-      page: page.value,
-      size: size.value
-    });
+    const result = await getCreatorOrders({ ...appliedFilter, page: page.value, size: size.value });
+    if (current !== request) return;
     orders.value = result.items;
     total.value = Number(result.total);
   } catch {
-    error.value = true;
+    if (current === request) error.value = true;
   } finally {
-    loading.value = false;
+    if (current === request) loading.value = false;
   }
 }
-function updateRange(value: OrderRangeDays | "custom") {
+
+function dateValue(date: Date) {
+  return recentLocalDateRange(7, date)[1];
+}
+function setDay(value: string) {
+  if (value) dates.value = [value, value];
+}
+function setMonth(value: string) {
+  if (!value) return;
+  const [year, monthNumber] = value.split("-").map(Number);
+  dates.value = [value + "-01", dateValue(new Date(year, monthNumber, 0))];
+}
+function updateRange(value: Period) {
   range.value = value;
-  if (value !== "custom") dates.value = recentLocalDateRange(value);
+  day.value = dateValue(new Date());
+  month.value = day.value.slice(0, 7);
+  if (value === "month") setMonth(month.value);
+  else if (value === "day" || value === "live") setDay(day.value);
+  else if (value === "week" || value === "rolling")
+    dates.value = recentLocalDateRange(value === "week" ? 7 : 30);
+  if (value === "custom") customDates.value = null;
 }
 function updateCustom(value: [Date, Date] | null) {
   customDates.value = value;
-  if (!value) return;
-  dates.value = value.map(
-    date =>
-      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
-  ) as [string, string];
+  if (value) dates.value = [dateValue(value[0]), dateValue(value[1])];
+}
+const canShift = computed(() => ["week", "rolling", "day", "month"].includes(range.value));
+const canAdvance = computed(() => dates.value[1] < dateValue(new Date()));
+function shiftPeriod(direction: number) {
+  const [year, m, start] = dates.value[0].split("-").map(Number);
+  if (range.value === "month") {
+    month.value = dateValue(new Date(year, m - 1 + direction, 1)).slice(0, 7);
+    setMonth(month.value);
+  } else {
+    const days = range.value === "week" ? 7 : range.value === "rolling" ? 30 : 1;
+    const first = start + direction * days;
+    dates.value = [
+      dateValue(new Date(year, m - 1, first)),
+      dateValue(new Date(year, m - 1, first + days - 1))
+    ];
+    day.value = dates.value[1];
+  }
+  search();
 }
 function search() {
+  if (range.value === "custom" && !customDates.value) return;
+  appliedFilter = currentFilter();
   page.value = 1;
   void load();
-  void loadSummary();
-}
-function refresh() {
-  void load();
-  void loadSummary();
 }
 function reset() {
-  range.value = 30;
+  range.value = "rolling";
   dates.value = recentLocalDateRange(30);
   customDates.value = null;
   orderNo.value = "";
@@ -233,31 +239,66 @@ function pageChanged(value: number) {
 function changeSize(value: number) {
   size.value = value;
 }
-onMounted(() => {
-  void load();
-  void loadSummary();
-});
+onMounted(load);
 </script>
 
 <template>
   <section class="orders-page">
     <ListSearch @search="search" @reset="reset">
       <template #primary>
-        <el-form-item :label="t('orders.dateRange')"
-          ><el-select :model-value="range" @change="updateRange"
-            ><el-option :label="t('orders.last7Days')" :value="7" /><el-option
-              :label="t('orders.last30Days')"
-              :value="30" /><el-option :label="t('orders.last90Days')" :value="90" /><el-option
-              :label="t('orders.customRange')"
-              value="custom" /></el-select
-        ></el-form-item>
-        <el-form-item v-if="range === 'custom'" :label="t('orders.customRange')"
-          ><el-date-picker
+        <div class="order-period">
+          <span class="order-filter-label">{{ t("orders.dateRange") }}</span>
+          <el-button-group>
+            <el-button
+              v-for="period in periods"
+              :key="period"
+              :type="range === period ? 'primary' : undefined"
+              :plain="range === period"
+              @click="updateRange(period)"
+              >{{ t(`orders.periods.${period}`) }}</el-button
+            >
+            <el-button
+              :disabled="!canShift"
+              :aria-label="t('orders.periods.previous')"
+              @click="shiftPeriod(-1)"
+              >‹</el-button
+            >
+            <el-button
+              :disabled="!canShift || !canAdvance"
+              :aria-label="t('orders.periods.next')"
+              @click="shiftPeriod(1)"
+              >›</el-button
+            >
+          </el-button-group>
+          <el-date-picker
+            v-if="range === 'day'"
+            v-model="day"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+            @change="setDay"
+          />
+          <el-date-picker
+            v-else-if="range === 'month'"
+            v-model="month"
+            type="month"
+            value-format="YYYY-MM"
+            :clearable="false"
+            @change="setMonth"
+          />
+          <el-date-picker
+            v-else-if="range === 'custom'"
             :model-value="customDates"
             type="daterange"
-            format="YYYY-MM-DD"
+            :start-placeholder="t('orders.fromDate')"
+            :end-placeholder="t('orders.toDate')"
             @update:model-value="updateCustom"
-        /></el-form-item>
+          />
+          <span v-else-if="range !== 'all'" class="orders-total">{{ dates.join(" – ") }}</span>
+          <el-button class="order-refresh" @click="search">{{
+            t("orders.periods.refresh")
+          }}</el-button>
+        </div>
+        <span class="order-filter-label">{{ t("orders.periods.conditions") }}</span>
         <el-form-item :label="t('orders.orderNo')"
           ><el-input
             v-model="orderNo"
@@ -274,41 +315,16 @@ onMounted(() => {
             :placeholder="t('orders.productName')"
             @keyup.enter="search"
         /></el-form-item>
-        <el-form-item :label="t('orders.settlementStatus')"
+        <el-form-item :label="t('orders.orderStatus')"
           ><el-select v-model="status" clearable :placeholder="t('orders.allStatuses')"
             ><el-option
               v-for="value in statusOptions"
               :key="value"
-              :label="t(`orders.settlement.${value}`)"
+              :label="t(`orders.statuses.${value}`)"
               :value="value" /></el-select
         ></el-form-item>
       </template>
     </ListSearch>
-    <section class="summary" :aria-busy="summaryLoading" data-test="orders-summary">
-      <div v-if="summaryFailed" class="summary__failed" role="alert" data-test="summary-failed">
-        <span>{{ t("orders.summaryFailed") }}</span>
-        <el-button data-test="summary-retry" @click="loadSummary">{{
-          t("orders.summaryRetry")
-        }}</el-button>
-      </div>
-      <div v-else class="summary__cards">
-        <div
-          v-for="card in summaryCards"
-          :key="card.key"
-          class="summary-card"
-          :class="`summary-card--${card.key}`"
-          :data-test="`summary-${card.key}`"
-        >
-          <span>{{ t(card.label) }}</span>
-          <strong class="tcrm-role-section" :data-test="`summary-${card.key}-amount`"
-            ><AmountText v-if="card.amount != null" :value="card.amount" /><template v-else
-              >—</template
-            ></strong
-          >
-        </div>
-      </div>
-      <p class="summary__note" data-test="summary-note">{{ t("orders.summaryNote") }}</p>
-    </section>
     <el-alert
       v-if="error"
       type="error"
@@ -317,98 +333,150 @@ onMounted(() => {
       :title="t('orders.loadFailed')"
     />
     <DataTable
-      table-id="kol-orders"
+      table-id="kol-order-details"
       class="orders-table"
-      :rows="orders"
+      :rows="error ? [] : tableRows"
       :columns="columns"
       :loading="loading"
       :total="total"
       :paged="total > 0 && !error"
       :page="page"
       :size="size"
+      :group-header="isGroupHeader"
+      :row-class-name="rowClass"
+      :span-method="orderSpan"
       @update:page="pageChanged"
       @update:size="changeSize"
-      @refresh="refresh"
+      @refresh="load"
     >
-      <!-- A comment-only slot falls back to DataTable's "0 in total". Keep a real element. -->
       <template #toolbar>
         <span v-if="!error" class="orders-total">{{ t("table.total", { total }) }}</span>
         <span v-else />
       </template>
-      <template #cell-orderNo="{ row }"><CopyText :value="row.orderNo" /></template>
-      <template #cell-product="{ row }"
-        ><span class="product-cell">{{ productLabel(row) }}</span></template
-      >
-      <template #cell-payAmount="{ row }">{{ money(row.payAmount) }}</template>
-      <template #cell-payTime="{ row }"
-        ><span class="pay-time">{{ dateLabel(row.payTime) }}</span></template
-      >
-      <template #cell-rate="{ row }"
-        ><span data-test="order-rates">{{ rate(row) }}</span></template
-      >
-      <template #cell-commission="{ row }"
-        >{{ commission(row) == null ? "—" : money(commission(row)!)
-        }}<el-tooltip v-if="row.afterSales" :content="t('orders.afterSalesHint')"
-          ><el-tag
-            type="warning"
-            class="after-sales-tag"
-            :class="{ 'after-sales-tag--under': locale !== 'zh-CN' }"
-            data-test="order-after-sales"
-            >{{ t("orders.afterSales") }}</el-tag
-          ></el-tooltip
-        ></template
-      >
-      <template #cell-settlementStatus="{ row }"
-        ><el-tag v-if="row.settlementStatus" :type="statusType(row.settlementStatus)">{{
-          t(`orders.settlement.${row.settlementStatus}`)
-        }}</el-tag
-        ><el-tooltip v-if="hasSplitSettlement(row)" :content="t('orders.splitHint')"
-          ><el-tag type="warning">{{ t("orders.split") }}</el-tag></el-tooltip
-        ><span v-if="!row.settlementStatus">—</span></template
-      >
-      <!-- On failure a real element replaces the copy: a comment-only slot would fall back to DataTable's generic empty text. -->
-      <template #empty
-        ><div v-if="!error" class="empty-state">{{ t("orders.empty") }}</div>
-        <span v-else
-      /></template>
-    </DataTable>
-    <div class="order-cards">
-      <article v-for="(order, index) in orders" :key="index" class="order-card">
-        <button
-          class="order-card__summary"
-          type="button"
-          :aria-expanded="expanded.has(index)"
-          @click="toggle(index)"
-        >
-          <strong>{{ order.orderNo }}</strong>
-          <span>{{ productLabel(order) }}</span>
-          <span>{{ t("orders.orderAmount") }}: {{ money(order.payAmount) }}</span>
-          <span v-if="order.settlementStatus">{{
-            t(`orders.settlement.${order.settlementStatus}`)
-          }}</span>
-        </button>
-        <div v-if="expanded.has(index)" class="order-card__details">
-          <span>{{ t("orders.payTime") }}: {{ dateLabel(order.payTime) }}</span>
-          <span>{{ t("orders.commissionRate") }}: {{ rate(order) }}</span>
-          <span
-            >{{ t("orders.commissionAmount") }}:
-            {{ commission(order) == null ? "—" : money(commission(order)!) }}</span
-          >
-          <span
-            v-if="order.afterSales"
-            class="after-sales-note"
-            data-test="order-card-after-sales"
-            >{{ t("orders.afterSalesHint") }}</span
-          >
-          <div
-            v-for="(item, itemIndex) in order.items"
-            :key="item.itemId ?? itemIndex"
-            class="order-card__item"
-          >
-            {{ item.itemName }}<span v-if="item.skuName"> · {{ item.skuName }}</span>
+      <template #group-header="{ row }">
+        <div class="order-band" data-test="order-band">
+          <span class="order-band__field">
+            {{ t("orders.orderNo") }} <CopyText :value="row.order.orderNo" />
+          </span>
+          <span class="order-band__field">
+            {{ t("orders.orderTime") }} {{ formatInstant(row.order.orderTime) }}
+          </span>
+          <span class="order-band__field" data-test="order-rates">
+            {{ t("orders.commissionRate") }} {{ rate(row.order) }}
+          </span>
+        </div>
+      </template>
+      <template #cell-product="{ row }">
+        <div class="order-product">
+          <el-image
+            v-if="row.item?.imageUrl"
+            :src="row.item.imageUrl"
+            fit="cover"
+            class="order-image"
+            :preview-src-list="[row.item.imageUrl]"
+            preview-teleported
+            alt=""
+          />
+          <div class="order-product__text">
+            <span>{{ row.item?.itemName || "—" }}</span>
+            <span v-if="row.item?.skuName" class="order-product__sku">{{ row.item.skuName }}</span>
           </div>
         </div>
+      </template>
+      <template #cell-quantity="{ row }">{{ row.item?.quantity ?? "—" }}</template>
+      <template #cell-orderStatus="{ row }">
+        <el-tag :type="statusType(row.order.orderStatus)">{{
+          statusLabel(row.order.orderStatus)
+        }}</el-tag>
+      </template>
+      <template #cell-payAmount="{ row }"><AmountText :value="row.order.payAmount" /></template>
+      <template #cell-commission="{ row }">
+        <AmountText v-if="commission(row.order) != null" :value="commission(row.order)!" />
+        <span v-else>—</span>
+        <el-tooltip
+          v-if="row.order.afterSales && row.index === 0"
+          :content="t('orders.afterSalesHint')"
+        >
+          <el-tag type="warning" class="after-sales-tag" data-test="order-after-sales">
+            {{ t("orders.afterSales") }}
+          </el-tag>
+        </el-tooltip>
+      </template>
+      <template #cell-commissionStatus="{ row }">
+        <el-tag
+          v-if="row.order.commissionStatus"
+          :type="commissionStatusTone[row.order.commissionStatus as OrderCommissionStatus]"
+          data-test="order-commission-status"
+        >
+          {{ t(`orders.commissionStatuses.${row.order.commissionStatus}`) }}
+        </el-tag>
+        <span v-else>—</span>
+      </template>
+      <template #empty>
+        <div v-if="!error" class="empty-state">{{ t("orders.empty") }}</div>
+        <span v-else />
+      </template>
+    </DataTable>
+    <div v-if="!error" class="order-cards" v-loading="loading">
+      <article v-for="(order, index) in orders" :key="index" class="order-card">
+        <div class="order-band order-band--card">
+          <span class="order-band__field"
+            >{{ t("orders.orderNo") }} <CopyText :value="order.orderNo"
+          /></span>
+          <span class="order-band__field"
+            >{{ t("orders.orderTime") }} {{ formatInstant(order.orderTime) }}</span
+          >
+          <span class="order-band__field">{{ t("orders.commissionRate") }} {{ rate(order) }}</span>
+        </div>
+        <div class="order-card__details">
+          <div class="order-card__item">
+            <span
+              >{{ t("orders.orderStatus") }}
+              <el-tag :type="statusType(order.orderStatus)">{{
+                statusLabel(order.orderStatus)
+              }}</el-tag></span
+            >
+            <span>{{ t("orders.orderAmount") }} <AmountText :value="order.payAmount" /></span>
+            <span>
+              {{ t("orders.commissionAmount") }}
+              <AmountText v-if="commission(order) != null" :value="commission(order)!" />
+              <template v-else>—</template>
+            </span>
+            <span>
+              {{ t("orders.commissionStatus") }}
+              <el-tag
+                v-if="order.commissionStatus"
+                :type="commissionStatusTone[order.commissionStatus]"
+              >
+                {{ t(`orders.commissionStatuses.${order.commissionStatus}`) }}
+              </el-tag>
+              <template v-else>—</template>
+            </span>
+          </div>
+          <div v-for="(item, itemIndex) in order.items" :key="itemIndex" class="order-card__item">
+            <div class="order-product">
+              <el-image
+                v-if="item?.imageUrl"
+                :src="item.imageUrl"
+                fit="cover"
+                class="order-image"
+                :preview-src-list="[item.imageUrl]"
+                preview-teleported
+                alt=""
+              />
+              <div class="order-product__text">
+                <span>{{ item.itemName }}</span>
+                <span v-if="item.skuName" class="order-product__sku">{{ item.skuName }}</span>
+              </div>
+            </div>
+            <span>{{ t("orders.quantity") }} {{ item.quantity }}</span>
+          </div>
+          <span v-if="order.afterSales" class="after-sales-note">{{
+            t("orders.afterSalesHint")
+          }}</span>
+        </div>
       </article>
+      <div v-if="!loading && total === 0" class="empty-state">{{ t("orders.empty") }}</div>
     </div>
     <el-pagination
       v-if="total > 0 && !error"
@@ -423,22 +491,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.after-sales-tag {
-  margin-left: var(--tcrm-space-1);
-}
-/* L-119 (task 135): in English the tag wraps under the amount instead of widening the
-   commission column, so the order status column fits a 1280 viewport without scrolling. */
-.after-sales-tag--under {
-  display: block;
-  width: fit-content;
-  margin-top: var(--tcrm-space-1);
-  margin-left: 0;
-}
-.after-sales-note {
-  color: var(--el-color-warning);
-}
-/* A height the rows cannot change, or DataTable's ceiling shrinks with its own table. On a very short
-   window the floor keeps the first row readable and hands scrolling to the page. */
 .orders-page {
   display: flex;
   flex-direction: column;
@@ -447,82 +499,102 @@ onMounted(() => {
   min-height: 420px;
   min-width: 0;
 }
-h1 {
-  margin: 0;
-  font-size: var(--tcrm-font-size-title);
-  line-height: var(--tcrm-line-height-title);
-  font-weight: 600;
+:deep(.el-table .order-group-header > td.el-table__cell) {
+  padding-block: 0;
+  border-top: var(--tcrm-space-4) solid var(--tcrm-color-card);
+  border-bottom: none;
+  background: var(--tcrm-color-order-band) !important;
+  background-clip: padding-box !important;
+}
+:deep(.el-table .order-group-header .cell) {
+  padding-block: var(--tcrm-space-2);
+}
+:deep(.el-table .order-group-item > td.el-table__cell) {
+  background: var(--tcrm-color-card);
+}
+.order-band,
+.order-band__field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.order-band {
+  gap: var(--tcrm-space-2) var(--tcrm-space-5);
+  text-align: left;
+}
+.order-band__field {
+  gap: var(--tcrm-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.order-period {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.order-period :deep(.el-button-group) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.order-filter-label {
+  min-width: 64px;
+  align-self: center;
+}
+.order-refresh {
+  margin-inline-start: auto;
+}
+.orders-page :deep(.list-search__form .el-form-item) {
+  flex: 1 1 155px;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+  max-width: 285px;
+}
+.orders-page :deep(.list-search__form .el-form-item__label) {
+  margin-bottom: 0;
+  padding-inline-end: var(--tcrm-space-2);
+  white-space: nowrap;
+}
+.orders-page :deep(.list-search__form .el-form-item__content) {
+  flex: 1;
+  width: auto;
+}
+@media (max-width: 767px) {
+  .orders-page :deep(.list-search__form .el-form-item) {
+    min-width: min(100%, 220px);
+  }
+}
+.order-product {
+  display: flex;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.order-image {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: var(--tcrm-radius-control);
+}
+.order-product__text {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.order-product__sku,
+.orders-total,
+.empty-state {
+  color: var(--tcrm-color-text-secondary);
+}
+.after-sales-tag {
+  margin-inline-start: var(--tcrm-space-1);
+}
+.after-sales-note {
+  color: var(--tcrm-color-warning);
 }
 .empty-state {
   padding: var(--tcrm-space-6);
   text-align: center;
-  color: var(--tcrm-color-text-secondary);
-}
-.product-cell {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.orders-total {
-  color: var(--tcrm-color-text-secondary);
-}
-.pay-time {
-  white-space: nowrap;
-}
-.summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tcrm-space-2);
-}
-.summary__cards {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--tcrm-space-2);
-}
-.summary-card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 var(--tcrm-space-2);
-  min-width: 0;
-  padding: var(--tcrm-space-2) var(--tcrm-space-3);
-  border-radius: var(--tcrm-radius-control);
-}
-.summary-card strong {
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: break-word;
-}
-.summary-card--total {
-  background: var(--tcrm-color-order-band);
-  color: var(--tcrm-color-primary-text);
-}
-.summary-card--settled {
-  background: var(--tcrm-color-success-bg);
-  color: var(--tcrm-color-success);
-}
-.summary-card--pending {
-  background: var(--tcrm-color-warning-bg);
-  color: var(--tcrm-color-warning);
-}
-.summary-card--refunded {
-  background: var(--tcrm-color-danger-bg);
-  color: var(--tcrm-color-danger);
-}
-.summary__failed {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--tcrm-space-2);
-  padding: var(--tcrm-space-2) var(--tcrm-space-3);
-  border-radius: var(--tcrm-radius-control);
-  background: var(--tcrm-color-danger-bg);
-  color: var(--tcrm-color-danger);
-}
-.summary__note {
-  margin: 0;
-  color: var(--tcrm-color-text-secondary);
 }
 .order-cards,
 .orders-pager {
@@ -532,29 +604,25 @@ h1 {
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-card);
   overflow: hidden;
-}
-.order-card__summary {
-  display: grid;
-  gap: var(--tcrm-space-2);
-  width: 100%;
-  padding: var(--tcrm-space-4);
-  text-align: left;
-  border: 0;
   background: var(--tcrm-color-card);
 }
+.order-band--card,
 .order-card__details {
+  padding: var(--tcrm-space-3) var(--tcrm-space-4);
+}
+.order-band--card {
+  background: var(--tcrm-color-order-band);
+}
+.order-card__details,
+.order-card__item {
   display: grid;
   gap: var(--tcrm-space-2);
-  padding: 0 var(--tcrm-space-4) var(--tcrm-space-4);
 }
-.order-card__item {
+.order-card__item + .order-card__item {
   padding-top: var(--tcrm-space-2);
   border-top: 1px solid var(--tcrm-color-border);
 }
 @media (max-width: 767px) {
-  .summary__cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .orders-page {
     height: auto;
     min-height: 0;
@@ -569,15 +637,6 @@ h1 {
   .orders-pager {
     display: flex;
     justify-content: center;
-  }
-  .product-cell {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
-@media (max-width: 479px) {
-  .summary__cards {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

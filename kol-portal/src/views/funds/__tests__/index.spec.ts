@@ -1,5 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import ElementPlus, { ElDialog, ElMessageBox, ElSelect } from "element-plus";
+import ElementPlus, { ElDialog, ElMessageBox } from "element-plus";
 import { createPinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/api/creator";
@@ -70,7 +70,9 @@ beforeEach(() => {
       account: "p***@example.test",
       holderName: "Creator",
       currency: "USD",
-      network: null
+      network: null,
+      defaultAccount: true,
+      maskedAccount: "p***@example.test"
     }
   ]);
 });
@@ -147,18 +149,18 @@ describe("creator fund records list states", () => {
 });
 
 describe("funds page title and masked accounts (task 104)", () => {
-  it("puts the only page title at the top of the first card and drops the table title", async () => {
+  it("puts the only page title at the top of the first card and shows the fund activity heading", async () => {
     await page({ realTable: true });
     const card = wrapper.get('[data-test="progress-card"]');
-    expect(card.element.firstElementChild?.tagName).toBe("H1");
+    expect(card.get(".funds-heading").element.firstElementChild?.tagName).toBe("H1");
     expect(wrapper.findAll("h1")).toHaveLength(1);
-    expect(wrapper.find(".data-table__page-title").exists()).toBe(false);
+    expect(wrapper.get(".data-table__page-title").text()).toBe(enUS.funds.recordsTitle);
     expect(wrapper.find('[data-test="progress-card"]').text()).not.toContain(
       enUS.funds.recordsTitle
     );
   });
 
-  it("explains a masked recipient instead of offering a copy action", async () => {
+  it("shows the event and time without the payout account", async () => {
     vi.mocked(api.getFundRecords).mockResolvedValue({
       items: [record()],
       total: 1,
@@ -166,10 +168,10 @@ describe("funds page title and masked accounts (task 104)", () => {
       size: 20
     });
     await page({ realTable: true });
-    const recipient = wrapper.get('[data-test="fund-record-recipient"]');
-    expect(recipient.text()).toBe("PayPal · p***@example.test");
-    const cell = recipient.element.closest("td");
-    expect(cell?.querySelector('[data-test="copy"]')).toBeNull();
+    const event = wrapper.get(".records-table tbody .record-event");
+    expect(event.findAll("strong, small")).toHaveLength(2);
+    expect(event.text()).toContain(enUS.funds.withdrawal);
+    expect(wrapper.text()).not.toContain("p***@example.test");
   });
 });
 
@@ -185,20 +187,95 @@ describe("withdrawal field validation (task 104)", () => {
     expect(wrapper.find(".el-dialog .el-alert").exists()).toBe(false);
   });
 
-  it("shows a recipient error under the field when no account is selected", async () => {
+  it("defaults to the full available amount and requires PayPal details without saved accounts", async () => {
+    vi.mocked(api.getWithdrawalAccounts).mockResolvedValue([]);
     await page();
     await apply();
-    const recipient = wrapper
-      .findAllComponents(ElSelect)
-      .find(select => select.attributes("data-test") === "withdrawal-recipient");
-    if (!recipient) throw new Error("Recipient selector was not rendered");
-    recipient.vm.$emit("update:modelValue", "");
-    await flushPromises();
+    expect((wrapper.get('[data-test="withdrawal-amount"]').element as HTMLInputElement).value).toBe(
+      "1000.00"
+    );
+    const amount = wrapper.get('[data-test="withdrawal-amount"]');
+    await amount.setValue("220.00");
+    await wrapper.get('[data-test="withdrawal-fill-amount"]').trigger("click");
+    expect((amount.element as HTMLInputElement).value).toBe("1000.00");
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-test="withdrawal-recipient"]').exists()).toBe(false);
+    await wrapper.get('[data-test="withdrawal-account"]').setValue("creator@example.test");
+    await wrapper.get('[data-test="withdrawal-holder"]').setValue("Creator");
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeUndefined();
+    await wrapper.get('input[data-test="withdrawal-currency"]').setValue("cad");
+    expect(wrapper.get('[data-test="submit-withdrawal"]').text()).toBe(enUS.funds.submit);
     await submit("250.00");
-    await settleErrors();
-    const field = wrapper.get('[data-test="withdrawal-recipient-field"]');
-    expect(field.text()).toContain(enUS.funds.accountRequired);
-    expect(field.classes()).toContain("is-error");
+    expect(api.submitWithdrawal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: "250.00",
+        account: {
+          type: "PAYPAL",
+          account: "creator@example.test",
+          holder: "Creator",
+          currency: "CAD"
+        }
+      })
+    );
+  });
+
+  it("requires an explicit choice when there are saved accounts but no default", async () => {
+    const [savedAccount] = await api.getWithdrawalAccounts();
+    vi.mocked(api.getWithdrawalAccounts).mockResolvedValue([
+      { ...savedAccount, defaultAccount: false }
+    ]);
+    await page();
+    await apply();
+
+    expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
+      enUS.funds.chooseExistingAccount
+    );
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(false);
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeDefined();
+
+    await wrapper.get('#withdrawal-account-choices input[value="10"]').setValue();
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeUndefined();
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(false);
+
+    await wrapper.get('[data-test="withdrawal-switch-account"]').trigger("click");
+    await wrapper.get('#withdrawal-account-choices input[value="manual"]').setValue();
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(true);
+  });
+
+  it("starts with the default recipient and lets the creator switch or enter new details", async () => {
+    const [defaultOption] = await api.getWithdrawalAccounts();
+    vi.mocked(api.getWithdrawalAccounts).mockResolvedValue([
+      {
+        ...defaultOption,
+        id: "11",
+        defaultAccount: false,
+        accountType: "USDT",
+        maskedAccount: "TDe****5Hj4",
+        network: "TRC20"
+      },
+      defaultOption
+    ]);
+    await page();
+    await apply();
+    expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
+      "PayPal · p***@example.test"
+    );
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(false);
+    const toggle = wrapper.get('[data-test="withdrawal-switch-account"]');
+    await toggle.trigger("click");
+    await wrapper.get('#withdrawal-account-choices input[value="11"]').setValue();
+    expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
+      "USDT · TDe****5Hj4"
+    );
+    await toggle.trigger("click");
+    await wrapper.get('#withdrawal-account-choices input[value="manual"]').setValue();
+    expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
+      enUS.funds.newAccountHeading
+    );
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(true);
+    expect((wrapper.get('[data-test="withdrawal-amount"]').element as HTMLInputElement).value).toBe(
+      "1000.00"
+    );
   });
 });
 
@@ -208,7 +285,7 @@ describe("creator withdrawal application", () => {
       items: [
         {
           id: "p-1",
-          type: "PREPAY",
+          type: "COMMISSION",
           appliedAt: null,
           applicationNo: "P1",
           amount: "100.00",
@@ -326,14 +403,12 @@ describe("creator withdrawal application", () => {
     );
     await page();
     await apply();
-    const typeSelect = wrapper
-      .findAllComponents(ElSelect)
-      .find(select => select.attributes("data-test") === "withdrawal-account-type");
-    if (!typeSelect) throw new Error("Withdrawal account type selector was not rendered");
-    typeSelect.vm.$emit("update:modelValue", "USDT");
+    await wrapper.get('[data-test="withdrawal-account-type"] input[value="USDT"]').setValue();
     await flushPromises();
     await wrapper.get('[data-test="withdrawal-account"]').setValue("T1234567890");
-    await wrapper.get('[data-test="withdrawal-holder"]').setValue("Creator");
+    await wrapper.get('input[data-test="withdrawal-network"]').setValue("Polygon PoS");
+    expect(wrapper.find('[data-test="withdrawal-holder"]').exists()).toBe(false);
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeDefined();
     const input = wrapper.get('[data-test="withdrawal-qr"] input[type="file"]');
     const file = new File(["png"], "t60-qr.png", { type: "image/png" });
     Object.defineProperty(input.element, "files", { value: [file] });
@@ -350,8 +425,7 @@ describe("creator withdrawal application", () => {
         account: {
           type: "USDT",
           account: "T1234567890",
-          holder: "Creator",
-          network: "TRC20",
+          network: "Polygon PoS",
           qrFileId: "9007199254740993"
         }
       })
@@ -379,18 +453,42 @@ describe("commission progress (task 92 section 4.1)", () => {
   }
   const step = (key: string) => wrapper.get(`[data-test="step-${key}-amount"]`).text();
 
-  it("shows frozen, withdrawable, withdrawing and withdrawn in order with the workspace values", async () => {
+  it("combines the paid and occupied balances in the withdrawals card", async () => {
     vi.mocked(api.getFundSummary).mockResolvedValue({ fundSummary: summary({}) });
     await page();
-    expect(wrapper.findAll('[data-test^="step-"]:not([data-test$="-amount"])')).toHaveLength(4);
+    expect(wrapper.findAll('[data-test^="step-"]:not([data-test$="-amount"])')).toHaveLength(3);
     expect(step("frozen")).toBe("¥300.00");
     expect(step("withdrawable")).toBe("¥400.00");
-    expect(step("withdrawing")).toBe("¥100.00");
-    expect(step("withdrawn")).toBe("¥200.00");
+    expect(wrapper.find('[data-test="step-withdrawing"]').exists()).toBe(false);
+    expect(step("withdrawn")).toBe("¥300.00");
+    expect(wrapper.text()).toContain("Paid ¥200.00 + in progress ¥100.00");
     expect(wrapper.text()).toContain(enUS.funds.stepFrozenCaption);
     expect(wrapper.text()).toContain(enUS.funds.stepWithdrawableCaption);
     // The totals that only the workspace shows are not repeated here.
     expect(wrapper.text()).not.toContain("Estimated");
+  });
+
+  it("shows the remaining amount and disables withdrawal below the configured minimum", async () => {
+    vi.mocked(api.getFundSummary).mockResolvedValue({
+      fundSummary: summary({ availableCny: "68.55" })
+    });
+    await page();
+    const card = wrapper.get('[data-test="step-withdrawable"]');
+    expect(card.text()).toContain("Below minimum");
+    expect(card.text()).toContain("¥131.45");
+    expect(card.text()).toContain("34%");
+    expect(Number(card.get("progress").attributes("value"))).toBe(34.27);
+    expect(card.get('[data-test="apply-withdrawal"]').attributes("disabled")).toBeDefined();
+  });
+
+  it("allows opening the withdrawal form at the exact minimum", async () => {
+    vi.mocked(api.getFundSummary).mockResolvedValue({
+      fundSummary: summary({ availableCny: "200.00" })
+    });
+    await page();
+    const card = wrapper.get('[data-test="step-withdrawable"]');
+    expect(card.find("progress").exists()).toBe(false);
+    expect(card.get('[data-test="apply-withdrawal"]').attributes("disabled")).toBeUndefined();
   });
 
   it("shows a negative withdrawable amount in red", async () => {
@@ -483,17 +581,23 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
 
   it("does not open the dialog without the parameter", async () => {
     await page();
-    expect(api.getWithdrawalConditions).not.toHaveBeenCalled();
+    expect(api.getWithdrawalConditions).toHaveBeenCalledTimes(1);
+    expect(wrapper.findComponent(ElDialog).props("modelValue")).toBe(false);
     expect(nav.replace).not.toHaveBeenCalled();
   });
 
-  it("puts the apply and manage-accounts actions in one card, the second leading to the accounts", async () => {
+  it("puts the withdrawal action in the withdrawable card and opens account management separately", async () => {
     await page();
     const card = wrapper.get('[data-test="action-card"]');
-    expect(card.findAll("button")).toHaveLength(2);
-    expect(card.get('[data-test="apply-withdrawal"]').text()).toBe(enUS.funds.apply);
+    expect(card.find('[data-test="apply-withdrawal"]').exists()).toBe(false);
+    expect(
+      wrapper.get('[data-test="step-withdrawable"] [data-test="apply-withdrawal"]').text()
+    ).toBe(enUS.funds.apply);
     await card.get('[data-test="manage-accounts"]').trigger("click");
-    expect(nav.push).toHaveBeenCalledWith("/payout-accounts");
+    expect(wrapper.findAllComponents(ElDialog).some(dialog => dialog.props("modelValue"))).toBe(
+      true
+    );
+    expect(nav.push).not.toHaveBeenCalled();
     // No second apply button or accounts link remains elsewhere on the page.
     expect(wrapper.findAll('[data-test="apply-withdrawal"]')).toHaveLength(1);
   });
@@ -527,16 +631,9 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
       items: [
         ...allStatuses.map(([status], index) =>
           record({ id: String(10 + index), applicationNo: `WD${index}`, publicStatus: status })
-        ),
-        record({
-          id: "p-1",
-          type: "PREPAY",
-          applicationNo: "PP1",
-          publicStatus: "PAID",
-          receivedAt: "2026-10-26T00:00:00Z"
-        })
+        )
       ],
-      total: 6,
+      total: 5,
       page: 1,
       size: 20
     });
@@ -544,30 +641,29 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
     return wrapper.get(".records-table");
   }
 
-  it("lists every status and a paid advance, with the owner's status colours", async () => {
+  it("lists withdrawal statuses without an order number column", async () => {
     const table = await pageWithEveryStatus();
     const rows = table.findAll("tbody tr");
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(5);
     // Element Plus also renders each column once, hidden, to measure it: only count the body.
     const statusTags = table.findAll('tbody [data-test="fund-record-status"]');
     const tags = statusTags.map(tag => tag.text());
-    expect(tags).toEqual([...allStatuses.map(([, label]) => label), enUS.funds.status.PAID]);
+    expect(tags).toEqual(allStatuses.map(([, label]) => label));
     const kinds = statusTags.map(tag =>
       tag
         .get(".el-tag")
         .classes()
         .find(name => name.startsWith("el-tag--") && name !== "el-tag--light")
     );
-    // waiting, waiting, success, danger, info, success
+    // waiting, waiting, success, danger, info
     expect(kinds).toEqual([
       "el-tag--warning",
       "el-tag--warning",
       "el-tag--success",
       "el-tag--danger",
-      "el-tag--info",
-      "el-tag--success"
+      "el-tag--info"
     ]);
-    expect(table.text()).toContain(enUS.funds.prepay);
+    expect(table.findAll("th").map(header => header.text())).not.toContain(enUS.orders.orderNo);
     expect(table.text()).toContain(enUS.funds.withdrawal);
   });
 
@@ -579,7 +675,7 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
     // The review row (first) has the cancel action; the rejected row (fourth) the reapply one.
     expect(rows[0].find('[data-test="cancel-withdrawal"]').exists()).toBe(true);
     expect(rows[3].find('[data-test="resubmit-withdrawal"]').exists()).toBe(true);
-    for (const index of [1, 2, 4, 5]) {
+    for (const index of [1, 2, 4]) {
       expect(rows[index].find('[data-test="row-actions"]').exists()).toBe(false);
     }
   });
@@ -606,7 +702,7 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
   it("shows the status and the actions on the phone cards too", async () => {
     await pageWithEveryStatus();
     const cards = wrapper.findAll('[data-test="fund-record-card"]');
-    expect(cards).toHaveLength(6);
+    expect(cards).toHaveLength(5);
     expect(cards[0].text()).toContain(enUS.funds.status.PENDING_REVIEW);
     expect(cards[0].find('[data-test="cancel-withdrawal"]').exists()).toBe(true);
     expect(cards[3].find('[data-test="resubmit-withdrawal"]').exists()).toBe(true);

@@ -1,4 +1,5 @@
 import { http } from "./http";
+import type { OrderStatus } from "./orders";
 import { isDemoMode } from "@/utils/demo-mode";
 import { centsMoney, moneyCents } from "@/utils/money";
 const demoFunds: FundSummary = {
@@ -29,12 +30,18 @@ const demoDaily = [
   commissionCny: String(commissionCny),
   orderCount: Number(orderCount)
 }));
+const demoOrderBase = Date.now();
+const demoOrderTimestamp = (daysAgo: number, minutesAgo = 0) =>
+  new Date(demoOrderBase - (daysAgo * 24 * 60 + minutesAgo) * 60_000).toISOString();
+
 const demoOrders: CreatorOrder[] = [
   {
     orderNo: "ST-20261024-0091",
-    payTime: "2026-10-24T07:30:00Z",
+    orderTime: demoOrderTimestamp(1, 20),
+    payTime: demoOrderTimestamp(1),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWABLE",
+    commissionStatus: "WITHDRAWABLE",
     payAmount: "1280.00",
     afterSales: false,
     refundAmount: "0.00",
@@ -53,9 +60,11 @@ const demoOrders: CreatorOrder[] = [
   },
   {
     orderNo: "ST-20261023-0172",
-    payTime: "2026-10-23T11:20:00Z",
+    orderTime: demoOrderTimestamp(2, 20),
+    payTime: demoOrderTimestamp(2),
     orderStatus: "RECEIVED",
     settlementStatus: "FROZEN",
+    commissionStatus: "FROZEN",
     payAmount: "860.00",
     afterSales: false,
     refundAmount: "0.00",
@@ -74,9 +83,11 @@ const demoOrders: CreatorOrder[] = [
   },
   {
     orderNo: "ST-20261022-0218",
-    payTime: "2026-10-22T06:40:00Z",
+    orderTime: demoOrderTimestamp(3, 20),
+    payTime: demoOrderTimestamp(3),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWING",
+    commissionStatus: "FROZEN",
     payAmount: "540.00",
     afterSales: false,
     refundAmount: "0.00",
@@ -95,9 +106,11 @@ const demoOrders: CreatorOrder[] = [
   },
   {
     orderNo: "ST-20261021-0306",
-    payTime: "2026-10-21T15:05:00Z",
+    orderTime: demoOrderTimestamp(4, 20),
+    payTime: demoOrderTimestamp(4),
     orderStatus: "CLOSED",
     settlementStatus: "NO_COMMISSION",
+    commissionStatus: "REFUNDED",
     payAmount: "320.00",
     afterSales: false,
     refundAmount: "320.00",
@@ -116,9 +129,11 @@ const demoOrders: CreatorOrder[] = [
   },
   {
     orderNo: "ST-20261020-0108",
-    payTime: "2026-10-20T04:10:00Z",
+    orderTime: demoOrderTimestamp(5, 20),
+    payTime: demoOrderTimestamp(5),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWN",
+    commissionStatus: "WITHDRAWN",
     payAmount: "960.00",
     afterSales: false,
     refundAmount: "0.00",
@@ -136,18 +151,7 @@ const demoOrders: CreatorOrder[] = [
     ]
   }
 ];
-const demoPrepayRecord: FundRecord = {
-  id: "p-7",
-  type: "PREPAY",
-  appliedAt: "2026-10-20T08:00:00Z",
-  applicationNo: "PP-20261020-0007",
-  amount: "500.00",
-  currency: "CNY",
-  maskedRecipient: "PayPal · a***@mail.com",
-  receivedAt: "2026-10-21T08:00:00Z",
-  publicStatus: "PAID",
-  sourceId: "7"
-};
+
 let demoWithdrawalPage = {
   items: [
     {
@@ -221,9 +225,9 @@ export interface FundSummary {
 
 export interface FundRecord {
   id: string;
-  type: "COMMISSION" | "PREPAY";
+  type: "COMMISSION";
   appliedAt: string | null;
-  applicationNo: string;
+  applicationNo: string | null;
   amount: string;
   currency: string;
   maskedRecipient: string | null;
@@ -240,6 +244,7 @@ export interface FundRecordPage {
 }
 
 export interface CreatorOrderLine {
+  imageUrl?: string | null;
   itemId?: string;
   itemName: string;
   skuName: string | null;
@@ -251,11 +256,16 @@ export interface CreatorOrderLine {
   settlementStatus?: SettlementStatus | null;
 }
 
+export type OrderCommissionStatus =
+  "FROZEN" | "WITHDRAWABLE" | "WITHDRAWN" | "PARTIALLY_WITHDRAWN" | "REFUNDED" | "UNPAID";
+
 export interface CreatorOrder {
   orderNo: string;
+  orderTime?: string | null;
   payTime: string;
   orderStatus: string;
   settlementStatus?: SettlementStatus | null;
+  commissionStatus?: OrderCommissionStatus;
   payAmount: string;
   refundAmount: string;
   items: CreatorOrderLine[];
@@ -350,9 +360,9 @@ export function getFundSummary() {
 
 export function getFundRecords(params: { page: number; size: number }) {
   if (isDemoMode) {
-    // Newest application first: every withdrawal in any status plus the paid advance.
-    const all = [
-      ...demoWithdrawalPage.items.map((item): FundRecord => ({
+    const all = demoWithdrawalPage.items
+      .filter(item => item.status !== "WITHDRAWN")
+      .map((item): FundRecord => ({
         id: item.id,
         type: "COMMISSION",
         appliedAt: item.createdAt,
@@ -365,9 +375,8 @@ export function getFundRecords(params: { page: number; size: number }) {
         receivedAt: null,
         publicStatus: item.status,
         sourceId: item.id
-      })),
-      demoPrepayRecord
-    ].sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
+      }))
+      .sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
     const start = (params.page - 1) * params.size;
     return Promise.resolve({
       items: all.slice(start, start + params.size),
@@ -386,6 +395,8 @@ export interface WithdrawalAccountOption {
   holderName: string | null;
   currency: string | null;
   network: string | null;
+  defaultAccount?: boolean;
+  maskedAccount?: string | null;
 }
 
 export interface WithdrawalRecord {
@@ -476,7 +487,9 @@ export function getWithdrawalAccounts() {
         account: "a***@mail.com",
         holderName: "Demo Creator",
         currency: "USD",
-        network: null
+        network: null,
+        defaultAccount: true,
+        maskedAccount: "a***@mail.com"
       }
     ]);
   return http
@@ -488,6 +501,8 @@ export function getWithdrawalAccounts() {
         holder: string | null;
         currency: string | null;
         network: string | null;
+        defaultAccount?: boolean;
+        maskedAccount?: string | null;
       }[]
     >({
       method: "GET",
@@ -500,7 +515,9 @@ export function getWithdrawalAccounts() {
         account: row.account,
         holderName: row.holder,
         currency: row.currency,
-        network: row.network
+        network: row.network,
+        defaultAccount: row.defaultAccount,
+        maskedAccount: row.maskedAccount
       }))
     );
 }
@@ -529,7 +546,7 @@ export function submitWithdrawal(data: {
     account: string;
     currency?: string;
     network?: string;
-    holder: string;
+    holder?: string;
     qrFileId?: string;
   };
   note: string;
@@ -579,8 +596,11 @@ export function withdrawWithdrawal(id: string) {
 }
 
 export interface CreatorOrderQuery {
-  payFrom: string;
-  payTo: string;
+  payFrom?: string;
+  payTo?: string;
+  orderFrom?: string;
+  orderTo?: string;
+  orderStatus?: OrderStatus;
   orderNo?: string;
   productName?: string;
   settlementStatus?: SettlementStatus;
@@ -597,6 +617,9 @@ export function getCreatorOrders(params: CreatorOrderQuery) {
           order.items.some(item =>
             item.itemName.toLowerCase().includes(params.productName!.toLowerCase())
           )) &&
+        (!params.orderStatus || order.orderStatus === params.orderStatus) &&
+        (!params.orderFrom || (order.orderTime != null && order.orderTime >= params.orderFrom)) &&
+        (!params.orderTo || (order.orderTime != null && order.orderTime < params.orderTo)) &&
         (!params.settlementStatus || order.settlementStatus === params.settlementStatus)
     );
     const start = (params.page - 1) * params.size;
@@ -626,6 +649,9 @@ export function getCreatorOrderSummary(params: CreatorOrderFilter): Promise<Crea
           order.items.some(item =>
             item.itemName.toLowerCase().includes(params.productName!.toLowerCase())
           )) &&
+        (!params.orderStatus || order.orderStatus === params.orderStatus) &&
+        (!params.orderFrom || (order.orderTime != null && order.orderTime >= params.orderFrom)) &&
+        (!params.orderTo || (order.orderTime != null && order.orderTime < params.orderTo)) &&
         (!params.settlementStatus || order.settlementStatus === params.settlementStatus)
     )) {
       const pay = moneyCents(order.payAmount);

@@ -112,6 +112,31 @@ async function submit() {
   justify-content: center;
   min-height: 100%;
   padding: 16px;
+  isolation: isolate;
+  overflow: clip;
+  background: var(--tcrm-auth-background);
+}
+.login::before,
+.login::after {
+  position: absolute;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  filter: blur(80px);
+}
+.login::before {
+  top: -10%;
+  left: -10%;
+  width: 50vw;
+  height: 50vw;
+  background: var(--tcrm-auth-glow-top-left);
+}
+.login::after {
+  right: -10%;
+  bottom: -10%;
+  width: 40vw;
+  height: 40vw;
+  background: var(--tcrm-auth-glow-bottom-right);
 }
 .login__bar {
   position: absolute;

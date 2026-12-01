@@ -16,12 +16,23 @@ import java.util.List;
 public record KolOrderDTO(
     String orderNo,
     Instant payTime,
+    Instant orderTime,
     String orderStatus,
     BigDecimal payAmount,
     BigDecimal refundAmount,
     String settlementStatus,
     List<Line> items,
-    boolean afterSales) {
+    boolean afterSales,
+    CommissionStatus commissionStatus) {
+  public enum CommissionStatus {
+    FROZEN,
+    WITHDRAWABLE,
+    WITHDRAWN,
+    PARTIALLY_WITHDRAWN,
+    REFUNDED,
+    UNPAID
+  }
+
   public record Line(
       String itemName,
       String skuName,
@@ -30,5 +41,27 @@ public record KolOrderDTO(
       BigDecimal refundAmount,
       String settlementStatus,
       BigDecimal rateSnapshot,
-      BigDecimal commissionAmount) {}
+      BigDecimal commissionAmount,
+      String imageUrl) {
+    public Line(
+        String itemName,
+        String skuName,
+        int quantity,
+        BigDecimal payAmount,
+        BigDecimal refundAmount,
+        String settlementStatus,
+        BigDecimal rateSnapshot,
+        BigDecimal commissionAmount) {
+      this(
+          itemName,
+          skuName,
+          quantity,
+          payAmount,
+          refundAmount,
+          settlementStatus,
+          rateSnapshot,
+          commissionAmount,
+          null);
+    }
+  }
 }
