@@ -262,7 +262,7 @@ watch(
   border: 0;
   border-radius: inherit;
   background: transparent;
-  color: var(--tcrm-color-text-primary);
+  color: var(--tcrm-color-text);
   cursor: pointer;
   font: inherit;
   white-space: nowrap;
@@ -288,7 +288,7 @@ watch(
 }
 
 .phone-picker {
-  color: var(--tcrm-color-text-primary);
+  color: var(--tcrm-color-text);
   font-size: 14px;
 }
 
@@ -315,7 +315,7 @@ watch(
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--tcrm-color-text-primary);
+  color: var(--tcrm-color-text);
   font: inherit;
 }
 
