@@ -15,7 +15,6 @@ import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper.KolMoneyRow
 import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper.PrepayPaidRow;
 import com.tcrm.admin.commission.mapper.CommissionItemStateMapper;
 import com.tcrm.admin.commission.mapper.CommissionItemStateMapper.KolAccrualRow;
-import com.tcrm.admin.commission.mapper.CreatorFundFlowMapper;
 import com.tcrm.admin.commission.mapper.WithdrawalMapper;
 import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.TenantScope;
@@ -34,9 +33,8 @@ class KolCommissionServiceTest {
   private final CommissionFinanceQueryMapper finance = mock(CommissionFinanceQueryMapper.class);
   private final WithdrawalMapper withdrawals = mock(WithdrawalMapper.class);
   private final WithdrawalFundingSource funding = mock(WithdrawalFundingSource.class);
-  private final CreatorFundFlowMapper flows = mock(CreatorFundFlowMapper.class);
   private final KolCommissionService service =
-      new KolCommissionService(states, finance, withdrawals, funding, flows);
+      new KolCommissionService(states, finance, withdrawals, funding);
 
   @BeforeEach
   void prepare() {
@@ -46,7 +44,6 @@ class KolCommissionServiceTest {
     lenient().when(finance.pendingDeductions(anyCollection())).thenReturn(List.of());
     lenient().when(finance.withdrawalPaidSums(anyCollection())).thenReturn(List.of());
     lenient().when(finance.prepayPaidSums(anyCollection(), any(), any())).thenReturn(List.of());
-    lenient().when(flows.settlementPostings(anyLong(), anyLong(), any())).thenReturn(List.of());
     lenient().when(withdrawals.sumActiveOccupied(anyLong())).thenReturn(BigDecimal.ZERO);
     // Default row-level allocatable mirrors the wallet remainder so the tests keep their hand
     // computed five-layer numbers; the cap itself gets its own test below.
@@ -134,21 +131,20 @@ class KolCommissionServiceTest {
   }
 
   @Test
-  void shouldPageUnifiedRecordsNewestFirstFromDatabaseOrder() {
-    // The mapper returns newest first; the service only slices.
-    when(flows.settlementPostings(eq(TENANT), eq(KOL), any()))
+  void shouldPageWithdrawalsNewestFirstFromDatabaseOrder() {
+    when(withdrawals.listKolWithdrawals(KOL))
         .thenReturn(
             List.of(
-                payment(2L, "300.00", Instant.parse("2026-10-22T08:00:00Z")),
-                payment(1L, "100.00", Instant.parse("2026-10-21T08:00:00Z"))));
+                withdrawal(2L, "PENDING_REVIEW", Instant.parse("2026-10-22T08:00:00Z"), null),
+                withdrawal(1L, "REJECTED", Instant.parse("2026-10-21T08:00:00Z"), null)));
     PageResult<KolCommissionService.FundRecord> page =
         TenantScope.callCompany(TENANT, () -> service.fundRecords(TENANT, KOL, 2, 1));
     assertThat(page.total()).isEqualTo(2);
     assertThat(page.items()).hasSize(1);
     assertThat(page.items().getFirst().id()).isEqualTo(1L);
-    assertThat(page.items().getFirst().type()).isEqualTo("SETTLEMENT");
-    assertThat(page.items().getFirst().publicStatus()).isEqualTo("CREDITED");
-    assertThat(page.items().getFirst().orderNo()).isEqualTo("ORDER-1");
+    assertThat(page.items().getFirst().type()).isEqualTo("COMMISSION");
+    assertThat(page.items().getFirst().publicStatus()).isEqualTo("REJECTED");
+    assertThat(page.items().getFirst().applicationNo()).isEqualTo("WD-1");
   }
 
   @Test
@@ -186,35 +182,10 @@ class KolCommissionServiceTest {
   }
 
   @Test
-  void shouldMergeWithdrawalsAndSettlementsNewestFirstAndPageThem() {
-    // Activity times: settlement 10-24 08:00, withdrawal 10-25 00:01, withdrawal 10-23 00:00.
-    when(withdrawals.listKolWithdrawals(KOL))
-        .thenReturn(
-            List.of(
-                withdrawal(8L, "PENDING_REVIEW", Instant.parse("2026-10-25T00:01:00Z"), null),
-                withdrawal(7L, "REJECTED", Instant.parse("2026-10-23T00:00:00Z"), null)));
-    when(flows.settlementPostings(eq(TENANT), eq(KOL), any()))
-        .thenReturn(List.of(payment(2L, "300.00", Instant.parse("2026-10-24T09:00:00Z"))));
-
-    var first = TenantScope.callCompany(TENANT, () -> service.fundRecords(TENANT, KOL, 1, 2));
-    var second = TenantScope.callCompany(TENANT, () -> service.fundRecords(TENANT, KOL, 2, 2));
-
-    assertThat(first.total()).isEqualTo(3);
-    assertThat(first.items())
-        .extracting(KolCommissionService.FundRecord::type)
-        .containsExactly("COMMISSION", "SETTLEMENT");
-    assertThat(second.items())
-        .extracting(KolCommissionService.FundRecord::sourceId)
-        .containsExactly(7L);
-    verify(flows, org.mockito.Mockito.times(2)).settlementPostings(eq(TENANT), eq(KOL), any());
-  }
-
-  @Test
   void shouldAskTheMapperForTheSignedInCreatorOnly() {
     TenantScope.callCompany(TENANT, () -> service.fundRecords(TENANT, KOL, 1, 20));
 
     verify(withdrawals).listKolWithdrawals(KOL);
-    verify(flows).settlementPostings(eq(TENANT), eq(KOL), any());
   }
 
   private static WithdrawalMapper.KolWithdrawalFundRow withdrawal(
@@ -227,11 +198,5 @@ class KolCommissionServiceTest {
         status,
         submittedAt,
         paidAt);
-  }
-
-  private static CreatorFundFlowMapper.SettlementPosting payment(
-      long id, String amount, Instant occurredAt) {
-    return new CreatorFundFlowMapper.SettlementPosting(
-        id, "ORDER-" + id, occurredAt.minusSeconds(3600), new BigDecimal(amount), "CREDITED");
   }
 }

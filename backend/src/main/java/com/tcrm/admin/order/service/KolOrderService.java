@@ -3,12 +3,14 @@ package com.tcrm.admin.order.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.tcrm.admin.order.api.CommissionOrderStateApi;
+import com.tcrm.admin.order.api.CommissionOrderStateApi.ItemCommissionStateDTO;
 import com.tcrm.admin.order.mapper.OrderItemMapper;
 import com.tcrm.admin.order.mapper.OrderMapper;
 import com.tcrm.admin.order.mapper.RefundMapper;
 import com.tcrm.admin.order.model.OrderDO;
 import com.tcrm.admin.order.model.OrderItemDO;
 import com.tcrm.admin.order.model.RefundDO;
+import com.tcrm.admin.order.service.KolOrderDTO.CommissionStatus;
 import com.tcrm.admin.product.api.ProductAccessApi;
 import com.tcrm.admin.security.api.CurrentKolContext;
 import com.tcrm.admin.security.api.KolAccountDTO;
@@ -105,6 +107,7 @@ public class KolOrderService {
       return new PageResult<KolOrderDTO>(List.of(), total, filter.page(), filter.size());
     }
     List<Long> orderIds = pageOrders.stream().map(OrderDO::getId).toList();
+    Map<Long, BigDecimal> confirmedRefunds = successfulRefundsByOrder(orderIds);
     var lines =
         orderItems.selectList(
             new LambdaQueryWrapper<OrderItemDO>()
@@ -173,12 +176,56 @@ public class KolOrderService {
                       order.getPayTime() == null ? null : mostActiveStatus(ownStates),
                       itemRows,
                       ownStates.stream()
-                          .anyMatch(CommissionOrderStateApi.ItemCommissionStateDTO::afterSales));
+                          .anyMatch(CommissionOrderStateApi.ItemCommissionStateDTO::afterSales),
+                      commissionStatus(
+                          order,
+                          confirmedRefunds.getOrDefault(order.getId(), BigDecimal.ZERO),
+                          ownItems.size(),
+                          ownStates));
                 })
             .toList(),
         total,
         filter.page(),
         filter.size());
+  }
+
+  static CommissionStatus commissionStatus(
+      OrderDO order,
+      BigDecimal successfulRefund,
+      int lineCount,
+      List<ItemCommissionStateDTO> states) {
+    if (order.getPayTime() == null) return CommissionStatus.UNPAID;
+    BigDecimal paid = order.getPayAmount();
+    if (paid != null && paid.signum() > 0 && successfulRefund.compareTo(paid) >= 0) {
+      return CommissionStatus.REFUNDED;
+    }
+
+    BigDecimal accrued = BigDecimal.ZERO;
+    BigDecimal withdrawn = BigDecimal.ZERO;
+    boolean verified = states.size() == lineCount;
+    boolean hasAvailable = false;
+    boolean afterSales = false;
+    for (ItemCommissionStateDTO state : states) {
+      afterSales |= state.afterSales();
+      if (state.commissionAmount() == null) {
+        verified = false;
+        continue;
+      }
+      accrued = accrued.add(state.commissionAmount());
+      withdrawn = withdrawn.add(state.paidAmount());
+      hasAvailable |=
+          state.releasedAmount() != null
+              && state.releasedAmount().compareTo(state.paidAmount().add(state.pendingAmount()))
+                  > 0;
+    }
+    if (withdrawn.signum() > 0) {
+      return verified && withdrawn.compareTo(accrued) >= 0
+          ? CommissionStatus.WITHDRAWN
+          : CommissionStatus.PARTIALLY_WITHDRAWN;
+    }
+    return verified && !afterSales && hasAvailable
+        ? CommissionStatus.WITHDRAWABLE
+        : CommissionStatus.FROZEN;
   }
 
   /** Paid-order summary over the same filters as the list, using verified commission snapshots. */
@@ -210,29 +257,13 @@ public class KolOrderService {
         payByOrder.put(order.getId(), order.getPayAmount());
       }
     }
-    Map<Long, List<RefundDO>> refundsByOrder = new HashMap<>();
-    // Refund rows follow the same chunking as the line queries below (task 115 review).
-    for (int from = 0; from < orderIds.size(); from += SUMMARY_CHUNK) {
-      List<Long> chunk = orderIds.subList(from, Math.min(from + SUMMARY_CHUNK, orderIds.size()));
-      for (RefundDO refund :
-          refunds.selectList(
-              new LambdaQueryWrapper<RefundDO>()
-                  .select(RefundDO::getOrderId, RefundDO::getAmount, RefundDO::getRefundStatus)
-                  .in(RefundDO::getOrderId, chunk))) {
-        refundsByOrder.computeIfAbsent(refund.getOrderId(), k -> new ArrayList<>()).add(refund);
-      }
-    }
+    Map<Long, BigDecimal> refundsByOrder = successfulRefundsByOrder(orderIds);
     BigDecimal orderSales = BigDecimal.ZERO;
     BigDecimal completedRefunds = BigDecimal.ZERO;
     for (Long orderId : orderIds) {
       orderSales = orderSales.add(payByOrder.getOrDefault(orderId, BigDecimal.ZERO));
       completedRefunds =
-          completedRefunds.add(
-              refundsByOrder.getOrDefault(orderId, List.of()).stream()
-                  .filter(refund -> "SUCCESS".equals(refund.getRefundStatus()))
-                  .map(RefundDO::getAmount)
-                  .filter(Objects::nonNull)
-                  .reduce(BigDecimal.ZERO, BigDecimal::add));
+          completedRefunds.add(refundsByOrder.getOrDefault(orderId, BigDecimal.ZERO));
     }
     boolean verified = true;
     BigDecimal commissionBase = BigDecimal.ZERO;
@@ -380,6 +411,23 @@ public class KolOrderService {
       return orderNo.substring(Math.max(0, orderNo.length() - 2));
     }
     return orderNo.substring(0, 4) + "****" + orderNo.substring(orderNo.length() - 4);
+  }
+
+  private Map<Long, BigDecimal> successfulRefundsByOrder(List<Long> orderIds) {
+    Map<Long, BigDecimal> amounts = new HashMap<>();
+    for (int from = 0; from < orderIds.size(); from += SUMMARY_CHUNK) {
+      List<Long> chunk = orderIds.subList(from, Math.min(from + SUMMARY_CHUNK, orderIds.size()));
+      for (RefundDO refund :
+          refunds.selectList(
+              new LambdaQueryWrapper<RefundDO>()
+                  .select(RefundDO::getOrderId, RefundDO::getAmount, RefundDO::getRefundStatus)
+                  .in(RefundDO::getOrderId, chunk))) {
+        if ("SUCCESS".equals(refund.getRefundStatus()) && refund.getAmount() != null) {
+          amounts.merge(refund.getOrderId(), refund.getAmount(), BigDecimal::add);
+        }
+      }
+    }
+    return amounts;
   }
 
   private static BigDecimal sum(List<OrderItemDO> items) {

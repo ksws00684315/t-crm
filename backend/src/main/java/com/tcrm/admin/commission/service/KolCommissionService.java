@@ -3,19 +3,15 @@ package com.tcrm.admin.commission.service;
 import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper;
 import com.tcrm.admin.commission.mapper.CommissionFinanceQueryMapper.KolMoneyRow;
 import com.tcrm.admin.commission.mapper.CommissionItemStateMapper;
-import com.tcrm.admin.commission.mapper.CreatorFundFlowMapper;
 import com.tcrm.admin.commission.mapper.WithdrawalMapper;
 import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.TenantScope;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,32 +26,17 @@ public class KolCommissionService {
   private final CommissionFinanceQueryMapper finance;
   private final WithdrawalMapper withdrawals;
   private final WithdrawalFundingSource funding;
-  private final Clock clock;
-  private final CreatorFundFlowMapper flows;
+  private final Clock clock = Clock.systemUTC();
 
-  @Autowired
   public KolCommissionService(
       CommissionItemStateMapper states,
       CommissionFinanceQueryMapper finance,
       WithdrawalMapper withdrawals,
-      WithdrawalFundingSource funding,
-      CreatorFundFlowMapper flows) {
-    this(states, finance, withdrawals, funding, flows, Clock.systemUTC());
-  }
-
-  KolCommissionService(
-      CommissionItemStateMapper states,
-      CommissionFinanceQueryMapper finance,
-      WithdrawalMapper withdrawals,
-      WithdrawalFundingSource funding,
-      CreatorFundFlowMapper flows,
-      Clock clock) {
+      WithdrawalFundingSource funding) {
     this.states = states;
     this.finance = finance;
     this.withdrawals = withdrawals;
     this.funding = funding;
-    this.clock = clock;
-    this.flows = flows;
   }
 
   /** Five-layer money of the overview (amounts scale 2, all plain strings in the VO). */
@@ -87,7 +68,7 @@ public class KolCommissionService {
       String paid,
       String commissionPaid) {}
 
-  /** One withdrawal application or posted order settlement. */
+  /** One withdrawal application. */
   public record FundRecord(
       long id,
       String type,
@@ -98,8 +79,7 @@ public class KolCommissionService {
       String maskedRecipient,
       Instant receivedAt,
       String publicStatus,
-      long sourceId,
-      String orderNo) {}
+      long sourceId) {}
 
   @Transactional(readOnly = true)
   public Overview overview(long tenantId, long kolId) {
@@ -161,48 +141,17 @@ public class KolCommissionService {
     return TenantScope.callCompany(
         tenantId,
         () -> {
-          List<FundRecord> all = new ArrayList<>();
-          for (var row : withdrawals.listKolWithdrawals(kolId)) {
-            if (!"WITHDRAWN".equals(row.status())) all.add(toWithdrawalRecord(row));
-          }
-          var settlements = flows.settlementPostings(tenantId, kolId, clock.instant());
-          boolean walletAvailable =
-              settlements.stream().anyMatch(row -> "AVAILABLE".equals(row.status()))
-                  && hasWithdrawableBalance(kolId);
-          for (var row : settlements) {
-            String status =
-                !walletAvailable && "AVAILABLE".equals(row.status()) ? "CREDITED" : row.status();
-            all.add(
-                new FundRecord(
-                    row.id(),
-                    "SETTLEMENT",
-                    row.occurredAt(),
-                    null,
-                    text(row.amount()),
-                    "CNY",
-                    null,
-                    null,
-                    status,
-                    row.id(),
-                    row.orderNo()));
-          }
-          all.sort(
-              Comparator.comparing(
-                      FundRecord::appliedAt, Comparator.nullsLast(Comparator.reverseOrder()))
-                  .thenComparing(FundRecord::sourceId, Comparator.reverseOrder())
-                  .thenComparing(FundRecord::type));
+          List<FundRecord> all =
+              withdrawals.listKolWithdrawals(kolId).stream()
+                  .filter(row -> !"WITHDRAWN".equals(row.status()))
+                  .map(KolCommissionService::toWithdrawalRecord)
+                  .toList();
           long total = all.size();
           int from = (page - 1) * size;
           List<FundRecord> items =
               from >= all.size() ? List.of() : all.subList(from, Math.min(from + size, all.size()));
           return new PageResult<>(items, total, page, size);
         });
-  }
-
-  private boolean hasWithdrawableBalance(long kolId) {
-    BigDecimal balance = nz(moneyMap(finance.walletBalances(List.of(kolId))).get(kolId));
-    BigDecimal occupied = nz(withdrawals.sumActiveOccupied(kolId));
-    return funding.availableCny(kolId, balance, occupied).signum() > 0;
   }
 
   /** One withdrawal application as the creator sees it (masked recipient, real status). */
@@ -217,8 +166,7 @@ public class KolCommissionService {
         row.accountMasked(),
         row.paidAt(),
         row.status(),
-        row.withdrawalId(),
-        null);
+        row.withdrawalId());
   }
 
   private static BigDecimal nz(BigDecimal value) {

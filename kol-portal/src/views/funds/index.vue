@@ -132,7 +132,6 @@ const columns = computed<DataColumn[]>(() => {
   const zh = locale.value === "zh-CN";
   return [
     { key: "appliedAt", label: t("funds.eventTime"), align: "left", minWidth: 220 },
-    { key: "orderNo", label: t("orders.orderNo"), minWidth: 130 },
     {
       key: "applicationNo",
       align: "left" as const,
@@ -375,9 +374,6 @@ function sizeChanged(value: number) {
   page.value = 1;
   // DataTable follows this event with update:page(1), which performs the single refresh.
 }
-function recordType(value: FundRecord["type"]) {
-  return value === "SETTLEMENT" ? t("funds.settlement") : t("funds.withdrawal");
-}
 function recordAmount(row: FundRecord) {
   return money(row.amount, row.currency);
 }
@@ -394,9 +390,8 @@ function statusLabel(value: string | null | undefined) {
 /** Waiting statuses use the warning colour, paid the success colour, rejected the danger colour. */
 function statusType(value: string | null | undefined): "warning" | "success" | "danger" | "info" {
   if (value === "PENDING_REVIEW" || value === "PENDING_PAYMENT") return "warning";
-  if (value === "PAID" || value === "AVAILABLE" || value === "SETTLEMENT_WITHDRAWN")
-    return "success";
-  if (value === "REJECTED" || value === "REFUND_CLAWBACK") return "danger";
+  if (value === "PAID") return "success";
+  if (value === "REJECTED") return "danger";
   return "info";
 }
 function canCancel(row: FundRecord) {
@@ -572,9 +567,6 @@ onMounted(load);
       <template #toolbar>
         <span hidden />
       </template>
-      <template #cell-orderNo="{ row }"
-        ><CopyText v-if="row.orderNo" :value="row.orderNo" /><span v-else>—</span></template
-      >
       <template #cell-applicationNo="{ row }"
         ><CopyText v-if="row.applicationNo" :value="row.applicationNo" /><span v-else
           >—</span
@@ -590,7 +582,7 @@ onMounted(load);
       >
       <template #cell-appliedAt="{ row }">
         <div class="record-event">
-          <strong>{{ recordType(row.type) }}</strong>
+          <strong>{{ t("funds.withdrawal") }}</strong>
           <small>{{ formatInstant(row.appliedAt) }}</small>
         </div>
       </template>
@@ -615,11 +607,9 @@ onMounted(load);
         <dl>
           <dt>{{ t("funds.eventTime") }}</dt>
           <dd class="record-event">
-            <strong>{{ recordType(record.type) }}</strong>
+            <strong>{{ t("funds.withdrawal") }}</strong>
             <small>{{ formatInstant(record.appliedAt) }}</small>
           </dd>
-          <dt>{{ t("orders.orderNo") }}</dt>
-          <dd><CopyText v-if="record.orderNo" :value="record.orderNo" /><span v-else>—</span></dd>
           <dt>{{ t("funds.applicationNo") }}</dt>
           <dd>
             <CopyText v-if="record.applicationNo" :value="record.applicationNo" /><span v-else

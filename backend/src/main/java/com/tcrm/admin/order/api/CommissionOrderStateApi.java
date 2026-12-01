@@ -58,6 +58,8 @@ public interface CommissionOrderStateApi {
    * @param releasedAmount already released into the wallet; null when unverified. Frozen =
    *     commissionAmount − releasedAmount.
    * @param afterSales open after-sales blocks use of the commission while retaining accrual
+   * @param paidAmount amount funded by paid withdrawal allocations
+   * @param pendingAmount amount reserved by pending withdrawal allocations
    * @param commissionBase the verified net commissionable amount from the order-item snapshot
    */
   record ItemCommissionStateDTO(
@@ -68,7 +70,9 @@ public interface CommissionOrderStateApi {
       BigDecimal commissionAmount,
       BigDecimal releasedAmount,
       boolean afterSales,
-      BigDecimal commissionBase) {
+      BigDecimal commissionBase,
+      BigDecimal paidAmount,
+      BigDecimal pendingAmount) {
     public ItemCommissionStateDTO(
         long orderId,
         long orderItemId,
@@ -86,6 +90,28 @@ public interface CommissionOrderStateApi {
           releasedAmount,
           afterSales,
           null);
+    }
+
+    public ItemCommissionStateDTO(
+        long orderId,
+        long orderItemId,
+        String settlementStatus,
+        BigDecimal rateSnapshot,
+        BigDecimal commissionAmount,
+        BigDecimal releasedAmount,
+        boolean afterSales,
+        BigDecimal commissionBase) {
+      this(
+          orderId,
+          orderItemId,
+          settlementStatus,
+          rateSnapshot,
+          commissionAmount,
+          releasedAmount,
+          afterSales,
+          commissionBase,
+          BigDecimal.ZERO,
+          BigDecimal.ZERO);
     }
   }
 }

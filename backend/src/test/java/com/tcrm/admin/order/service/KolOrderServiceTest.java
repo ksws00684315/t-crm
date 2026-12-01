@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.tcrm.admin.order.api.CommissionOrderStateApi;
 import com.tcrm.admin.order.mapper.OrderItemMapper;
 import com.tcrm.admin.order.mapper.OrderMapper;
 import com.tcrm.admin.order.mapper.RefundMapper;
@@ -61,6 +62,67 @@ class KolOrderServiceTest {
     when(current.kol()).thenReturn(kol());
     when(items.selectList(any())).thenReturn(List.of(item(21L, 700L, "25.00", "5.00")));
     when(commissionStates.listByOrderItemIds(anyLong(), any())).thenReturn(List.of());
+  }
+
+  @Test
+  void classifiesOrderCommissionUsingPaidAndPendingAllocationAmounts() {
+    OrderDO order = new OrderDO();
+    order.setPayAmount(new BigDecimal("100.00"));
+    assertCommissionStatus(order, "0", List.of(), KolOrderDTO.CommissionStatus.UNPAID);
+
+    order.setPayTime(Instant.parse("2026-10-15T12:00:00Z"));
+    assertCommissionStatus(order, "100", List.of(), KolOrderDTO.CommissionStatus.REFUNDED);
+    assertCommissionStatus(
+        order, "12", List.of(commission("10", "0", "0", "0")), KolOrderDTO.CommissionStatus.FROZEN);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "0", "10")),
+        KolOrderDTO.CommissionStatus.FROZEN);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "0", "3")),
+        KolOrderDTO.CommissionStatus.WITHDRAWABLE);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "3", "7")),
+        KolOrderDTO.CommissionStatus.PARTIALLY_WITHDRAWN);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "10", "0"), commission("4", "0", "0", "0")),
+        KolOrderDTO.CommissionStatus.PARTIALLY_WITHDRAWN);
+    assertCommissionStatus(
+        order,
+        "0",
+        List.of(commission("10", "10", "10", "0")),
+        KolOrderDTO.CommissionStatus.WITHDRAWN);
+  }
+
+  private static void assertCommissionStatus(
+      OrderDO order,
+      String refund,
+      List<CommissionOrderStateApi.ItemCommissionStateDTO> lines,
+      KolOrderDTO.CommissionStatus expected) {
+    assertThat(KolOrderService.commissionStatus(order, new BigDecimal(refund), lines.size(), lines))
+        .isEqualTo(expected);
+  }
+
+  private static CommissionOrderStateApi.ItemCommissionStateDTO commission(
+      String accrued, String released, String paid, String pending) {
+    return new CommissionOrderStateApi.ItemCommissionStateDTO(
+        1L,
+        2L,
+        "FROZEN",
+        new BigDecimal("0.10"),
+        new BigDecimal(accrued),
+        new BigDecimal(released),
+        false,
+        null,
+        new BigDecimal(paid),
+        new BigDecimal(pending));
   }
 
   @Test
@@ -121,7 +183,8 @@ class KolOrderServiceTest {
                         com.tcrm.admin.order.api.CommissionOrderStateApi.STATUS_INVALID,
                         null,
                         null)),
-                false));
+                false,
+                KolOrderDTO.CommissionStatus.FROZEN));
     var query = ArgumentCaptor.forClass(Wrapper.class);
     verify(orders).selectPage(any(), query.capture());
     assertThat(query.getValue().getSqlSegment())

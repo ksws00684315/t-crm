@@ -2,7 +2,12 @@
 import type { TableProps } from "element-plus";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { getCreatorOrders, type CreatorOrder, type CreatorOrderLine } from "@/api/creator";
+import {
+  getCreatorOrders,
+  type CreatorOrder,
+  type CreatorOrderLine,
+  type OrderCommissionStatus
+} from "@/api/creator";
 import type { OrderStatus } from "@/api/orders";
 import AmountText from "@/components/AmountText.vue";
 import CopyText from "@/components/CopyText.vue";
@@ -52,7 +57,8 @@ const columns = computed<DataColumn[]>(() => [
     minWidth: 180,
     amount: true,
     tooltip: false
-  }
+  },
+  { key: "commissionStatus", label: t("orders.commissionStatus"), minWidth: 140 }
 ]);
 
 interface OrderRow {
@@ -88,7 +94,8 @@ const orderSpan: TableProps<object>["spanMethod"] = ({ row, column }) => {
   if (
     column.property !== "orderStatus" &&
     column.property !== "payAmount" &&
-    column.property !== "commission"
+    column.property !== "commission" &&
+    column.property !== "commissionStatus"
   )
     return;
   const { order, index } = row as OrderRow;
@@ -110,6 +117,15 @@ function rate(order: CreatorOrder) {
 function commission(order: CreatorOrder) {
   return sumDecimals(order.items.map(item => item.commissionAmount));
 }
+
+const commissionStatusTone = {
+  FROZEN: "warning",
+  WITHDRAWABLE: "success",
+  WITHDRAWN: "success",
+  PARTIALLY_WITHDRAWN: "primary",
+  REFUNDED: "info",
+  UNPAID: "info"
+} as const satisfies Record<OrderCommissionStatus, string>;
 
 function statusLabel(value: string) {
   const status = statusOptions.find(option => option === value) ?? "UNKNOWN";
@@ -386,6 +402,16 @@ onMounted(load);
           </el-tag>
         </el-tooltip>
       </template>
+      <template #cell-commissionStatus="{ row }">
+        <el-tag
+          v-if="row.order.commissionStatus"
+          :type="commissionStatusTone[row.order.commissionStatus as OrderCommissionStatus]"
+          data-test="order-commission-status"
+        >
+          {{ t(`orders.commissionStatuses.${row.order.commissionStatus}`) }}
+        </el-tag>
+        <span v-else>—</span>
+      </template>
       <template #empty>
         <div v-if="!error" class="empty-state">{{ t("orders.empty") }}</div>
         <span v-else />
@@ -414,6 +440,16 @@ onMounted(load);
             <span>
               {{ t("orders.commissionAmount") }}
               <AmountText v-if="commission(order) != null" :value="commission(order)!" />
+              <template v-else>—</template>
+            </span>
+            <span>
+              {{ t("orders.commissionStatus") }}
+              <el-tag
+                v-if="order.commissionStatus"
+                :type="commissionStatusTone[order.commissionStatus]"
+              >
+                {{ t(`orders.commissionStatuses.${order.commissionStatus}`) }}
+              </el-tag>
               <template v-else>—</template>
             </span>
           </div>

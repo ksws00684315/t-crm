@@ -41,6 +41,7 @@ const demoOrders: CreatorOrder[] = [
     payTime: demoOrderTimestamp(1),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWABLE",
+    commissionStatus: "WITHDRAWABLE",
     payAmount: "1280.00",
     afterSales: false,
     refundAmount: "0.00",
@@ -63,6 +64,7 @@ const demoOrders: CreatorOrder[] = [
     payTime: demoOrderTimestamp(2),
     orderStatus: "RECEIVED",
     settlementStatus: "FROZEN",
+    commissionStatus: "FROZEN",
     payAmount: "860.00",
     afterSales: false,
     refundAmount: "0.00",
@@ -85,6 +87,7 @@ const demoOrders: CreatorOrder[] = [
     payTime: demoOrderTimestamp(3),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWING",
+    commissionStatus: "FROZEN",
     payAmount: "540.00",
     afterSales: false,
     refundAmount: "0.00",
@@ -107,6 +110,7 @@ const demoOrders: CreatorOrder[] = [
     payTime: demoOrderTimestamp(4),
     orderStatus: "CLOSED",
     settlementStatus: "NO_COMMISSION",
+    commissionStatus: "REFUNDED",
     payAmount: "320.00",
     afterSales: false,
     refundAmount: "320.00",
@@ -129,6 +133,7 @@ const demoOrders: CreatorOrder[] = [
     payTime: demoOrderTimestamp(5),
     orderStatus: "COMPLETED",
     settlementStatus: "WITHDRAWN",
+    commissionStatus: "WITHDRAWN",
     payAmount: "960.00",
     afterSales: false,
     refundAmount: "0.00",
@@ -146,19 +151,7 @@ const demoOrders: CreatorOrder[] = [
     ]
   }
 ];
-const demoSettlementRecord: FundRecord = {
-  id: "p-7",
-  type: "SETTLEMENT",
-  appliedAt: "2026-10-20T08:00:00Z",
-  applicationNo: null,
-  orderNo: "ST-20261024-0091",
-  amount: "500.00",
-  currency: "CNY",
-  maskedRecipient: null,
-  receivedAt: null,
-  publicStatus: "AVAILABLE",
-  sourceId: "7"
-};
+
 let demoWithdrawalPage = {
   items: [
     {
@@ -232,10 +225,9 @@ export interface FundSummary {
 
 export interface FundRecord {
   id: string;
-  type: "COMMISSION" | "SETTLEMENT";
+  type: "COMMISSION";
   appliedAt: string | null;
   applicationNo: string | null;
-  orderNo?: string | null;
   amount: string;
   currency: string;
   maskedRecipient: string | null;
@@ -264,12 +256,16 @@ export interface CreatorOrderLine {
   settlementStatus?: SettlementStatus | null;
 }
 
+export type OrderCommissionStatus =
+  "FROZEN" | "WITHDRAWABLE" | "WITHDRAWN" | "PARTIALLY_WITHDRAWN" | "REFUNDED" | "UNPAID";
+
 export interface CreatorOrder {
   orderNo: string;
   orderTime?: string | null;
   payTime: string;
   orderStatus: string;
   settlementStatus?: SettlementStatus | null;
+  commissionStatus?: OrderCommissionStatus;
   payAmount: string;
   refundAmount: string;
   items: CreatorOrderLine[];
@@ -364,26 +360,23 @@ export function getFundSummary() {
 
 export function getFundRecords(params: { page: number; size: number }) {
   if (isDemoMode) {
-    // Newest application first: every withdrawal in any status plus the paid advance.
-    const all = [
-      ...demoWithdrawalPage.items
-        .filter(item => item.status !== "WITHDRAWN")
-        .map((item): FundRecord => ({
-          id: item.id,
-          type: "COMMISSION",
-          appliedAt: item.createdAt,
-          applicationNo: item.applicationNo,
-          amount: item.amount,
-          currency: item.currency,
-          maskedRecipient: item.account
-            ? `${item.account.accountType} · ${item.account.account}`
-            : null,
-          receivedAt: null,
-          publicStatus: item.status,
-          sourceId: item.id
-        })),
-      demoSettlementRecord
-    ].sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
+    const all = demoWithdrawalPage.items
+      .filter(item => item.status !== "WITHDRAWN")
+      .map((item): FundRecord => ({
+        id: item.id,
+        type: "COMMISSION",
+        appliedAt: item.createdAt,
+        applicationNo: item.applicationNo,
+        amount: item.amount,
+        currency: item.currency,
+        maskedRecipient: item.account
+          ? `${item.account.accountType} · ${item.account.account}`
+          : null,
+        receivedAt: null,
+        publicStatus: item.status,
+        sourceId: item.id
+      }))
+      .sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
     const start = (params.page - 1) * params.size;
     return Promise.resolve({
       items: all.slice(start, start + params.size),

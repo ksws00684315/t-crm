@@ -50,23 +50,22 @@ class KolCommissionControllerTest {
   }
 
   @Test
-  void shouldPageUnifiedFundRecords() throws Exception {
+  void shouldPageWithdrawalRecords() throws Exception {
     when(commissions.fundRecords(11L, 22L, 1, 20))
         .thenReturn(
             new PageResult<>(
                 List.of(
                     new FundRecord(
                         8001L,
-                        "SETTLEMENT",
+                        "COMMISSION",
                         Instant.parse("2026-10-21T08:00:00Z"),
-                        null,
+                        "WD-1",
                         "300.00",
                         "CNY",
                         null,
                         null,
-                        "AVAILABLE",
-                        7001L,
-                        "WD-ORDER-1")),
+                        "PENDING_PAYMENT",
+                        7001L)),
                 1,
                 1,
                 20));
@@ -77,16 +76,16 @@ class KolCommissionControllerTest {
         .andExpect(jsonPath("$.data.page").value(1))
         .andExpect(jsonPath("$.data.size").value(20))
         .andExpect(jsonPath("$.data.items[0].id").value("8001"))
-        .andExpect(jsonPath("$.data.items[0].type").value("SETTLEMENT"))
+        .andExpect(jsonPath("$.data.items[0].type").value("COMMISSION"))
         .andExpect(jsonPath("$.data.items[0].appliedAt").value("2026-10-21T08:00:00Z"))
-        .andExpect(jsonPath("$.data.items[0].applicationNo").doesNotExist())
+        .andExpect(jsonPath("$.data.items[0].applicationNo").value("WD-1"))
         .andExpect(jsonPath("$.data.items[0].amount").value("300.00"))
         .andExpect(jsonPath("$.data.items[0].currency").value("CNY"))
         .andExpect(jsonPath("$.data.items[0].maskedRecipient").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].receivedAt").doesNotExist())
-        .andExpect(jsonPath("$.data.items[0].publicStatus").value("AVAILABLE"))
+        .andExpect(jsonPath("$.data.items[0].publicStatus").value("PENDING_PAYMENT"))
         .andExpect(jsonPath("$.data.items[0].sourceId").value("7001"))
-        .andExpect(jsonPath("$.data.items[0].orderNo").value("WD-ORDER-1"));
+        .andExpect(jsonPath("$.data.items[0].orderNo").doesNotExist());
   }
 
   @Test
@@ -105,8 +104,7 @@ class KolCommissionControllerTest {
                         "pa***@example.test",
                         null,
                         "PENDING_REVIEW",
-                        42L,
-                        null)),
+                        42L)),
                 1,
                 1,
                 20));

@@ -285,7 +285,7 @@ describe("creator withdrawal application", () => {
       items: [
         {
           id: "p-1",
-          type: "SETTLEMENT",
+          type: "COMMISSION",
           appliedAt: null,
           applicationNo: "P1",
           amount: "100.00",
@@ -631,17 +631,9 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
       items: [
         ...allStatuses.map(([status], index) =>
           record({ id: String(10 + index), applicationNo: `WD${index}`, publicStatus: status })
-        ),
-        record({
-          id: "p-1",
-          type: "SETTLEMENT",
-          applicationNo: null,
-          orderNo: "ORDER-1",
-          publicStatus: "AVAILABLE",
-          receivedAt: "2026-10-26T00:00:00Z"
-        })
+        )
       ],
-      total: 6,
+      total: 5,
       page: 1,
       size: 20
     });
@@ -649,31 +641,29 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
     return wrapper.get(".records-table");
   }
 
-  it("lists withdrawal and order settlement statuses with the correct colours", async () => {
+  it("lists withdrawal statuses without an order number column", async () => {
     const table = await pageWithEveryStatus();
     const rows = table.findAll("tbody tr");
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(5);
     // Element Plus also renders each column once, hidden, to measure it: only count the body.
     const statusTags = table.findAll('tbody [data-test="fund-record-status"]');
     const tags = statusTags.map(tag => tag.text());
-    expect(tags).toEqual([...allStatuses.map(([, label]) => label), enUS.funds.status.AVAILABLE]);
+    expect(tags).toEqual(allStatuses.map(([, label]) => label));
     const kinds = statusTags.map(tag =>
       tag
         .get(".el-tag")
         .classes()
         .find(name => name.startsWith("el-tag--") && name !== "el-tag--light")
     );
-    // waiting, waiting, success, danger, info, success
+    // waiting, waiting, success, danger, info
     expect(kinds).toEqual([
       "el-tag--warning",
       "el-tag--warning",
       "el-tag--success",
       "el-tag--danger",
-      "el-tag--info",
-      "el-tag--success"
+      "el-tag--info"
     ]);
-    expect(table.text()).toContain(enUS.funds.settlement);
-    expect(table.text()).toContain("ORDER-1");
+    expect(table.findAll("th").map(header => header.text())).not.toContain(enUS.orders.orderNo);
     expect(table.text()).toContain(enUS.funds.withdrawal);
   });
 
@@ -685,7 +675,7 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
     // The review row (first) has the cancel action; the rejected row (fourth) the reapply one.
     expect(rows[0].find('[data-test="cancel-withdrawal"]').exists()).toBe(true);
     expect(rows[3].find('[data-test="resubmit-withdrawal"]').exists()).toBe(true);
-    for (const index of [1, 2, 4, 5]) {
+    for (const index of [1, 2, 4]) {
       expect(rows[index].find('[data-test="row-actions"]').exists()).toBe(false);
     }
   });
@@ -712,7 +702,7 @@ describe("withdrawal actions and the ?apply=1 link (task 92 sections 4.2, 4.3)",
   it("shows the status and the actions on the phone cards too", async () => {
     await pageWithEveryStatus();
     const cards = wrapper.findAll('[data-test="fund-record-card"]');
-    expect(cards).toHaveLength(6);
+    expect(cards).toHaveLength(5);
     expect(cards[0].text()).toContain(enUS.funds.status.PENDING_REVIEW);
     expect(cards[0].find('[data-test="cancel-withdrawal"]').exists()).toBe(true);
     expect(cards[3].find('[data-test="resubmit-withdrawal"]').exists()).toBe(true);

@@ -18,6 +18,7 @@ const order: CreatorOrder = {
   orderTime: "2026-10-15T10:00:00Z",
   orderStatus: "PAID",
   settlementStatus: "WITHDRAWABLE",
+  commissionStatus: "WITHDRAWABLE",
   payAmount: "128.00",
   afterSales: false,
   refundAmount: "8.00",
@@ -125,7 +126,10 @@ describe("creator order details", () => {
     expect(rows).toHaveLength(2);
     expect(table.text().match(/¥0\.30/g)).toHaveLength(1);
     expect(table.text().match(/¥128\.00/g)).toHaveLength(1);
-    expect(table.get(".order-group-header td").attributes("colspan")).toBe("5");
+    expect(table.findAll('[data-test="order-commission-status"]').map(tag => tag.text())).toEqual([
+      "Available to withdraw"
+    ]);
+    expect(table.get(".order-group-header td").attributes("colspan")).toBe("6");
     wrapper.unmount();
   });
 
@@ -152,7 +156,8 @@ describe("creator order details", () => {
       "件数",
       "订单状态",
       "支付金额",
-      "预估佣金"
+      "预估佣金",
+      "佣金状态"
     ]);
     const band = table.get('[data-test="order-band"]');
     for (const text of ["订单号", "1234****9012", "下单时间", "佣金比例", "15.00%"]) {

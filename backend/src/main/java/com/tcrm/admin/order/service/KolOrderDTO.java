@@ -22,7 +22,17 @@ public record KolOrderDTO(
     BigDecimal refundAmount,
     String settlementStatus,
     List<Line> items,
-    boolean afterSales) {
+    boolean afterSales,
+    CommissionStatus commissionStatus) {
+  public enum CommissionStatus {
+    FROZEN,
+    WITHDRAWABLE,
+    WITHDRAWN,
+    PARTIALLY_WITHDRAWN,
+    REFUNDED,
+    UNPAID
+  }
+
   public record Line(
       String itemName,
       String skuName,

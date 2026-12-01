@@ -63,7 +63,8 @@ class KolOrderControllerTest {
                     "WITHDRAWABLE",
                     new java.math.BigDecimal("0.1000"),
                     new java.math.BigDecimal("2.50"))),
-            false);
+            false,
+            KolOrderDTO.CommissionStatus.WITHDRAWABLE);
     when(orders.page(any())).thenReturn(new PageResult<>(List.of(order), 1, 1, 20));
 
     mvc.perform(
@@ -186,7 +187,8 @@ class KolOrderControllerTest {
                     "WITHDRAWABLE",
                     new java.math.BigDecimal("0.1000"),
                     new java.math.BigDecimal("2.50"))),
-            false);
+            false,
+            KolOrderDTO.CommissionStatus.WITHDRAWABLE);
     when(orders.page(any())).thenReturn(new PageResult<>(List.of(order), 1, 1, 20));
 
     mvc.perform(
@@ -195,6 +197,7 @@ class KolOrderControllerTest {
                 .header(KolMvcSupport.TOKEN_HEADER, token()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[0].settlementStatus").value("WITHDRAWABLE"))
+        .andExpect(jsonPath("$.data.items[0].commissionStatus").value("WITHDRAWABLE"))
         .andExpect(jsonPath("$.data.items[0].items[0].rateSnapshot").value("0.1000"))
         .andExpect(jsonPath("$.data.items[0].items[0].commissionAmount").value("2.50"));
 
