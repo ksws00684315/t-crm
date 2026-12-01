@@ -87,7 +87,9 @@ public class CommissionOrderStateService implements CommissionOrderStateApi {
 
   private Map<Long, Funding> fundingByItem(long kolId, List<CommissionItemStateDO> rows) {
     Map<Long, Funding> result = new HashMap<>();
-    if (rows.isEmpty()) return result;
+    if (rows.isEmpty()) {
+      return result;
+    }
     for (OccupationRow row : withdrawals.listOccupationsByKol(kolId)) {
       BigDecimal amount = money(row.occupiedCny());
       Funding funding =

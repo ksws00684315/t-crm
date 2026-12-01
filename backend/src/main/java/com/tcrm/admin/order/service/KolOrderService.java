@@ -194,7 +194,9 @@ public class KolOrderService {
       BigDecimal successfulRefund,
       int lineCount,
       List<ItemCommissionStateDTO> states) {
-    if (order.getPayTime() == null) return CommissionStatus.UNPAID;
+    if (order.getPayTime() == null) {
+      return CommissionStatus.UNPAID;
+    }
     BigDecimal paid = order.getPayAmount();
     if (paid != null && paid.signum() > 0 && successfulRefund.compareTo(paid) >= 0) {
       return CommissionStatus.REFUNDED;

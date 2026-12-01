@@ -269,7 +269,7 @@ watch(
   justify-content: space-between;
   width: 72px;
   min-height: var(--el-input-height);
-  gap: 4px;
+  gap: var(--tcrm-space-1);
   padding: 0 var(--tcrm-space-2);
   border: 0;
   border-radius: inherit;
@@ -301,7 +301,7 @@ watch(
 
 .phone-picker {
   color: var(--tcrm-color-text);
-  font-size: 14px;
+  font-size: var(--tcrm-font-size-body);
 }
 
 .phone-picker__search {
@@ -350,7 +350,7 @@ watch(
   align-items: center;
   gap: var(--tcrm-space-2);
   min-height: 36px;
-  padding: 4px var(--tcrm-space-2);
+  padding: var(--tcrm-space-1) var(--tcrm-space-2);
   border-radius: var(--tcrm-radius-control);
   cursor: pointer;
 }

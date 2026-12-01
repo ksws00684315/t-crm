@@ -292,6 +292,7 @@ describe("account and logout", () => {
     const { wrapper, store } = await page(Account, "/account");
     store.acceptSession(session);
     await flushPromises();
+    await wrapper.get('[data-test="open-password"]').trigger("click");
     await fill(wrapper, {
       "old-password": "Old-password1",
       "new-password": "New-password2",
@@ -314,6 +315,7 @@ describe("account and logout", () => {
     const { wrapper, store } = await page(Account, "/account");
     store.acceptSession(session);
     await flushPromises();
+    await wrapper.get('[data-test="open-password"]').trigger("click");
     await fill(wrapper, {
       "old-password": "Old-password1",
       "new-password": "New-password2",

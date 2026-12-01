@@ -578,7 +578,7 @@ function savePassword() {
   background: var(--tcrm-color-page);
 }
 .identity-lock .el-icon {
-  margin-inline-end: 3px;
+  margin-inline-end: var(--tcrm-space-1);
 }
 .identity-values {
   display: grid;
