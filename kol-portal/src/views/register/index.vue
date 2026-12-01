@@ -523,9 +523,6 @@ watch(code, () => {
 .register-form :deep(.el-form-item__error) {
   overflow-wrap: anywhere;
 }
-.register-form :deep(.phone-input .el-select) {
-  width: 72px;
-}
 .register-platform {
   width: 100%;
 }

@@ -5,6 +5,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { changePassword, getMe, updateMe, updateMyContactInfo } from "@/api/auth";
 import CopyText from "@/components/CopyText.vue";
+import PhoneNumberInput from "@/components/PhoneNumberInput.vue";
 import { useSessionStore } from "@/stores/session";
 import { validPassword } from "@/utils/auth";
 import { useSubmission } from "@/utils/useSubmission";
@@ -286,16 +287,14 @@ function savePassword() {
                   v-if="editingContact"
                   :error="contactErrors[field.key] ? t(contactErrors[field.key]) : undefined"
                 >
-                  <el-input
+                  <PhoneNumberInput
                     v-model="contactDraft[field.key]"
-                    type="tel"
-                    maxlength="16"
-                    autocomplete="tel"
+                    :input-id="`contact-input-${field.key}`"
                     :aria-label="t(field.label)"
                     :placeholder="t('account.optionalNumberPlaceholder')"
                     :data-test="`contact-input-${field.key}`"
                     :disabled="contactBusy"
-                    @input="contactErrors[field.key] = ''"
+                    @update:model-value="contactErrors[field.key] = ''"
                   />
                 </el-form-item>
                 <CopyText

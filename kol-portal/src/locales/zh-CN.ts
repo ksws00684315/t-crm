@@ -71,7 +71,7 @@ const zhCN: MessageSchema = {
   },
   account: {
     contactEmpty: "未填写",
-    optionalNumberPlaceholder: "选填，格式如 +8613800000000",
+    optionalNumberPlaceholder: "选填",
     editContactInfo: "编辑联系方式",
 
     creatorId: "ID",
@@ -442,7 +442,10 @@ const zhCN: MessageSchema = {
     }
   },
   phone: {
-    countryPlaceholder: "国家/地区"
+    countryPlaceholder: "国家或地区区号",
+    code: "区号",
+    search: "搜索国家、地区或区号",
+    noResults: "未找到匹配的国家或地区"
   },
   register: {
     alreadyHaveAccount: "已有账号？",

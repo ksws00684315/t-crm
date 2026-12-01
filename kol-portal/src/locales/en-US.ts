@@ -71,7 +71,7 @@ const enUS = {
   },
   account: {
     contactEmpty: "Not provided",
-    optionalNumberPlaceholder: "Optional, e.g. +12025550123",
+    optionalNumberPlaceholder: "Optional",
     editContactInfo: "Edit contact information",
 
     creatorId: "ID",
@@ -447,7 +447,10 @@ const enUS = {
     }
   },
   phone: {
-    countryPlaceholder: "Country/region"
+    countryPlaceholder: "Country calling code",
+    code: "Code",
+    search: "Search country, region or code",
+    noResults: "No matching countries or regions"
   },
   register: {
     alreadyHaveAccount: "Already have an account?",
