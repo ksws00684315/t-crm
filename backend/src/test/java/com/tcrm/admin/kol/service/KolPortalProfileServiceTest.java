@@ -170,15 +170,23 @@ class KolPortalProfileServiceTest {
     @SuppressWarnings("unchecked")
     ArgumentCaptor<Wrapper<KolDO>> captor = ArgumentCaptor.forClass(Wrapper.class);
     verify(kols).update(isNull(), captor.capture());
-    var update = (com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<KolDO>)
-        captor.getValue();
-    assertThat(update.getSqlSet()).contains("phone=", "whatsapp=").doesNotContain("social_accounts");
+    var update =
+        (com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<KolDO>)
+            captor.getValue();
+    assertThat(update.getSqlSet())
+        .contains("phone=", "whatsapp=")
+        .doesNotContain("social_accounts");
     assertThat(update.getSqlSegment()).contains("id =", "tenant_id =");
     assertThat(params(update)).containsValue("+8613800000000").containsValue(null);
     verify(audit)
         .recordKolOperation(
-            77L, "creator@example.com", "KolProfile", "Update contact information",
-            "/kol-api/me/contact-info", "127.0.0.1", "{\"kolId\":\"700\"}");
+            77L,
+            "creator@example.com",
+            "KolProfile",
+            "Update contact information",
+            "/kol-api/me/contact-info",
+            "127.0.0.1",
+            "{\"kolId\":\"700\"}");
   }
 
   @Test

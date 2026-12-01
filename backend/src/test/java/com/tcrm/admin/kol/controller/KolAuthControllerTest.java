@@ -250,7 +250,7 @@ class KolAuthControllerTest {
     when(accounts.getById(9007199254740993L)).thenReturn(kol());
     mvc.perform(
             put("/kol-api/me/contact-info")
-                .header(KolMvcSupport.TOKEN_HEADER, token())
+                .header(KolMvcSupport.TOKEN_HEADER, KolMvcSupport.actAs(current, kol()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"phone\":\"+15550002222\",\"whatsapp\":null}"))
         .andExpect(status().isOk())
