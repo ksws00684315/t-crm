@@ -814,6 +814,7 @@ const zhCN = {
     KOL_REGISTER_CODE_INVALID: "注册链接无效或已失效",
     KOL_REGISTER_TOO_FREQUENT: "注册尝试过于频繁，请稍后再试",
     KOL_MULTIPLE_PRIMARY: "最多只能将一个社媒账号设为主阵地",
+    KOL_CLEANUP_COMMISSION_UNRELEASED: "该达人还有未释放的佣金，请等佣金释放后再清理",
     KOL_REVIEW_ALREADY_DONE: "该达人已审核",
     KOL_REVIEW_REQUIRED: "请先审核该达人，再保存推广配置。",
     KOL_NOT_ACTIVATED: "该达人尚未激活账号，请先发送邀请激活",

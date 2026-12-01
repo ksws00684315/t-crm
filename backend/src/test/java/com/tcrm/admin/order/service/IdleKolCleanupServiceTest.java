@@ -25,6 +25,7 @@ import com.tcrm.admin.shared.AuditSanitizer;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TestTransactions;
+import com.tcrm.admin.shared.api.UnreleasedCommissionApi;
 import com.tcrm.admin.system.api.ExternalAuditApi;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -37,6 +38,7 @@ class IdleKolCleanupServiceTest {
   private final KolCleanupApi cleanup = mock(KolCleanupApi.class);
   private final KolItemApi items = mock(KolItemApi.class);
   private final KolCleanupItemApi cleanupItems = mock(KolCleanupItemApi.class);
+  private final UnreleasedCommissionApi positions = mock(UnreleasedCommissionApi.class);
   private final OrderMapper orders = mock(OrderMapper.class);
   private final CurrentUserContext current = mock(CurrentUserContext.class);
   private final ExternalAuditApi audit = mock(ExternalAuditApi.class);
@@ -46,6 +48,7 @@ class IdleKolCleanupServiceTest {
           cleanup,
           items,
           cleanupItems,
+          positions,
           orders,
           current,
           audit,
@@ -172,6 +175,44 @@ class IdleKolCleanupServiceTest {
             eq(9L), eq("KOL-DDD009"), eq(5L), eq("MANUAL"), eq("idle account"), any(), eq(5L));
     verify(items).closeCurrentMappingsForKol(eq(9L), any(), eq(5L));
     verify(cleanupItems).enqueueDeletesForKol(9L);
+  }
+
+  @Test
+  void shouldRefuseManualCleanupWhileCommissionIsStillUnreleased() {
+    when(current.user()).thenReturn(user(Role.STAFF, DataScope.OWN, 5L));
+    when(cleanup.lockKol(9L))
+        .thenReturn(Optional.of(new CleanupKolSnapshot(9L, "KOL-DDD009", "D", 5L, null)));
+    when(positions.hasUnreleasedCommission(9L)).thenReturn(true);
+
+    assertThatThrownBy(() -> service.cleanupManual(9L, "reason"))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(ErrorCode.KOL_CLEANUP_COMMISSION_UNRELEASED));
+    verify(cleanupItems, never())
+        .createPendingItems(anyLong(), any(), anyLong(), any(), any(), any(), any());
+    verify(cleanup, never()).softDeleteLockedKol(9L);
+    verify(cleanupItems, never()).enqueueDeletesForKol(9L);
+  }
+
+  @Test
+  void shouldSkipIdleCleanupWhileCommissionIsStillUnreleased() {
+    Instant now = Instant.now();
+    when(cleanup.listPromotingWithLastPromotingAt())
+        .thenReturn(
+            List.of(
+                new PromotingKolDTO(
+                    9L, "KOL-DDD009", "D", 5L, 90, now.minus(100, ChronoUnit.DAYS), now)));
+    when(orders.lastAttributedPayTimes(List.of(9L))).thenReturn(List.of());
+    when(cleanup.lockPromotingKol(9L))
+        .thenReturn(Optional.of(new CleanupKolSnapshot(9L, "KOL-DDD009", "D", 5L, 90)));
+    when(positions.hasUnreleasedCommission(9L)).thenReturn(true);
+
+    assertThat(service.executeForCurrentTenant()).isZero();
+    verify(cleanupItems, never())
+        .createPendingItems(anyLong(), any(), anyLong(), any(), any(), any(), any());
+    verify(cleanup, never()).softDeleteLockedKol(9L);
   }
 
   @Test

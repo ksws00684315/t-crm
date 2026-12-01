@@ -69,6 +69,18 @@ public interface CommissionItemStateMapper extends BaseMapper<CommissionItemStat
   CommissionItemStateDO lockById(@Param("id") long id);
 
   /**
+   * Live rows of the KOL whose accrued commission is not fully released yet (task 163). Unverified
+   * rows count too: their commission becomes payable once the source settlement confirms.
+   */
+  @Select(
+      """
+      SELECT count(*) FROM crm_commission_item_state
+      WHERE kol_id = #{kolId} AND is_deleted = FALSE
+        AND accrued_commission_cny > released_commission_cny
+      """)
+  long countUnreleasedByKol(@Param("kolId") long kolId);
+
+  /**
    * Unverified lines of paid orders (owner decision 2026-10-30): an unpaid order is not a
    * verification issue, so its lines are written as settlement state UNPAID and do not count.
    */
