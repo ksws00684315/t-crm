@@ -217,23 +217,26 @@ function savePassword() {
           </div>
           <el-tag v-if="badge" :type="badge.tone" round>{{ badge.text }}</el-tag>
         </header>
-        <div class="identity-values">
-          <span class="identity-chip identity-chip--id tcrm-role-section"
-            ><span>{{ t("account.creatorId") }}</span
-            ><CopyText :value="systemId" data-test="profile-system-id"
-          /></span>
-          <span class="identity-chip"
-            ><CopyText :value="session.kol.email" data-test="profile-email"
-          /></span>
-          <span class="identity-chip identity-chip--rate" data-test="commission-rate">
-            {{ t("account.commissionRate") }}
-            <strong>{{
-              session.kol.commissionRate == null
-                ? t("account.ratePending")
-                : `${session.kol.commissionRate}%`
-            }}</strong>
-          </span>
-        </div>
+        <dl class="identity-values">
+          <div class="identity-chip">
+            <dt>{{ t("account.creatorId") }}</dt>
+            <dd><CopyText :value="systemId" data-test="profile-system-id" /></dd>
+          </div>
+          <div class="identity-chip">
+            <dt>{{ t("account.email") }}</dt>
+            <dd><CopyText :value="session.kol.email" data-test="profile-email" /></dd>
+          </div>
+          <div class="identity-chip identity-chip--rate" data-test="commission-rate">
+            <dt>{{ t("account.commissionRate") }}</dt>
+            <dd>
+              {{
+                session.kol.commissionRate == null
+                  ? t("account.ratePending")
+                  : `${session.kol.commissionRate}%`
+              }}
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <section class="section-card" data-test="promotion-card">
@@ -474,14 +477,24 @@ function savePassword() {
 }
 .identity-values {
   display: grid;
+  margin: 0;
   justify-items: start;
   gap: var(--tcrm-space-2);
   padding-top: var(--tcrm-space-3);
   border-top: 1px solid var(--tcrm-color-border);
 }
 .identity-chip {
+  flex-wrap: nowrap;
   min-width: 0;
   max-width: 100%;
+}
+.identity-chip dt {
+  flex: none;
+  font-weight: 600;
+}
+.identity-chip dd {
+  min-width: 0;
+  margin: 0;
 }
 .identity-chip--rate {
   border-radius: 999px;

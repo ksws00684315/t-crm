@@ -70,7 +70,7 @@ const enUS = {
     resetSuccess: "Your password has been reset. Please sign in."
   },
   account: {
-    creatorId: "Creator ID",
+    creatorId: "ID",
     platformName: "Platform name",
     platformNameRequired: "Enter the platform name.",
 
