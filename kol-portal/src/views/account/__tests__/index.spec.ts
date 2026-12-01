@@ -2,13 +2,18 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { createPinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getMe, updateMe } from "@/api/auth";
+import { getMe, updateMe, updateMyContactInfo } from "@/api/auth";
 import { listPayoutAccounts } from "@/api/payout-account";
 import { ApiError } from "@/utils/http/error";
 import { i18n } from "@/locales";
 import AccountPage from "../index.vue";
 
-vi.mock("@/api/auth", () => ({ getMe: vi.fn(), updateMe: vi.fn(), changePassword: vi.fn() }));
+vi.mock("@/api/auth", () => ({
+  getMe: vi.fn(),
+  updateMe: vi.fn(),
+  updateMyContactInfo: vi.fn(),
+  changePassword: vi.fn()
+}));
 vi.mock("@/api/payout-account", () => ({
   listPayoutAccounts: vi.fn(),
   createPayoutAccount: vi.fn(),
@@ -92,6 +97,44 @@ describe("creator profile validation", () => {
     expect(systemItem.get('[data-test="value"]').text()).toBe("t60_creator");
     expect(emailItem.find('[data-test="copy"]').exists()).toBe(true);
     expect(systemItem.find('[data-test="copy"]').exists()).toBe(true);
+  });
+
+  it("saves and clears optional contact rows without changing the promotion account", async () => {
+    const profile = await getMe();
+    await page();
+    expect(wrapper.get('[data-test="contact-value-phone"]').text()).toBe(
+      i18n.global.t("account.contactEmpty")
+    );
+    await wrapper.get('[data-test="edit-contact-info"]').trigger("click");
+    await wrapper.get('input[data-test="contact-input-phone"]').setValue("123");
+    const form = wrapper.get("form.identity-contact-form");
+    await form.trigger("submit");
+    expect(updateMyContactInfo).not.toHaveBeenCalled();
+
+    vi.mocked(updateMyContactInfo).mockResolvedValue({
+      ...profile,
+      phone: "+12025550123",
+      whatsapp: null
+    });
+    await wrapper.get('input[data-test="contact-input-phone"]').setValue("+12025550123");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(updateMyContactInfo).toHaveBeenCalledWith({ phone: "+12025550123", whatsapp: null });
+    expect(wrapper.get('[data-test="contact-value-phone"]').text()).toContain("+12025550123");
+
+    vi.mocked(updateMyContactInfo).mockResolvedValue({
+      ...profile,
+      phone: null,
+      whatsapp: "+12025550124"
+    });
+    await wrapper.get('[data-test="edit-contact-info"]').trigger("click");
+    await wrapper.get('input[data-test="contact-input-phone"]').setValue("");
+    await wrapper.get('input[data-test="contact-input-whatsapp"]').setValue("+12025550124");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(updateMyContactInfo).toHaveBeenLastCalledWith({ phone: null, whatsapp: "+12025550124" });
+    expect(wrapper.get('[data-test="promotion-entry"]').text()).toContain("creator");
+    expect(updateMe).not.toHaveBeenCalled();
   });
 
   it("shows the three cards together and opens the password form from the footer", async () => {

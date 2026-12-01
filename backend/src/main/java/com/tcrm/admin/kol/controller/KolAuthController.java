@@ -4,6 +4,7 @@ import cn.dev33.satoken.annotation.SaCheckLogin;
 import com.tcrm.admin.kol.service.KolAuthService;
 import com.tcrm.admin.kol.service.KolPortalProfileDTO;
 import com.tcrm.admin.kol.service.KolPortalProfileService;
+import com.tcrm.admin.kol.service.KolRules;
 import com.tcrm.admin.security.api.KolAccountDTO;
 import com.tcrm.admin.security.api.KolAccountStore;
 import com.tcrm.admin.security.api.StpKolUtil;
@@ -12,6 +13,7 @@ import com.tcrm.admin.shared.PublicEndpoint;
 import com.tcrm.admin.shared.R;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -107,6 +109,18 @@ public class KolAuthController {
     // Re-read the account so the answer carries the stored name, not the session snapshot.
     return R.ok(KolMeVO.from(accounts.getById(auth.me().id()), profiles.get()));
   }
+
+  @SaCheckLogin(type = StpKolUtil.TYPE)
+  @PutMapping("/kol-api/me/contact-info")
+  public R<KolMeVO> updateContactInfo(
+      @Valid @RequestBody KolContactUpdateRequest r, HttpServletRequest request) {
+    profiles.updateContactInfo(r.phone(), r.whatsapp(), clientIps.resolve(request));
+    return R.ok(KolMeVO.from(accounts.getById(auth.me().id()), profiles.get()));
+  }
+
+  public record KolContactUpdateRequest(
+      @Size(max = KolRules.MAX_WHATSAPP) String phone,
+      @Size(max = KolRules.MAX_WHATSAPP) String whatsapp) {}
 
   /** Returns a fresh login so the current session survives its own password change. */
   @SaCheckLogin(type = StpKolUtil.TYPE)

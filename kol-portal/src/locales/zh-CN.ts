@@ -70,6 +70,10 @@ const zhCN: MessageSchema = {
     resetSuccess: "密码已重置，请登录。"
   },
   account: {
+    contactEmpty: "未填写",
+    optionalNumberPlaceholder: "选填，格式如 +8613800000000",
+    editContactInfo: "编辑联系方式",
+
     creatorId: "ID",
     platformName: "平台名称",
     platformNameRequired: "请输入平台名称。",

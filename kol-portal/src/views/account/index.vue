@@ -3,7 +3,7 @@ import { Delete, Link, Lock, VideoPlay } from "@element-plus/icons-vue";
 import { ElMessageBox } from "element-plus";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { changePassword, getMe, updateMe } from "@/api/auth";
+import { changePassword, getMe, updateMe, updateMyContactInfo } from "@/api/auth";
 import CopyText from "@/components/CopyText.vue";
 import { useSessionStore } from "@/stores/session";
 import { validPassword } from "@/utils/auth";
@@ -19,6 +19,16 @@ const passwordOpen = ref(false);
 const oldPassword = ref("");
 const newPassword = ref("");
 const confirm = ref("");
+const editingContact = ref(false);
+const contactDraft = reactive({ phone: "", whatsapp: "" });
+const contactErrors = reactive({ phone: "", whatsapp: "" });
+const contactRequest = useSubmission();
+const contactBusy = contactRequest.busy;
+const contactError = contactRequest.errorText;
+const contactFields = [
+  { key: "phone", label: "account.phone", invalid: "register.phoneInvalid" },
+  { key: "whatsapp", label: "account.whatsapp", invalid: "register.whatsappInvalid" }
+] as const;
 const profileSaved = ref(false);
 const passwordChanged = ref(false);
 const loadRequest = useSubmission();
@@ -107,6 +117,7 @@ function editProfile() {
 }
 
 function updatePromotion(primaryPlatform: string | null, primaryHandle: string | null) {
+  if (contactBusy.value) return;
   return profileRequest.submit(async () => {
     session.updateProfile(await updateMe({ primaryPlatform, primaryHandle }));
     profileSaved.value = true;
@@ -153,6 +164,32 @@ async function removePromotion() {
     return;
   }
   await updatePromotion(null, null);
+}
+
+function editContact() {
+  for (const { key } of contactFields) {
+    contactDraft[key] = session.kol?.[key] ?? "";
+    contactErrors[key] = "";
+  }
+  contactRequest.failure.value = null;
+  editingContact.value = true;
+}
+
+function saveContact() {
+  if (profileBusy.value) return;
+  const phone = contactDraft.phone.trim();
+  const whatsapp = contactDraft.whatsapp.trim();
+  for (const { key, invalid } of contactFields) {
+    const value = contactDraft[key].trim();
+    contactErrors[key] = value && !/^\+[0-9]{8,15}$/.test(value) ? invalid : "";
+  }
+  if (contactErrors.phone || contactErrors.whatsapp) return;
+  return contactRequest.submit(async () => {
+    session.updateProfile(
+      await updateMyContactInfo({ phone: phone || null, whatsapp: whatsapp || null })
+    );
+    editingContact.value = false;
+  });
 }
 
 function openPassword() {
@@ -217,26 +254,94 @@ function savePassword() {
           </div>
           <el-tag v-if="badge" :type="badge.tone" round>{{ badge.text }}</el-tag>
         </header>
-        <dl class="identity-values">
-          <div class="identity-chip">
-            <dt>{{ t("account.creatorId") }}</dt>
-            <dd><CopyText :value="systemId" data-test="profile-system-id" /></dd>
+        <el-form class="identity-contact-form" @submit.prevent="saveContact">
+          <dl class="identity-values">
+            <div class="identity-chip">
+              <dt>{{ t("account.creatorId") }}</dt>
+              <dd><CopyText :value="systemId" data-test="profile-system-id" /></dd>
+            </div>
+            <div class="identity-chip">
+              <dt>{{ t("account.email") }}</dt>
+              <dd><CopyText :value="session.kol.email" data-test="profile-email" /></dd>
+            </div>
+            <div class="identity-chip identity-chip--rate" data-test="commission-rate">
+              <dt>{{ t("account.commissionRate") }}</dt>
+              <dd>
+                {{
+                  session.kol.commissionRate == null
+                    ? t("account.ratePending")
+                    : `${session.kol.commissionRate}%`
+                }}
+              </dd>
+            </div>
+            <div
+              v-for="field in contactFields"
+              :key="field.key"
+              class="identity-chip"
+              :class="{ 'identity-chip--editing': editingContact }"
+            >
+              <dt>{{ t(field.label) }}</dt>
+              <dd>
+                <el-form-item
+                  v-if="editingContact"
+                  :error="contactErrors[field.key] ? t(contactErrors[field.key]) : undefined"
+                >
+                  <el-input
+                    v-model="contactDraft[field.key]"
+                    type="tel"
+                    maxlength="16"
+                    autocomplete="tel"
+                    :aria-label="t(field.label)"
+                    :placeholder="t('account.optionalNumberPlaceholder')"
+                    :data-test="`contact-input-${field.key}`"
+                    :disabled="contactBusy"
+                    @input="contactErrors[field.key] = ''"
+                  />
+                </el-form-item>
+                <CopyText
+                  v-else-if="session.kol[field.key]"
+                  :value="session.kol[field.key]"
+                  :data-test="`contact-value-${field.key}`"
+                />
+                <span v-else :data-test="`contact-value-${field.key}`">{{
+                  t("account.contactEmpty")
+                }}</span>
+              </dd>
+            </div>
+          </dl>
+          <el-alert
+            v-if="editingContact && contactError"
+            class="contact-error"
+            type="error"
+            :closable="false"
+            :title="contactError"
+          />
+          <div class="contact-actions">
+            <template v-if="editingContact">
+              <el-button size="small" :disabled="contactBusy" @click="editingContact = false">{{
+                t("common.cancel")
+              }}</el-button>
+              <el-button
+                type="primary"
+                native-type="submit"
+                size="small"
+                :loading="contactBusy"
+                :disabled="profileBusy"
+                data-test="save-contact-info"
+                >{{ t("common.save") }}</el-button
+              >
+            </template>
+            <el-button
+              v-else
+              link
+              type="primary"
+              data-test="edit-contact-info"
+              @click="editContact"
+            >
+              {{ t("account.editContactInfo") }}
+            </el-button>
           </div>
-          <div class="identity-chip">
-            <dt>{{ t("account.email") }}</dt>
-            <dd><CopyText :value="session.kol.email" data-test="profile-email" /></dd>
-          </div>
-          <div class="identity-chip identity-chip--rate" data-test="commission-rate">
-            <dt>{{ t("account.commissionRate") }}</dt>
-            <dd>
-              {{
-                session.kol.commissionRate == null
-                  ? t("account.ratePending")
-                  : `${session.kol.commissionRate}%`
-              }}
-            </dd>
-          </div>
-        </dl>
+        </el-form>
       </section>
 
       <section class="section-card" data-test="promotion-card">
@@ -300,6 +405,7 @@ function savePassword() {
             <el-button
               type="primary"
               :loading="profileBusy"
+              :disabled="contactBusy"
               data-test="profile-save"
               @click="saveProfile"
               >{{ t("common.save") }}</el-button
@@ -495,6 +601,30 @@ function savePassword() {
 .identity-chip dd {
   min-width: 0;
   margin: 0;
+}
+.identity-chip--editing {
+  width: min(100%, 420px);
+  align-items: flex-start;
+}
+.identity-chip--editing dt {
+  padding-top: var(--tcrm-space-1);
+}
+.identity-chip--editing dd {
+  flex: 1;
+}
+.identity-chip--editing :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+.identity-chip--editing :deep(.el-form-item__error) {
+  position: static;
+}
+.contact-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--tcrm-space-2);
+}
+.contact-error {
+  margin-top: var(--tcrm-space-2);
 }
 .identity-chip--rate {
   border-radius: 999px;

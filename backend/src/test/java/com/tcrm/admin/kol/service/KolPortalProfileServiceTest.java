@@ -163,6 +163,33 @@ class KolPortalProfileServiceTest {
                     && !v.contains("\"primary\":true"));
   }
 
+  @Test
+  void shouldSaveAndClearOptionalContactFieldsWithoutUpdatingPromotion() {
+    service.updateContactInfo(" +8613800000000 ", " ", "127.0.0.1");
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Wrapper<KolDO>> captor = ArgumentCaptor.forClass(Wrapper.class);
+    verify(kols).update(isNull(), captor.capture());
+    var update = (com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<KolDO>)
+        captor.getValue();
+    assertThat(update.getSqlSet()).contains("phone=", "whatsapp=").doesNotContain("social_accounts");
+    assertThat(update.getSqlSegment()).contains("id =", "tenant_id =");
+    assertThat(params(update)).containsValue("+8613800000000").containsValue(null);
+    verify(audit)
+        .recordKolOperation(
+            77L, "creator@example.com", "KolProfile", "Update contact information",
+            "/kol-api/me/contact-info", "127.0.0.1", "{\"kolId\":\"700\"}");
+  }
+
+  @Test
+  void shouldRejectInvalidContactNumbersBeforeWriting() {
+    assertThatThrownBy(() -> service.updateContactInfo("123", null, "127.0.0.1"))
+        .isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> service.updateContactInfo(null, "alice", "127.0.0.1"))
+        .isInstanceOf(BusinessException.class);
+    verifyNoInteractions(kols, audit);
+  }
+
   private static List<String> savedValues(ArgumentCaptor<Wrapper<KolDO>> captor) {
     return params(captor.getValue()).values().stream().map(String::valueOf).toList();
   }

@@ -70,6 +70,10 @@ const enUS = {
     resetSuccess: "Your password has been reset. Please sign in."
   },
   account: {
+    contactEmpty: "Not provided",
+    optionalNumberPlaceholder: "Optional, e.g. +12025550123",
+    editContactInfo: "Edit contact information",
+
     creatorId: "ID",
     platformName: "Platform name",
     platformNameRequired: "Enter the platform name.",
