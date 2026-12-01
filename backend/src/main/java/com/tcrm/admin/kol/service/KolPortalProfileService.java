@@ -132,8 +132,13 @@ public class KolPortalProfileService {
       throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
     }
     audit.recordKolOperation(
-        account.tenantId(), account.email(), "KolProfile", "Update contact information",
-        "/kol-api/me/contact-info", clientIp, "{\"kolId\":\"" + account.id() + "\"}");
+        account.tenantId(),
+        account.email(),
+        "KolProfile",
+        "Update contact information",
+        "/kol-api/me/contact-info",
+        clientIp,
+        "{\"kolId\":\"" + account.id() + "\"}");
   }
 
   private static String optionalNumber(String value) {
