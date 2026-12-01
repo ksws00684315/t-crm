@@ -33,6 +33,7 @@ const trigger = ref<HTMLButtonElement>();
 const search = ref<HTMLInputElement>();
 const number = ref<InstanceType<typeof ElInput>>();
 const list = ref<HTMLUListElement>();
+let focusAfterClose: (() => void) | undefined;
 const listId = useId();
 const options = computed(() => filterCountries(query.value, locale.value));
 const selected = computed(() => findCountry(iso.value));
@@ -100,13 +101,24 @@ function moveActive(step: number) {
 function chooseCountry(region: string) {
   iso.value = region;
   emit("update:modelValue", inputValue.value);
-  open.value = false;
-  number.value?.focus();
+  closeWithFocus(() => number.value?.focus());
 }
 
-function closeAndFocusTrigger() {
+function closeWithFocus(focus: () => void) {
+  focusAfterClose = focus;
   open.value = false;
-  trigger.value?.focus();
+  focus();
+}
+
+function finishClose() {
+  const focus = focusAfterClose;
+  focusAfterClose = undefined;
+  // Element Plus can restore focus as the teleported panel unmounts.
+  nextTick(() => {
+    if (document.activeElement === document.body || document.activeElement === trigger.value) {
+      focus?.();
+    }
+  });
 }
 
 function onSearchKey(event: KeyboardEvent) {
@@ -123,15 +135,12 @@ function onSearchKey(event: KeyboardEvent) {
       break;
     case "Escape":
       event.stopPropagation();
-      closeAndFocusTrigger();
+      closeWithFocus(() => trigger.value?.focus());
       break;
     case "Tab":
       event.preventDefault();
-      if (event.shiftKey) closeAndFocusTrigger();
-      else {
-        open.value = false;
-        number.value?.focus();
-      }
+      if (event.shiftKey) closeWithFocus(() => trigger.value?.focus());
+      else closeWithFocus(() => number.value?.focus());
       break;
   }
 }
@@ -164,13 +173,16 @@ watch(
         v-model:visible="open"
         trigger="click"
         role="dialog"
+        effect="light"
         placement="bottom-start"
         :popper-style="{ width: 'min(320px, calc(100vw - 24px))' }"
         popper-class="phone-input-popover"
         :show-arrow="false"
+        :boundaries-padding="8"
         :hide-after="0"
         :disabled="disabled"
         :persistent="false"
+        @hide="finishClose"
       >
         <button
           ref="trigger"
