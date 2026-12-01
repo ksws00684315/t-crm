@@ -187,7 +187,7 @@ describe("withdrawal field validation (task 104)", () => {
     expect(wrapper.find(".el-dialog .el-alert").exists()).toBe(false);
   });
 
-  it("defaults to the full available amount and requires PayPal details without a default", async () => {
+  it("defaults to the full available amount and requires PayPal details without saved accounts", async () => {
     vi.mocked(api.getWithdrawalAccounts).mockResolvedValue([]);
     await page();
     await apply();
@@ -217,6 +217,29 @@ describe("withdrawal field validation (task 104)", () => {
         }
       })
     );
+  });
+
+  it("requires an explicit choice when there are saved accounts but no default", async () => {
+    const [savedAccount] = await api.getWithdrawalAccounts();
+    vi.mocked(api.getWithdrawalAccounts).mockResolvedValue([
+      { ...savedAccount, defaultAccount: false }
+    ]);
+    await page();
+    await apply();
+
+    expect(wrapper.get('[data-test="withdrawal-recipient"]').text()).toContain(
+      enUS.funds.chooseExistingAccount
+    );
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(false);
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeDefined();
+
+    await wrapper.get('#withdrawal-account-choices input[value="10"]').setValue();
+    expect(wrapper.get('[data-test="submit-withdrawal"]').attributes("disabled")).toBeUndefined();
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(false);
+
+    await wrapper.get('[data-test="withdrawal-switch-account"]').trigger("click");
+    await wrapper.get('#withdrawal-account-choices input[value="manual"]').setValue();
+    expect(wrapper.find('[data-test="withdrawal-account"]').exists()).toBe(true);
   });
 
   it("starts with the default recipient and lets the creator switch or enter new details", async () => {

@@ -102,6 +102,12 @@ function selectRecipient(id: string) {
   accountChoicesVisible.value = false;
 }
 
+function initializeRecipient(options: WithdrawalAccountOption[]) {
+  const defaultId = options.find(account => account.defaultAccount)?.id;
+  selectRecipient(defaultId ?? (options.length ? "" : "manual"));
+  accountChoicesVisible.value = Boolean(options.length && !defaultId);
+}
+
 watch(
   () => form.type,
   () => {
@@ -221,7 +227,7 @@ async function refreshWithdrawalAccounts() {
     if (!applyVisible.value) return;
     accounts.value = options;
     if (!manualAccount.value && !options.some(account => account.id === form.payoutAccountId)) {
-      selectRecipient(options.find(account => account.defaultAccount)?.id ?? "manual");
+      initializeRecipient(options);
     }
   } catch {
     // Submission still validates the current selection if the list cannot be refreshed.
@@ -255,7 +261,7 @@ async function openApply(previousId = "", previousAmount = "") {
     const [limits, options] = await Promise.all([loadConditions(), getWithdrawalAccounts()]);
     conditions.value = limits;
     accounts.value = options;
-    selectRecipient(options.find(option => option.defaultAccount)?.id ?? "manual");
+    initializeRecipient(options);
     form.previousId = previousId;
     form.amount = previousAmount || limits.available;
   } catch (error) {
@@ -733,12 +739,14 @@ onMounted(load);
         <section class="receipt-section" aria-labelledby="receipt-title">
           <h3 id="receipt-title">{{ t("funds.receiptInformation") }}</h3>
           <div v-if="accounts.length" class="recipient-summary" data-test="withdrawal-recipient">
-            <span class="recipient-icon" aria-hidden="true">
+            <span v-if="selectedAccount || manualAccount" class="recipient-icon" aria-hidden="true">
               {{ selectedAccount ? (selectedAccount.accountType === "PAYPAL" ? "PP" : "₮") : "+" }}
             </span>
             <div class="recipient-summary__name">
               <strong>{{
-                selectedAccount ? accountName(selectedAccount) : t("funds.newAccountHeading")
+                selectedAccount
+                  ? accountName(selectedAccount)
+                  : t(manualAccount ? "funds.newAccountHeading" : "funds.chooseExistingAccount")
               }}</strong>
               <el-tag v-if="selectedAccount?.defaultAccount" size="small" type="success">
                 {{ t("payoutAccounts.defaultTag") }}
