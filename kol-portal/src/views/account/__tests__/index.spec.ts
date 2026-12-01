@@ -54,6 +54,10 @@ describe("creator profile validation", () => {
     expect(nickname.text()).toBe("Creator");
     expect(identity.get('[data-test="profile-system-id"]').text()).toContain("t60_creator");
     expect(wrapper.text()).toContain(i18n.global.t("account.nicknameHint"));
+    expect(identity.get('[data-test="commission-rate"]').text()).toContain(
+      i18n.global.t("account.ratePending")
+    );
+    expect(identity.find("details").exists()).toBe(false);
   });
 
   it("submits only the primary social slot, never the nickname", async () => {
@@ -114,6 +118,37 @@ describe("creator profile validation", () => {
     expect(
       wrapper.find('[data-test="profile-platform"] input[value="TikTok"]:checked').exists()
     ).toBe(true);
+  });
+
+  it("requires a platform name for Other and restores it when editing", async () => {
+    const profile = await getMe();
+    vi.mocked(updateMe).mockResolvedValue({
+      ...profile,
+      primaryPlatform: "Pinterest",
+      primaryHandle: "creator"
+    });
+    await page();
+    await wrapper.get('[data-test="promotion-edit"]').trigger("click");
+    await wrapper.get('[data-test="profile-platform"] input[value="Other"]').setValue();
+    await wrapper.get('[data-test="profile-save"]').trigger("click");
+    await settleErrors();
+    expect(updateMe).not.toHaveBeenCalled();
+    const input = wrapper.get('input[data-test="profile-custom-platform"]');
+    expect(input.element.closest(".el-form-item")?.textContent).toContain(
+      i18n.global.t("account.platformNameRequired")
+    );
+    await input.setValue(" Pinterest ");
+    await wrapper.get('[data-test="profile-save"]').trigger("click");
+    await flushPromises();
+    expect(updateMe).toHaveBeenCalledWith({
+      primaryPlatform: "Pinterest",
+      primaryHandle: "creator"
+    });
+    expect(wrapper.get('[data-test="promotion-entry"]').text()).toContain("Pinterest");
+    await wrapper.get('[data-test="promotion-edit"]').trigger("click");
+    expect(
+      (wrapper.get('input[data-test="profile-custom-platform"]').element as HTMLInputElement).value
+    ).toBe("Pinterest");
   });
 
   it("enforces the backend handle length instead of allowing 255 characters", async () => {

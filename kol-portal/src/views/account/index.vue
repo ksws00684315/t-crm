@@ -7,14 +7,13 @@ import { changePassword, getMe, updateMe } from "@/api/auth";
 import CopyText from "@/components/CopyText.vue";
 import { useSessionStore } from "@/stores/session";
 import { validPassword } from "@/utils/auth";
-import { formatInstant } from "@/utils/format";
 import { useSubmission } from "@/utils/useSubmission";
 import PayoutAccountsPage from "@/views/payout-accounts/index.vue";
 
 defineOptions({ name: "AccountPage" });
 const { t, te } = useI18n();
 const session = useSessionStore();
-const profile = reactive({ primaryPlatform: "TikTok", primaryHandle: "" });
+const profile = reactive({ primaryPlatform: "TikTok", primaryHandle: "", customPlatform: "" });
 const editingProfile = ref(false);
 const passwordOpen = ref(false);
 const oldPassword = ref("");
@@ -31,7 +30,7 @@ const loadError = loadRequest.errorText;
 const profileError = profileRequest.errorText;
 const passwordError = passwordRequest.errorText;
 const profileLoading = loadRequest.busy;
-const profileFieldErrors = reactive({ handle: "" });
+const profileFieldErrors = reactive({ handle: "", platform: "" });
 const passwordFieldErrors = reactive({ oldPassword: "", newPassword: "", confirm: "" });
 const systemId = computed(() => session.kol?.systemId || session.kol?.kolCode || "—");
 const hasPromotion = computed(() =>
@@ -69,6 +68,21 @@ watch(
   { flush: "sync" }
 );
 
+watch(
+  () => [profile.primaryPlatform, profile.customPlatform],
+  () => {
+    profileFieldErrors.platform = "";
+  },
+  { flush: "sync" }
+);
+
+function setPromotionDraft(platform?: string | null, handle?: string | null) {
+  const known = !platform || platforms.includes(platform);
+  profile.primaryPlatform = known ? platform || "TikTok" : "Other";
+  profile.customPlatform = known ? "" : (platform ?? "");
+  profile.primaryHandle = handle ?? "";
+}
+
 function platformLabel(value: string) {
   const key = `register.platforms.${value}`;
   return te(key) ? t(key) : value;
@@ -79,16 +93,14 @@ function load() {
     const me = await getMe();
     session.updateProfile(me);
     if (!hasPromotion.value) {
-      profile.primaryPlatform = me.primaryPlatform || "TikTok";
-      profile.primaryHandle = me.primaryHandle || "";
+      setPromotionDraft(me.primaryPlatform, me.primaryHandle);
     }
   });
 }
 onMounted(load);
 
 function editProfile() {
-  profile.primaryPlatform = session.kol?.primaryPlatform || "TikTok";
-  profile.primaryHandle = session.kol?.primaryHandle || "";
+  setPromotionDraft(session.kol?.primaryPlatform, session.kol?.primaryHandle);
   profileSaved.value = false;
   profileRequest.failure.value = null;
   editingProfile.value = true;
@@ -100,16 +112,24 @@ function updatePromotion(primaryPlatform: string | null, primaryHandle: string |
     profileSaved.value = true;
     editingProfile.value = false;
     if (!primaryHandle) {
-      profile.primaryPlatform = "TikTok";
-      profile.primaryHandle = "";
+      setPromotionDraft();
     }
   });
 }
 
 function saveProfile() {
-  const platform = profile.primaryPlatform.trim();
+  const isOther = profile.primaryPlatform === "Other";
+  const platform = (isOther ? profile.customPlatform : profile.primaryPlatform).trim();
+  if (isOther && !platform) {
+    profileFieldErrors.platform = "account.platformNameRequired";
+    return;
+  }
+  if (platform.length > 32) {
+    profileFieldErrors.platform = "errors.field";
+    return;
+  }
   const handle = profile.primaryHandle.trim();
-  if (platform.length > 32 || handle.length > 128) {
+  if (handle.length > 128) {
     profileFieldErrors.handle = "errors.field";
     return;
   }
@@ -198,60 +218,22 @@ function savePassword() {
           <el-tag v-if="badge" :type="badge.tone" round>{{ badge.text }}</el-tag>
         </header>
         <div class="identity-values">
-          <span class="identity-chip"
-            ><span>ID:</span><CopyText :value="systemId" data-test="profile-system-id"
+          <span class="identity-chip identity-chip--id tcrm-role-section"
+            ><span>{{ t("account.creatorId") }}</span
+            ><CopyText :value="systemId" data-test="profile-system-id"
           /></span>
           <span class="identity-chip"
             ><CopyText :value="session.kol.email" data-test="profile-email"
           /></span>
+          <span class="identity-chip identity-chip--rate" data-test="commission-rate">
+            {{ t("account.commissionRate") }}
+            <strong>{{
+              session.kol.commissionRate == null
+                ? t("account.ratePending")
+                : `${session.kol.commissionRate}%`
+            }}</strong>
+          </span>
         </div>
-        <details class="account-details">
-          <summary>{{ t("account.readOnlyStatus") }}</summary>
-          <dl class="read-only-grid">
-            <template v-if="session.kol.tenantName"
-              ><dt>{{ t("account.company") }}</dt>
-              <dd>{{ session.kol.tenantName }}</dd></template
-            >
-            <template v-if="session.kol.country"
-              ><dt>{{ t("account.country") }}</dt>
-              <dd>{{ session.kol.country }}</dd></template
-            >
-            <template v-if="session.kol.phone"
-              ><dt>{{ t("account.phone") }}</dt>
-              <dd>{{ session.kol.phone }}</dd></template
-            >
-            <template v-if="session.kol.whatsapp"
-              ><dt>{{ t("account.whatsapp") }}</dt>
-              <dd>{{ session.kol.whatsapp }}</dd></template
-            >
-            <template v-if="session.kol.reviewStatus"
-              ><dt>{{ t("account.reviewStatus") }}</dt>
-              <dd>{{ t(`account.status.${session.kol.reviewStatus}`) }}</dd></template
-            >
-            <template v-if="session.kol.loginStatus"
-              ><dt>{{ t("account.loginStatus") }}</dt>
-              <dd>{{ t(`account.status.${session.kol.loginStatus}`) }}</dd></template
-            >
-            <template v-if="session.kol.relationStatus"
-              ><dt>{{ t("account.relationStatus") }}</dt>
-              <dd>{{ t(`account.status.${session.kol.relationStatus}`) }}</dd></template
-            >
-            <template
-              ><dt>{{ t("account.commissionRate") }}</dt>
-              <dd>
-                {{
-                  session.kol.commissionRate == null
-                    ? t("account.ratePending")
-                    : `${session.kol.commissionRate}%`
-                }}
-              </dd></template
-            >
-            <template v-if="session.kol.rateEffectiveAt"
-              ><dt>{{ t("account.rateEffectiveAt") }}</dt>
-              <dd>{{ formatInstant(session.kol.rateEffectiveAt) }}</dd></template
-            >
-          </dl>
-        </details>
       </section>
 
       <section class="section-card" data-test="promotion-card">
@@ -284,13 +266,18 @@ function savePassword() {
               <el-radio-button v-for="platform in platforms" :key="platform" :value="platform">
                 {{ platformLabel(platform) }}
               </el-radio-button>
-              <el-radio-button
-                v-if="profile.primaryPlatform && !platforms.includes(profile.primaryPlatform)"
-                :value="profile.primaryPlatform"
-              >
-                {{ platformLabel(profile.primaryPlatform) }}
-              </el-radio-button>
             </el-radio-group>
+          </el-form-item>
+          <el-form-item
+            v-if="profile.primaryPlatform === 'Other'"
+            :label="t('account.platformName')"
+            :error="profileFieldErrors.platform ? t(profileFieldErrors.platform) : undefined"
+          >
+            <el-input
+              v-model="profile.customPlatform"
+              maxlength="32"
+              data-test="profile-custom-platform"
+            />
           </el-form-item>
           <el-form-item
             :label="t('account.primaryHandle')"
@@ -494,21 +481,10 @@ function savePassword() {
   min-width: 0;
   max-width: 100%;
 }
-.account-details {
-  color: var(--tcrm-color-text-secondary);
-}
-.account-details summary {
-  cursor: pointer;
-}
-.read-only-grid {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-  gap: var(--tcrm-space-2) var(--tcrm-space-3);
-  margin: var(--tcrm-space-2) 0 0;
-}
-.read-only-grid dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.identity-chip--rate {
+  border-radius: 999px;
+  background: var(--tcrm-color-order-band);
+  color: var(--tcrm-color-primary-text);
 }
 .promotion-form,
 .promotion-entry {

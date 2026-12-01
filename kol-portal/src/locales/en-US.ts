@@ -70,6 +70,10 @@ const enUS = {
     resetSuccess: "Your password has been reset. Please sign in."
   },
   account: {
+    creatorId: "Creator ID",
+    platformName: "Platform name",
+    platformNameRequired: "Enter the platform name.",
+
     promotionAccounts: "Promotion account",
     verifiedPromotion: "Verified · Ready to promote",
     promotionPlaceholder: "{'@'}username or profile URL",

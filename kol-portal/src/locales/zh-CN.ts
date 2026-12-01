@@ -70,6 +70,10 @@ const zhCN: MessageSchema = {
     resetSuccess: "密码已重置，请登录。"
   },
   account: {
+    creatorId: "达人 ID",
+    platformName: "平台名称",
+    platformNameRequired: "请输入平台名称。",
+
     promotionAccounts: "推广账号",
     verifiedPromotion: "已认证 · 可推广",
     promotionPlaceholder: "{'@'}username 或主页 URL",
