@@ -432,7 +432,6 @@ function savePassword() {
 }
 .identity-heading,
 .identity-name,
-.identity-values,
 .identity-chip,
 .promotion-entry,
 .promotion-actions {
@@ -474,6 +473,9 @@ function savePassword() {
   margin-inline-end: 3px;
 }
 .identity-values {
+  display: grid;
+  justify-items: start;
+  gap: var(--tcrm-space-2);
   padding-top: var(--tcrm-space-3);
   border-top: 1px solid var(--tcrm-color-border);
 }
