@@ -22,7 +22,7 @@ public enum SystemConfigDefinition {
           + "weidian.com,allchinabuy.com,usfans.com,itaobuy.com,hippoobuy.com,hipobuy.com,"
           + "fishgoo.com,litbuy.com,gtbuy.com,niuniubox.com,hubbuycn.com,fansbuy.com,"
           + "lovegobuy.com,superbuy.com,vigorbuy.com,bbdbuy.com,orientdig.com,cnshopper.com,"
-          + "sugargoo.com,cssbuy.com,bbdbuyeu.com,wheebuy.com,vdian.com,youshop10.com,koudai.com",
+          + "sugargoo.com,cssbuy.com,bbdbuyeu.com,wheebuy.com,uidbuy.com,vdian.com,youshop10.com,koudai.com",
       1,
       2048),
   COPY_TOKEN_DEFAULT_QUOTA(
