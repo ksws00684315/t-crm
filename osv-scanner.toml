@@ -279,3 +279,9 @@ reason = "Actual license: BlueOak-1.0.0 (license field of the installed package)
 id = "GHSA-fc5q-39xc-vjpf"
 ignoreUntil = 2026-12-18
 reason = "picomatch <= 4.0.7 ReDoS; no fixed version as of 2026-11-18. Dev-only chain, not in runtime artifacts."
+
+# Remove when OSV bounds the legacy vue-i18n 7.x/8.x affected range.
+[[IgnoredVulns]]
+id = "GHSA-mp7h-j8pr-w35w"
+effectiveUntil = 2026-12-20
+reason = "OSV omits the upper bound for the legacy range starting at 7.0.0. The maintainer confirms the v11 fix in 11.4.14, and both frontend lockfiles pin 11.4.22. Advisory: https://github.com/intlify/vue-i18n/security/advisories/GHSA-mp7h-j8pr-w35w"
