@@ -187,13 +187,6 @@ reason = "Registry metadata carries no license; the packaged LICENSE is the BSD-
 
 [[PackageOverrides]]
 name = "@isaacs/nonrecursive-glob-match"
-version = "1.0.3"
-ecosystem = "npm"
-license.ignore = true
-reason = "Actual license: BlueOak-1.0.0 (license field of the installed package). Introduction path (devDependencies only, in both admin-ui and kol-portal): minimatch@11.0.1 > @isaacs/nonrecursive-glob-match, via eslint, typescript-eslint and generate-license-file. Not in any build artifact: absent from the production dependency tree (`pnpm list --prod`), so it is not bundled into dist/, not listed in THIRD-PARTY-NOTICES, and not copied into the static bundles or images. Basis: spec 07 section 3 build/test tool rule (OSI-approved license, not shipped, unmodified, not linked into business code; ADR-007)."
-
-[[PackageOverrides]]
-name = "@isaacs/nonrecursive-glob-match"
 version = "1.1.0"
 ecosystem = "npm"
 license.ignore = true
@@ -205,13 +198,6 @@ version = "2.0.1"
 ecosystem = "npm"
 license.ignore = true
 reason = "Actual license: Python-2.0 (license field of the installed package). Introduction path (devDependencies only, in both admin-ui and kol-portal): eslint > @eslint/eslintrc > js-yaml > argparse (also via eslint-plugin-vue, typescript-eslint, eslint-config-prettier, eslint-plugin-prettier, vue-eslint-parser), and generate-license-file > cosmiconfig > js-yaml > argparse. Not in any build artifact: absent from the production dependency tree (`pnpm list --prod`), so it is not bundled into dist/, not listed in THIRD-PARTY-NOTICES, and not copied into the static bundles or images. Basis: spec 07 section 3 build/test tool rule (OSI-approved license, not shipped, unmodified, not linked into business code; ADR-007)."
-
-[[PackageOverrides]]
-name = "chownr"
-version = "3.0.0"
-ecosystem = "npm"
-license.ignore = true
-reason = "Actual license: BlueOak-1.0.0 (license field of the installed package). Introduction path (devDependencies only, in both admin-ui and kol-portal): generate-license-file > @npmcli/arborist > pacote > tar > chownr. Not in any build artifact: absent from the production dependency tree (`pnpm list --prod`), so it is not bundled into dist/, not listed in THIRD-PARTY-NOTICES, and not copied into the static bundles or images. Basis: spec 07 section 3 build/test tool rule (OSI-approved license, not shipped, unmodified, not linked into business code; ADR-007)."
 
 [[PackageOverrides]]
 name = "common-ancestor-path"
@@ -240,13 +226,6 @@ version = "11.5.3"
 ecosystem = "npm"
 license.ignore = true
 reason = "Actual license: BlueOak-1.0.0 (license field of the installed package). Introduction path (devDependencies only, in both admin-ui and kol-portal): generate-license-file > @npmcli/arborist > lru-cache, jsdom > lru-cache (also via vitest > jsdom), and @vue/test-utils > js-beautify > glob > path-scurry > lru-cache. Not in any build artifact: absent from the production dependency tree (`pnpm list --prod`), so it is not bundled into dist/, not listed in THIRD-PARTY-NOTICES, and not copied into the static bundles or images. Basis: spec 07 section 3 build/test tool rule (OSI-approved license, not shipped, unmodified, not linked into business code; ADR-007)."
-
-[[PackageOverrides]]
-name = "minimatch"
-version = "11.0.1"
-ecosystem = "npm"
-license.ignore = true
-reason = "Actual license: BlueOak-1.0.0 (license field of the installed package). Introduction path (devDependencies only, in both admin-ui and kol-portal): eslint > @eslint/config-array > minimatch (also via typescript-eslint, eslint-plugin-vue, eslint-plugin-prettier), generate-license-file > @npmcli/arborist > minimatch, and @vue/test-utils > js-beautify > editorconfig > minimatch; pinned to 11.0.1 by the overrides in pnpm-workspace.yaml (GHSA-g3hv-75wg-m249). Not in any build artifact: absent from the production dependency tree (`pnpm list --prod`), so it is not bundled into dist/, not listed in THIRD-PARTY-NOTICES, and not copied into the static bundles or images. Basis: spec 07 section 3 build/test tool rule (OSI-approved license, not shipped, unmodified, not linked into business code; ADR-007)."
 
 [[PackageOverrides]]
 name = "minimatch"
@@ -285,17 +264,10 @@ reason = "Actual license: CC-BY-3.0 (license field of the installed package). In
 
 [[PackageOverrides]]
 name = "tar"
-version = "7.5.22"
+version = "8.1.3"
 ecosystem = "npm"
 license.ignore = true
 reason = "Actual license: BlueOak-1.0.0 (license field of the installed package). Introduction path (devDependencies only, in both admin-ui and kol-portal): generate-license-file > @npmcli/arborist > pacote > tar. Not in any build artifact: absent from the production dependency tree (`pnpm list --prod`), so it is not bundled into dist/, not listed in THIRD-PARTY-NOTICES, and not copied into the static bundles or images. Basis: spec 07 section 3 build/test tool rule (OSI-approved license, not shipped, unmodified, not linked into business code; ADR-007)."
-
-[[PackageOverrides]]
-name = "yallist"
-version = "5.0.0"
-ecosystem = "npm"
-license.ignore = true
-reason = "Actual license: BlueOak-1.0.0 (license field of the installed package). Introduction path (devDependencies only, in both admin-ui and kol-portal): generate-license-file > @npmcli/arborist > pacote > tar > yallist. Not in any build artifact: absent from the production dependency tree (`pnpm list --prod`), so it is not bundled into dist/, not listed in THIRD-PARTY-NOTICES, and not copied into the static bundles or images. Basis: spec 07 section 3 build/test tool rule (OSI-approved license, not shipped, unmodified, not linked into business code; ADR-007)."
 
 # ---- temporary vulnerability exemptions ----
 
