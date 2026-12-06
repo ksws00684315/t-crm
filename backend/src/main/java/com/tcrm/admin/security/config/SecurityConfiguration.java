@@ -48,9 +48,9 @@ public class SecurityConfiguration implements WebMvcConfigurer {
 
   /**
    * KOL namespace with its own Sa-Token config (task 12a §4.2): token read only from the {@code
-   * X-Kol-Token} header, 7-day absolute lifetime, at most 10 tokens per KOL.
-   * Registration in {@link SaManager} also routes {@code @SaCheckLogin(type = "kol")} here, so the
-   * annotation sees the same settings as the interceptor.
+   * X-Kol-Token} header, 7-day absolute lifetime, at most 10 tokens per KOL. Registration in {@link
+   * SaManager} also routes {@code @SaCheckLogin(type = "kol")} here, so the annotation sees the
+   * same settings as the interceptor.
    */
   @Bean
   public StpLogic kolStpLogic(
