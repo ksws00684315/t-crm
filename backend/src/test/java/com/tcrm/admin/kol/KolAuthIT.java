@@ -194,6 +194,9 @@ class KolAuthIT {
     assertThat(login.at("/data/kol/email").asString()).isEqualTo("solo@example.com");
     assertThat(login.at("/data/kol/tenantName").asString()).isEqualTo("默认公司");
     String token = login.at("/data/token").asString();
+    // An old last-activity record must not end a session that has not reached seven days.
+    long sixDaysAgo = System.currentTimeMillis() - java.time.Duration.ofDays(6).toMillis();
+    redis.opsForValue().set("X-Kol-Token:kol:last-active:" + token, Long.toString(sixDaysAgo));
     mvc.perform(get("/kol-api/me").header(KOL_TOKEN, token))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.email").value("solo@example.com"));

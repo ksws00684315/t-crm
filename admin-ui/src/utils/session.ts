@@ -1,6 +1,6 @@
 import type { UserVO } from "@/api/types";
 
-/** What survives a page reload. The backend session lasts 8 hours (sa-token.timeout). */
+/** What survives closing and reopening the browser, until the server-issued session expires. */
 export interface StoredSession {
   token: string;
   /** Epoch milliseconds after which the token is considered expired locally. */

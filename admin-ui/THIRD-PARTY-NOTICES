@@ -2189,10 +2189,10 @@ SOFTWARE.
 
 The following npm packages may be included in this product:
 
- - @intlify/core-base@11.4.19
- - @intlify/message-compiler@11.4.19
- - @intlify/shared@11.4.19
- - vue-i18n@11.4.19
+ - @intlify/core-base@11.4.22
+ - @intlify/message-compiler@11.4.22
+ - @intlify/shared@11.4.22
+ - vue-i18n@11.4.22
 
 These packages each contain the following license:
 
@@ -2281,7 +2281,7 @@ SOFTWARE.
 
 The following npm package may be included in this product:
 
- - @intlify/devtools-types@11.4.19
+ - @intlify/devtools-types@11.4.22
 
 This package contains the following license:
 
