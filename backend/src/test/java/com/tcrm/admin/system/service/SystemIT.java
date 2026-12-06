@@ -520,17 +520,15 @@ class SystemIT {
   }
 
   @Test
-  void shouldRejectToken_whenUnusedForTwoHours() throws Exception {
-    String token = login("bootstrap", PASSWORD);
+  void shouldAcceptSevenDayToken_afterInactivity() throws Exception {
+    var session = json.readTree(requestLogin("bootstrap", PASSWORD, 200)).at("/data");
+    assertThat(session.path("expiresIn").asLong()).isEqualTo(604800L);
+    String token = session.path("token").asText();
+    // Simulate a last-activity record left by the previous session policy.
+    long sixDaysAgo = System.currentTimeMillis() - java.time.Duration.ofDays(6).toMillis();
+    redis.opsForValue().set("X-Admin-Token:admin:last-active:" + token, Long.toString(sixDaysAgo));
     mvc.perform(get("/admin-api/auth/me").header("X-Admin-Token", token))
         .andExpect(status().isOk());
-    // Sa-Token keeps the last activity per token; move it back past the 2 h inactivity limit.
-    String key = "X-Admin-Token:admin:last-active:" + token;
-    assertThat(redis.hasKey(key)).isTrue();
-    long twoHoursAgo = System.currentTimeMillis() - 7_201_000L;
-    redis.opsForValue().set(key, Long.toString(twoHoursAgo));
-    mvc.perform(get("/admin-api/auth/me").header("X-Admin-Token", token))
-        .andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -598,15 +596,12 @@ class SystemIT {
   }
 
   @Test
-  void shouldKeepAndRenewToken_whenUsedShortlyBeforeTwoHours() throws Exception {
+  void shouldRejectToken_whenAbsoluteLifetimeHasPassed() throws Exception {
     String token = login("bootstrap", PASSWORD);
-    String key = "X-Admin-Token:admin:last-active:" + token;
-    long almostTwoHoursAgo = System.currentTimeMillis() - 7_000_000L;
-    redis.opsForValue().set(key, Long.toString(almostTwoHoursAgo));
+    String key = "X-Admin-Token:admin:token:" + token;
+    assertThat(redis.expire(key, java.time.Duration.ZERO)).isTrue();
     mvc.perform(get("/admin-api/auth/me").header("X-Admin-Token", token))
-        .andExpect(status().isOk());
-    long renewed = Long.parseLong(redis.opsForValue().get(key).split(",")[0]);
-    assertThat(renewed).isGreaterThan(System.currentTimeMillis() - 60_000L);
+        .andExpect(status().isUnauthorized());
   }
 
   @Test
