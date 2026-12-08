@@ -78,7 +78,6 @@ export const columnsByBoard: Record<Board, string[]> = {
 export const coverageKeys = ["spuCount", "skuCount"];
 export const sortable = new Set([
   ...trade,
-  "cohortRefundAmount",
   "spuCount",
   "kolCount",
   "linkCount",

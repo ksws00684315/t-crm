@@ -53,7 +53,7 @@ import {
   money,
   pending as pendingColumns,
   rates,
-  sortable,
+  sortable as sharedSortable,
   validDates
 } from "./board";
 import type { DateRange, PeriodMode } from "./board";
@@ -72,6 +72,8 @@ const shop = board === "shop-performance";
 const product = board === "best-sellers";
 const creator = board === "kol-ranking";
 const inviter = board === "inviter-performance";
+const sortable = new Set(sharedSortable);
+if (shop) sortable.add("cohortRefundAmount");
 const draft = ref<Filters>(dates());
 const applied = ref<Filters>({ ...draft.value });
 const filterVersion = ref(0);
