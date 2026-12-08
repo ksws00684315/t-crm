@@ -179,7 +179,6 @@ class ShopPerformanceExportTest {
             new AppliedFiltersDTO(1L, null, null, "WEIDIAN"),
             DataScope.OWN,
             null);
-    var zero = BigDecimal.ZERO;
     var row =
         new ShopRankDTO(
             1L,
@@ -194,9 +193,9 @@ class ShopPerformanceExportTest {
             0,
             0,
             0,
-            zero,
-            zero,
-            zero,
+            new BigDecimal("100"),
+            new BigDecimal("30"),
+            new BigDecimal("80"),
             null,
             new BigDecimal("0.125"),
             null,
@@ -229,6 +228,9 @@ class ShopPerformanceExportTest {
       assertThat(sheet.getRow(9).getCell(1).getCellType()).isEqualTo(CellType.STRING);
       assertThat(sheet.getRow(9).getCell(1).getStringCellValue()).isEqualTo("'=cmd");
       assertThat(sheet.getRow(8).getCell(11).getStringCellValue()).isEqualTo("Amount refund rate");
+      assertThat(sheet.getRow(8).getCell(9).getStringCellValue())
+          .isEqualTo("Payment cohort refunds (CNY)");
+      assertThat(sheet.getRow(9).getCell(9).getStringCellValue()).isEqualTo("20");
       assertThat(sheet.getRow(9).getCell(11).getStringCellValue()).isEqualTo("12.5%");
       assertThat(sheet.getLastRowNum()).isEqualTo(9);
     }

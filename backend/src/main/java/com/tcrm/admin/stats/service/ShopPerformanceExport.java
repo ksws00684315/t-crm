@@ -60,7 +60,7 @@ public class ShopPerformanceExport {
             "SKU",
             label("creators"),
             label("sales"),
-            label("refund"),
+            label("cohortRefund"),
             label("net"),
             label("amountRefundRate"),
             label("average"));
@@ -78,7 +78,7 @@ public class ShopPerformanceExport {
                         text(row.skuCount()),
                         text(row.kolCount()),
                         money(row.salesAmount()),
-                        money(row.completedRefundAmount()),
+                        money(row.cohortRefundAmount()),
                         money(row.netSalesAmount()),
                         percent(row.amountRefundRate()),
                         money(row.averageOrderAmount())))

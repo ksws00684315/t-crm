@@ -353,7 +353,7 @@ const zhCN = {
       netSalesAmount: "净销售额",
       settlement: "结算金额",
       salesAmount: "销售额",
-      cohortRefundAmount: "同批退款",
+      cohortRefundAmount: "同批退款金额",
       increase: "应收增加",
       decrease: "应收减少",
       coverage: "SPU／SKU",

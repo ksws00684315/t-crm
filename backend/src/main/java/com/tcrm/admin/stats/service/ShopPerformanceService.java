@@ -211,7 +211,12 @@ public class ShopPerformanceService {
       BigDecimal averageOrderAmount,
       BigDecimal amountRefundRate,
       @com.fasterxml.jackson.annotation.JsonIgnore Instant lastPaidAt,
-      @com.fasterxml.jackson.annotation.JsonIgnore Instant lastRefundedAt) {}
+      @com.fasterxml.jackson.annotation.JsonIgnore Instant lastRefundedAt) {
+    @com.fasterxml.jackson.annotation.JsonProperty("cohortRefundAmount")
+    public BigDecimal cohortRefundAmount() {
+      return salesAmount.subtract(netSalesAmount);
+    }
+  }
 
   enum SortColumn {
     PAID_ORDERS("paidOrderCount", row -> BigDecimal.valueOf(row.paidOrderCount())),
@@ -222,6 +227,7 @@ public class ShopPerformanceService {
     SALES("salesAmount", ShopRankDTO::salesAmount),
     REFUNDS(
         "completedRefundAmount", ShopRankDTO::completedRefundAmount, ShopRankDTO::lastRefundedAt),
+    COHORT_REFUNDS("cohortRefundAmount", ShopRankDTO::cohortRefundAmount),
     NET("netSalesAmount", ShopRankDTO::netSalesAmount),
     AVERAGE("averageOrderAmount", ShopRankDTO::averageOrderAmount),
     REFUND_RATE("amountRefundRate", ShopRankDTO::amountRefundRate, ShopRankDTO::lastRefundedAt);

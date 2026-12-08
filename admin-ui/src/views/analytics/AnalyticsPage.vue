@@ -125,6 +125,7 @@ const columnWidths: Record<string, DataColumn["minWidth"]> = {
   paidOrderCount: { "zh-CN": 112, "en-US": 140 },
   salesAmount: { "zh-CN": 112, "en-US": 112 },
   completedRefundAmount: { "zh-CN": 122, "en-US": 164 },
+  cohortRefundAmount: { "zh-CN": 122, "en-US": 164 },
   netSalesAmount: { "zh-CN": 124, "en-US": 128 },
   averageOrderAmount: { "zh-CN": 134, "en-US": 210 },
   amountRefundRate: { "zh-CN": 134, "en-US": 192 },
@@ -148,6 +149,7 @@ const shopColumnWidths: Record<string, number> = {
   kolCount: 86,
   salesAmount: 103,
   completedRefundAmount: 108,
+  cohortRefundAmount: 122,
   netSalesAmount: 110,
   amountRefundRate: 108,
   averageOrderAmount: 108
@@ -271,7 +273,8 @@ function label(key: string): string {
   ) {
     return t(`analytics.income.${key}`);
   }
-  if (shop && ["coverage", "kolCount"].includes(key)) return shopTerm(key).label;
+  if (shop && ["coverage", "kolCount", "cohortRefundAmount"].includes(key))
+    return shopTerm(key).label;
   if (key === "identity" || key === "netCommission") {
     return t(`analytics.${board}.${key}`);
   }

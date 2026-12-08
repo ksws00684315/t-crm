@@ -370,7 +370,7 @@ const enUS: MessageSchema = {
       netSalesAmount: "Net sales",
       settlement: "Settlement amount",
       salesAmount: "Sales",
-      cohortRefundAmount: "Cohort refunds",
+      cohortRefundAmount: "Payment cohort refunds",
       increase: "Receivables added",
       decrease: "Receivables deducted",
       coverage: "SPU / SKU",
