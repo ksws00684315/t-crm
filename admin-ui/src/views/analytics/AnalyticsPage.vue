@@ -1243,7 +1243,8 @@ onUnmounted(stop);
             :class="{
               'analytics-number--net': key === 'netSalesAmount',
               'analytics-number--loss':
-                (key === 'completedRefundAmount' && Number(valueOf(row, key)) > 0) ||
+                ((key === 'completedRefundAmount' || (shop && key === 'cohortRefundAmount')) &&
+                  Number(valueOf(row, key)) > 0) ||
                 (key === 'netSalesAmount' && Number(valueOf(row, key)) < 0),
               'analytics-number--unavailable':
                 (pendingColumns.has(key) && valueOf(row, key) == null) || isCommissionForbidden(key)
