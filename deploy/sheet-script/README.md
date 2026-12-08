@@ -4,8 +4,9 @@
 
 | 文件 | 说明 |
 |---|---|
-| `SparkTrack-3.0.6.gs` | 当前要粘贴的脚本。以 3.0.5 为底，另含 bbdbuy 新路由、邀请码编码、uidbuy 和 ossbuy |
-| `SparkTrack-3.0.5.gs` | 上一版脚本，保留作对照 |
+| `SparkTrack-3.0.7.gs` | 当前要粘贴的脚本。在 3.0.6 上增加 ossbuy |
+| `SparkTrack-3.0.6.gs` | 上一版脚本，含 bbdbuy 新路由、邀请码编码和 uidbuy |
+| `SparkTrack-3.0.5.gs` | 更早一版，保留作对照 |
 | `submitFrom.html` | 「一键替换链接(V2)」弹窗（与原件一致） |
 | `weidianOriginalForm.html` | 「转换为微店原始链接」弹窗（与原件一致） |
 | `buyLinkConvertForm.html` | 「buy 链接互转」弹窗（与原件一致） |
@@ -13,13 +14,13 @@
 ## 安装步骤
 
 1. 打开客户的 Google 表格，菜单「扩展程序 → Apps Script」。
-2. 把 `SparkTrack-3.0.6.gs` 的内容粘贴到默认脚本文件（可重命名为 `SparkTrack-3.0.6`）。
+2. 把 `SparkTrack-3.0.7.gs` 的内容粘贴到默认脚本文件（可重命名为 `SparkTrack-3.0.7`）。
 3. 依次「文件 → 新建 → HTML」，分别创建 3 个 HTML 文件并粘贴对应内容，名字必须正好是 `submitFrom`、`weidianOriginalForm`、`buyLinkConvertForm`（脚本按名字引用）。
 4. 左侧「项目设置」，在**脚本属性**中新增：
    - `TALENT_CRM_API_BASE_URL` ＝ 本系统后台地址 `https://admin.sparktrackcrm.com/admin-api`（可选：脚本默认已指向该地址，只有切换环境时才需要设置）。粘贴时注意不要带入换行或空格，脚本会自动去掉所有空白；地址格式不对时会提示「接口地址格式不正确」而不是发出坏请求。
 5. 保存后回到表格，刷新页面会出现「链接工具」菜单：🔗 一键替换链接(V2)、转换为微店原始链接、buy 链接互转（选区）。
 
-> **默认接口地址**：`SparkTrack-3.0.6.gs` 顶部的 `PRODUCT_LINK_API_DEFAULT_BASE_URL` 指向正式环境 `https://admin.sparktrackcrm.com/admin-api`，粘贴脚本后即可使用。如需指向其他环境，在脚本属性中设置 `TALENT_CRM_API_BASE_URL` 覆盖（优先级高于该常量）。
+> **默认接口地址**：`SparkTrack-3.0.7.gs` 顶部的 `PRODUCT_LINK_API_DEFAULT_BASE_URL` 指向正式环境 `https://admin.sparktrackcrm.com/admin-api`，粘贴脚本后即可使用。如需指向其他环境，在脚本属性中设置 `TALENT_CRM_API_BASE_URL` 覆盖（优先级高于该常量）。
 
 ## 使用要点
 
@@ -31,14 +32,19 @@
 - **重新计算是安全的**：对已复制过的商品，后端直接返回已有的复制商品 ID（状态 `already_applied` 时不重复复制、不扣额度）；单个自定义函数最长等待 25 秒，超时返回「⏳ 复制处理中，请稍后重新计算」，稍后重新计算即可。
 - 「一键替换链接(V2)」遇到取不到商品 ID 的短链时，会调用本系统 `GET /admin-api/external/short-urls/resolve` 还原最终地址；短链域名必须在后台「系统配置」的 `link.short-url.allowed-hosts` 白名单内（默认含脚本里 31 个代购平台域名、微店相关域名和 `ossbuy.allapp.link`，平台管理员可修改）。
 
+## 3.0.7 相对 3.0.6
+
+只多 ossbuy，其余与 `SparkTrack-3.0.6.gs` 相同：
+
+- 编号 31：`https://www.ossbuy.com/product-detail?url=https://weidian.com/item.html?itemID={PRODUCT_ID}&inviteCode={INVITE_CODE}`。
+
 ## 3.0.6 相对 3.0.5
 
-只多四处，其余与 `SparkTrack-3.0.5.gs` 相同：
+只多三处，其余与 `SparkTrack-3.0.5.gs` 相同：
 
 - 编号 23 的 bbdbuy 模板改为 `https://www.bbdbuy.com/goods/WEIDIAN/{PRODUCT_ID}?inviteCode={INVITE_CODE}`。
 - `buildProductLink_` 对邀请码做 `encodeURIComponent`。
 - 编号 30 增加 uidbuy：`https://uidbuy.com/product/3/{PRODUCT_ID}?ref={INVITE_CODE}`。
-- 编号 31 增加 ossbuy：`https://www.ossbuy.com/product-detail?url=https://weidian.com/item.html?itemID={PRODUCT_ID}&inviteCode={INVITE_CODE}`。
 
 ## 与原件的差异清单
 
