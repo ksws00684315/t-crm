@@ -326,7 +326,8 @@ function getTemplateFromUser(ui) {
     "27. https://www.cssbuy.com/ \n"+
     "28. https://www.bbdbuyeu.com/ \n"+
     "29. https://wheebuy.com/ \n"+
-    "30. https://uidbuy.com/ \n"
+    "30. https://uidbuy.com/ \n"+
+    "31. https://www.ossbuy.com/ \n"
      );
 
   if (response.getSelectedButton() !== ui.Button.OK) return null;
@@ -555,6 +556,9 @@ function setCellValue(row, col, value) {
     }
     if(num == 30){
         return   "https://uidbuy.com/product/3/{PRODUCT_ID}?ref={INVITE_CODE}";
+    }
+    if(num == 31){
+        return   "https://www.ossbuy.com/product-detail?url=https://weidian.com/item.html?itemID={PRODUCT_ID}&inviteCode={INVITE_CODE}";
     }
                                   
 }

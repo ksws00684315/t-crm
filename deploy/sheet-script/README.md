@@ -4,7 +4,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `SparkTrack-3.0.6.gs` | 当前要粘贴的脚本。以 3.0.5 为底，另含 bbdbuy 新路由、邀请码编码和 uidbuy |
+| `SparkTrack-3.0.6.gs` | 当前要粘贴的脚本。以 3.0.5 为底，另含 bbdbuy 新路由、邀请码编码、uidbuy 和 ossbuy |
 | `SparkTrack-3.0.5.gs` | 上一版脚本，保留作对照 |
 | `submitFrom.html` | 「一键替换链接(V2)」弹窗（与原件一致） |
 | `weidianOriginalForm.html` | 「转换为微店原始链接」弹窗（与原件一致） |
@@ -29,15 +29,16 @@
   - `=GET_CHANNEL_PRODUCT_ID(令牌, 店铺ID, 渠道ID, 链接单元格, [加价])`
   - `达人ID / 店铺ID / 渠道ID / 加价` 只是占位，**不再参与请求**：达人与目标店铺由令牌决定，原价复制（ADR-019）。
 - **重新计算是安全的**：对已复制过的商品，后端直接返回已有的复制商品 ID（状态 `already_applied` 时不重复复制、不扣额度）；单个自定义函数最长等待 25 秒，超时返回「⏳ 复制处理中，请稍后重新计算」，稍后重新计算即可。
-- 「一键替换链接(V2)」遇到取不到商品 ID 的短链时，会调用本系统 `GET /admin-api/external/short-urls/resolve` 还原最终地址；短链域名必须在后台「系统配置」的 `link.short-url.allowed-hosts` 白名单内（默认含脚本里 30 个代购平台域名和微店相关域名，平台管理员可修改）。
+- 「一键替换链接(V2)」遇到取不到商品 ID 的短链时，会调用本系统 `GET /admin-api/external/short-urls/resolve` 还原最终地址；短链域名必须在后台「系统配置」的 `link.short-url.allowed-hosts` 白名单内（默认含脚本里 31 个代购平台域名、微店相关域名和 `ossbuy.allapp.link`，平台管理员可修改）。
 
 ## 3.0.6 相对 3.0.5
 
-只多三处，其余与 `SparkTrack-3.0.5.gs` 相同：
+只多四处，其余与 `SparkTrack-3.0.5.gs` 相同：
 
 - 编号 23 的 bbdbuy 模板改为 `https://www.bbdbuy.com/goods/WEIDIAN/{PRODUCT_ID}?inviteCode={INVITE_CODE}`。
 - `buildProductLink_` 对邀请码做 `encodeURIComponent`。
 - 编号 30 增加 uidbuy：`https://uidbuy.com/product/3/{PRODUCT_ID}?ref={INVITE_CODE}`。
+- 编号 31 增加 ossbuy：`https://www.ossbuy.com/product-detail?url=https://weidian.com/item.html?itemID={PRODUCT_ID}&inviteCode={INVITE_CODE}`。
 
 ## 与原件的差异清单
 
