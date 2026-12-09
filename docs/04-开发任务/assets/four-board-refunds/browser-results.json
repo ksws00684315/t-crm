@@ -1,0 +1,530 @@
+[
+  {
+    "board": "shop-performance",
+    "locale": "zh-CN",
+    "source": "Browser intercepted fixtures, no production API or database writes",
+    "fixture": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36",
+      "paidOrderCount": 1,
+      "units": 3
+    },
+    "cards": {
+      "salesAmount": {
+        "label": "销售额",
+        "value": "¥6,164.36"
+      },
+      "cohortRefundAmount": {
+        "label": "同批退款金额",
+        "value": "¥200.00"
+      },
+      "netSalesAmount": {
+        "label": "净销售额",
+        "value": "¥5,964.36"
+      },
+      "completedRefundAmount": {
+        "label": "成功退款金额",
+        "value": "¥1,499.65"
+      },
+      "ordersAndUnits": {
+        "label": "订单数/销量",
+        "value": "1/3"
+      }
+    },
+    "cohortSortRequest": "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "exportRequest": "/admin-api/stats/shop-performance/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "detailRequest": "/admin-api/stats/shop-performance/details?startDate=2026-12-03&endDate=2026-12-09&channel=WEIDIAN&shopId=t_four_shop",
+    "alignment": [
+      {
+        "state": "list",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 2560,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1280,
+        "issues": []
+      }
+    ],
+    "errors": []
+  },
+  {
+    "board": "best-sellers",
+    "locale": "zh-CN",
+    "source": "Browser intercepted fixtures, no production API or database writes",
+    "fixture": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36",
+      "paidOrderCount": 1,
+      "units": 3
+    },
+    "cards": {
+      "salesAmount": {
+        "label": "销售额",
+        "value": "¥6,164.36"
+      },
+      "cohortRefundAmount": {
+        "label": "同批退款金额",
+        "value": "¥200.00"
+      },
+      "netSalesAmount": {
+        "label": "净销售额",
+        "value": "¥5,964.36"
+      },
+      "completedRefundAmount": {
+        "label": "成功退款金额",
+        "value": "¥1,499.65"
+      },
+      "ordersAndUnits": {
+        "label": "订单数/销量",
+        "value": "1/3"
+      }
+    },
+    "cohortSortRequest": "/admin-api/stats/best-sellers?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "exportRequest": "/admin-api/stats/best-sellers/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "detailRequest": "/admin-api/stats/best-sellers/details?startDate=2026-12-03&endDate=2026-12-09&channel=WEIDIAN&productCode=TEST-CODE",
+    "alignment": [
+      {
+        "state": "list",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 2560,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1280,
+        "issues": []
+      }
+    ],
+    "errors": []
+  },
+  {
+    "board": "kol-ranking",
+    "locale": "zh-CN",
+    "source": "Browser intercepted fixtures, no production API or database writes",
+    "fixture": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36",
+      "paidOrderCount": 1,
+      "units": 3
+    },
+    "cards": {
+      "salesAmount": {
+        "label": "销售额",
+        "value": "¥6,164.36"
+      },
+      "cohortRefundAmount": {
+        "label": "同批退款金额",
+        "value": "¥200.00"
+      },
+      "netSalesAmount": {
+        "label": "净销售额",
+        "value": "¥5,964.36"
+      },
+      "completedRefundAmount": {
+        "label": "成功退款金额",
+        "value": "¥1,499.65"
+      },
+      "ordersAndUnits": {
+        "label": "订单数/销量",
+        "value": "1/3"
+      }
+    },
+    "cohortSortRequest": "/admin-api/stats/kol-ranking?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "exportRequest": "/admin-api/stats/kol-ranking/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "detailRequest": "/admin-api/stats/kol-ranking/details?startDate=2026-12-03&endDate=2026-12-09&channel=WEIDIAN&entityId=t_four_entity",
+    "alignment": [
+      {
+        "state": "list",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 2560,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1280,
+        "issues": []
+      }
+    ],
+    "errors": []
+  },
+  {
+    "board": "inviter-performance",
+    "locale": "zh-CN",
+    "source": "Browser intercepted fixtures, no production API or database writes",
+    "fixture": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36",
+      "paidOrderCount": 1,
+      "units": 3
+    },
+    "cards": {
+      "salesAmount": {
+        "label": "销售额",
+        "value": "¥6,164.36"
+      },
+      "cohortRefundAmount": {
+        "label": "同批退款金额",
+        "value": "¥200.00"
+      },
+      "netSalesAmount": {
+        "label": "净销售额",
+        "value": "¥5,964.36"
+      },
+      "completedRefundAmount": {
+        "label": "成功退款金额",
+        "value": "¥1,499.65"
+      },
+      "ordersAndUnits": {
+        "label": "订单数/销量",
+        "value": "1/3"
+      }
+    },
+    "cohortSortRequest": "/admin-api/stats/inviter-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "exportRequest": "/admin-api/stats/inviter-performance/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "detailRequest": "/admin-api/stats/inviter-performance/details?startDate=2026-12-03&endDate=2026-12-09&channel=WEIDIAN&entityId=t_four_entity",
+    "alignment": [
+      {
+        "state": "list",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 2560,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1280,
+        "issues": []
+      }
+    ],
+    "errors": []
+  },
+  {
+    "board": "shop-performance",
+    "locale": "en-US",
+    "source": "Browser intercepted fixtures, no production API or database writes",
+    "fixture": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36",
+      "paidOrderCount": 1,
+      "units": 3
+    },
+    "cards": {
+      "salesAmount": {
+        "label": "Sales",
+        "value": "¥6,164.36"
+      },
+      "cohortRefundAmount": {
+        "label": "Payment cohort refunds",
+        "value": "¥200.00"
+      },
+      "netSalesAmount": {
+        "label": "Net sales",
+        "value": "¥5,964.36"
+      },
+      "completedRefundAmount": {
+        "label": "Successful refund amount",
+        "value": "¥1,499.65"
+      },
+      "ordersAndUnits": {
+        "label": "Orders/Units",
+        "value": "1/3"
+      }
+    },
+    "cohortSortRequest": "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "exportRequest": "/admin-api/stats/shop-performance/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "detailRequest": "/admin-api/stats/shop-performance/details?startDate=2026-12-03&endDate=2026-12-09&channel=WEIDIAN&shopId=t_four_shop",
+    "alignment": [
+      {
+        "state": "list",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 2560,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1280,
+        "issues": []
+      }
+    ],
+    "errors": []
+  },
+  {
+    "board": "best-sellers",
+    "locale": "en-US",
+    "source": "Browser intercepted fixtures, no production API or database writes",
+    "fixture": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36",
+      "paidOrderCount": 1,
+      "units": 3
+    },
+    "cards": {
+      "salesAmount": {
+        "label": "Sales",
+        "value": "¥6,164.36"
+      },
+      "cohortRefundAmount": {
+        "label": "Payment cohort refunds",
+        "value": "¥200.00"
+      },
+      "netSalesAmount": {
+        "label": "Net sales",
+        "value": "¥5,964.36"
+      },
+      "completedRefundAmount": {
+        "label": "Successful refund amount",
+        "value": "¥1,499.65"
+      },
+      "ordersAndUnits": {
+        "label": "Orders/Units",
+        "value": "1/3"
+      }
+    },
+    "cohortSortRequest": "/admin-api/stats/best-sellers?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "exportRequest": "/admin-api/stats/best-sellers/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "detailRequest": "/admin-api/stats/best-sellers/details?startDate=2026-12-03&endDate=2026-12-09&channel=WEIDIAN&productCode=TEST-CODE",
+    "alignment": [
+      {
+        "state": "list",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 2560,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1280,
+        "issues": []
+      }
+    ],
+    "errors": []
+  },
+  {
+    "board": "kol-ranking",
+    "locale": "en-US",
+    "source": "Browser intercepted fixtures, no production API or database writes",
+    "fixture": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36",
+      "paidOrderCount": 1,
+      "units": 3
+    },
+    "cards": {
+      "salesAmount": {
+        "label": "Sales",
+        "value": "¥6,164.36"
+      },
+      "cohortRefundAmount": {
+        "label": "Payment cohort refunds",
+        "value": "¥200.00"
+      },
+      "netSalesAmount": {
+        "label": "Net sales",
+        "value": "¥5,964.36"
+      },
+      "completedRefundAmount": {
+        "label": "Successful refund amount",
+        "value": "¥1,499.65"
+      },
+      "ordersAndUnits": {
+        "label": "Orders/Units",
+        "value": "1/3"
+      }
+    },
+    "cohortSortRequest": "/admin-api/stats/kol-ranking?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "exportRequest": "/admin-api/stats/kol-ranking/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "detailRequest": "/admin-api/stats/kol-ranking/details?startDate=2026-12-03&endDate=2026-12-09&channel=WEIDIAN&entityId=t_four_entity",
+    "alignment": [
+      {
+        "state": "list",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 2560,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1280,
+        "issues": []
+      }
+    ],
+    "errors": []
+  },
+  {
+    "board": "inviter-performance",
+    "locale": "en-US",
+    "source": "Browser intercepted fixtures, no production API or database writes",
+    "fixture": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36",
+      "paidOrderCount": 1,
+      "units": 3
+    },
+    "cards": {
+      "salesAmount": {
+        "label": "Sales",
+        "value": "¥6,164.36"
+      },
+      "cohortRefundAmount": {
+        "label": "Payment cohort refunds",
+        "value": "¥200.00"
+      },
+      "netSalesAmount": {
+        "label": "Net sales",
+        "value": "¥5,964.36"
+      },
+      "completedRefundAmount": {
+        "label": "Successful refund amount",
+        "value": "¥1,499.65"
+      },
+      "ordersAndUnits": {
+        "label": "Orders/Units",
+        "value": "1/3"
+      }
+    },
+    "cohortSortRequest": "/admin-api/stats/inviter-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "exportRequest": "/admin-api/stats/inviter-performance/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "detailRequest": "/admin-api/stats/inviter-performance/details?startDate=2026-12-03&endDate=2026-12-09&channel=WEIDIAN&entityId=t_four_entity",
+    "alignment": [
+      {
+        "state": "list",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "state": "list",
+        "width": 2560,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "state": "detail",
+        "width": 1280,
+        "issues": []
+      }
+    ],
+    "errors": []
+  }
+]
