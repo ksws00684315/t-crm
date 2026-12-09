@@ -121,7 +121,7 @@ const columnWidths: Record<string, DataColumn["minWidth"]> = {
   actions: 84,
   coverage: { "zh-CN": 164, "en-US": 170 },
   channelStatus: { "zh-CN": 104, "en-US": 136 },
-  channelCode: { "zh-CN": 120, "en-US": 148 },
+  channelCode: { "zh-CN": 144, "en-US": 176 },
   refundUnits: { "zh-CN": 108, "en-US": 150 },
   units: { "zh-CN": 96, "en-US": 126 },
   paidOrderCount: { "zh-CN": 112, "en-US": 140 },
@@ -132,7 +132,7 @@ const columnWidths: Record<string, DataColumn["minWidth"]> = {
   averageOrderAmount: { "zh-CN": 134, "en-US": 210 },
   amountRefundRate: { "zh-CN": 134, "en-US": 192 },
   kolCount: { "zh-CN": 134, "en-US": 190 },
-  creatorCounts: { "zh-CN": 172, "en-US": 194 },
+  creatorCounts: { "zh-CN": 192, "en-US": 248 },
   relationship: { "zh-CN": 128, "en-US": 186 },
   linkCount: { "zh-CN": 132, "en-US": 168 },
   commissionRate: { "zh-CN": 120, "en-US": 172 },
@@ -174,7 +174,7 @@ const columns = computed<DataColumn[]>(() =>
     highlighted: product ? key === "netSalesAmount" : sortBy.value === key,
     minWidth:
       product && key === "kolCount"
-        ? { "zh-CN": 178, "en-US": 214 }
+        ? { "zh-CN": 208, "en-US": 214 }
         : shop && locale.value === "zh-CN" && shopColumnWidths[key]
           ? shopColumnWidths[key]
           : (columnWidths[key] ?? { "zh-CN": 108, "en-US": 136 })
@@ -1119,7 +1119,10 @@ onUnmounted(stop);
         </el-tag>
       </template>
       <template v-for="{ key, help } in customHeaders" :key="key" #[`header-${key}`]>
-        <div class="sort-controls" :class="{ 'sort-controls--left': key === 'identity' }">
+        <div
+          class="sort-controls"
+          :class="{ 'sort-controls--left': key === 'identity' || key === 'bestCreator' }"
+        >
           <el-tooltip
             :disabled="!help"
             :content="help"
