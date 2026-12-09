@@ -75,6 +75,52 @@ class AnalyticsRankingServiceTest {
   }
 
   @Test
+  void sortsAllThreeRankingsByPaymentCohortInsteadOfCompletionPeriodRefunds() {
+    var first = mock(Row.class);
+    var second = mock(Row.class);
+    when(first.metrics())
+        .thenReturn(
+            new StatsOverviewService.MetricsDTO(
+                1,
+                3,
+                new BigDecimal("100"),
+                new BigDecimal("20"),
+                new BigDecimal("90"),
+                new BigDecimal("80"),
+                1,
+                null,
+                null,
+                null));
+    when(second.metrics())
+        .thenReturn(
+            new StatsOverviewService.MetricsDTO(
+                1,
+                3,
+                new BigDecimal("100"),
+                new BigDecimal("30"),
+                new BigDecimal("10"),
+                new BigDecimal("70"),
+                1,
+                null,
+                null,
+                null));
+    for (var board : Board.values()) {
+      assertThat(
+              List.of(first, second).stream()
+                  .sorted(
+                      AnalyticsRankingService.comparator(
+                          board, new StatsRanking(1, 20, true), "cohortRefundAmount")))
+          .containsExactly(second, first);
+      assertThat(
+              List.of(first, second).stream()
+                  .sorted(
+                      AnalyticsRankingService.comparator(
+                          board, new StatsRanking(1, 20, false), "cohortRefundAmount")))
+          .containsExactly(first, second);
+    }
+  }
+
+  @Test
   void keepsProductBusinessRankOnAlternateSortAndUsesCohortOrderRate() {
     var total = product(null, null, 3, 100);
     when(orders.productFacts(any(), any(), any(), any()))
@@ -112,6 +158,7 @@ class AnalyticsRankingServiceTest {
             "paidOrderCount",
             "units",
             "salesAmount",
+            "cohortRefundAmount",
             "completedRefundAmount",
             "netSalesAmount",
             "periodRefundedOrderRate")) {

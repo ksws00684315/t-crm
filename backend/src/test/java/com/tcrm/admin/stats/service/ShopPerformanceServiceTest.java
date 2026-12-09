@@ -100,6 +100,35 @@ class ShopPerformanceServiceTest {
   }
 
   @Test
+  void exposesPaymentCohortRefundsWithoutReplacingCompletedRefundFacts() {
+    when(orders.rankFacts(any(), any(), any(), any()))
+        .thenReturn(
+            List.of(
+                new RankFactsDTO(
+                    1L,
+                    22,
+                    36,
+                    32,
+                    36,
+                    4,
+                    new BigDecimal("6164.36"),
+                    new BigDecimal("200.00"),
+                    new BigDecimal("1499.65"),
+                    2,
+                    FROM,
+                    FROM,
+                    0)));
+
+    var result = service.query(ALL, 1, 20, "cohortRefundAmount", "desc");
+    var row = result.ranking().items().getFirst();
+    assertThat(row.cohortRefundAmount()).isEqualByComparingTo("200.00");
+    assertThat(row.completedRefundAmount()).isEqualByComparingTo("1499.65");
+    assertThat(row.netSalesAmount()).isEqualByComparingTo("5964.36");
+    assertThat(result.sortBy()).isEqualTo("cohortRefundAmount");
+    assertThat(result.ranking().items().getLast().cohortRefundAmount()).isZero();
+  }
+
+  @Test
   void restrictsShopMetadataAndFactsToTheSameVisibleScope() {
     when(account.ownScope()).thenReturn(true);
     when(account.id()).thenReturn(9L);

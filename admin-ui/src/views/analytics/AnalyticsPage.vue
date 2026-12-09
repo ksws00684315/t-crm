@@ -53,7 +53,7 @@ import {
   money,
   pending as pendingColumns,
   rates,
-  sortable,
+  sortable as sharedSortable,
   validDates
 } from "./board";
 import type { DateRange, PeriodMode } from "./board";
@@ -72,6 +72,8 @@ const shop = board === "shop-performance";
 const product = board === "best-sellers";
 const creator = board === "kol-ranking";
 const inviter = board === "inviter-performance";
+const sortable = new Set(sharedSortable);
+if (income) sortable.delete("cohortRefundAmount");
 const draft = ref<Filters>(dates());
 const applied = ref<Filters>({ ...draft.value });
 const filterVersion = ref(0);
@@ -119,17 +121,18 @@ const columnWidths: Record<string, DataColumn["minWidth"]> = {
   actions: 84,
   coverage: { "zh-CN": 164, "en-US": 170 },
   channelStatus: { "zh-CN": 104, "en-US": 136 },
-  channelCode: { "zh-CN": 120, "en-US": 148 },
+  channelCode: { "zh-CN": 144, "en-US": 176 },
   refundUnits: { "zh-CN": 108, "en-US": 150 },
   units: { "zh-CN": 96, "en-US": 126 },
   paidOrderCount: { "zh-CN": 112, "en-US": 140 },
   salesAmount: { "zh-CN": 112, "en-US": 112 },
   completedRefundAmount: { "zh-CN": 122, "en-US": 164 },
+  cohortRefundAmount: { "zh-CN": 136, "en-US": 208 },
   netSalesAmount: { "zh-CN": 124, "en-US": 128 },
   averageOrderAmount: { "zh-CN": 134, "en-US": 210 },
   amountRefundRate: { "zh-CN": 134, "en-US": 192 },
   kolCount: { "zh-CN": 134, "en-US": 190 },
-  creatorCounts: { "zh-CN": 172, "en-US": 194 },
+  creatorCounts: { "zh-CN": 192, "en-US": 248 },
   relationship: { "zh-CN": 128, "en-US": 186 },
   linkCount: { "zh-CN": 132, "en-US": 168 },
   commissionRate: { "zh-CN": 120, "en-US": 172 },
@@ -148,9 +151,10 @@ const shopColumnWidths: Record<string, number> = {
   kolCount: 86,
   salesAmount: 103,
   completedRefundAmount: 108,
+  cohortRefundAmount: 136,
   netSalesAmount: 110,
-  amountRefundRate: 108,
-  averageOrderAmount: 108
+  amountRefundRate: 114,
+  averageOrderAmount: 114
 };
 const columnKeys = income ? creatorIncomeColumns : columnsByBoard[board];
 const columns = computed<DataColumn[]>(() =>
@@ -170,7 +174,7 @@ const columns = computed<DataColumn[]>(() =>
     highlighted: product ? key === "netSalesAmount" : sortBy.value === key,
     minWidth:
       product && key === "kolCount"
-        ? { "zh-CN": 178, "en-US": 214 }
+        ? { "zh-CN": 208, "en-US": 214 }
         : shop && locale.value === "zh-CN" && shopColumnWidths[key]
           ? shopColumnWidths[key]
           : (columnWidths[key] ?? { "zh-CN": 108, "en-US": 136 })
@@ -271,7 +275,8 @@ function label(key: string): string {
   ) {
     return t(`analytics.income.${key}`);
   }
-  if (shop && ["coverage", "kolCount"].includes(key)) return shopTerm(key).label;
+  if (shop && ["coverage", "kolCount", "cohortRefundAmount"].includes(key))
+    return shopTerm(key).label;
   if (key === "identity" || key === "netCommission") {
     return t(`analytics.${board}.${key}`);
   }
@@ -1114,7 +1119,10 @@ onUnmounted(stop);
         </el-tag>
       </template>
       <template v-for="{ key, help } in customHeaders" :key="key" #[`header-${key}`]>
-        <div class="sort-controls" :class="{ 'sort-controls--left': key === 'identity' }">
+        <div
+          class="sort-controls"
+          :class="{ 'sort-controls--left': key === 'identity' || key === 'bestCreator' }"
+        >
           <el-tooltip
             :disabled="!help"
             :content="help"
@@ -1240,7 +1248,8 @@ onUnmounted(stop);
             :class="{
               'analytics-number--net': key === 'netSalesAmount',
               'analytics-number--loss':
-                (key === 'completedRefundAmount' && Number(valueOf(row, key)) > 0) ||
+                ((key === 'completedRefundAmount' || (!income && key === 'cohortRefundAmount')) &&
+                  Number(valueOf(row, key)) > 0) ||
                 (key === 'netSalesAmount' && Number(valueOf(row, key)) < 0),
               'analytics-number--unavailable':
                 (pendingColumns.has(key) && valueOf(row, key) == null) || isCommissionForbidden(key)

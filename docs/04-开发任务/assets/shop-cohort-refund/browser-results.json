@@ -1,0 +1,76 @@
+[
+  {
+    "locale": "zh-CN",
+    "incomeCohortRemainsUnsortable": true,
+    "refundColorVerified": true,
+    "ownScopeMessageVerified": true,
+    "emptyStateVerified": true,
+    "exportRequest": "/admin-api/stats/shop-performance/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "source": "browser-intercepted fixture only; no backend data changes",
+    "header": "同批退款金额",
+    "example": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36"
+    },
+    "sortRequests": [
+      "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=netSalesAmount&sortDirection=desc",
+      "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+      "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=netSalesAmount&sortDirection=desc",
+      "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=netSalesAmount&sortDirection=desc"
+    ],
+    "alignment": [
+      {
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "width": 2560,
+        "issues": []
+      }
+    ],
+    "errors": []
+  },
+  {
+    "locale": "en-US",
+    "incomeCohortRemainsUnsortable": true,
+    "refundColorVerified": true,
+    "ownScopeMessageVerified": true,
+    "emptyStateVerified": true,
+    "exportRequest": "/admin-api/stats/shop-performance/exports?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+    "source": "browser-intercepted fixture only; no backend data changes",
+    "header": "Payment cohort refunds",
+    "example": {
+      "sales": "6164.36",
+      "cohortRefund": "200.00",
+      "periodCompletedRefund": "1499.65",
+      "netSales": "5964.36"
+    },
+    "sortRequests": [
+      "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=netSalesAmount&sortDirection=desc",
+      "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=cohortRefundAmount&sortDirection=desc",
+      "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=netSalesAmount&sortDirection=desc",
+      "/admin-api/stats/shop-performance?startDate=2026-12-03&endDate=2026-12-09&page=1&size=20&sortBy=netSalesAmount&sortDirection=desc"
+    ],
+    "alignment": [
+      {
+        "width": 1440,
+        "issues": []
+      },
+      {
+        "width": 1280,
+        "issues": []
+      },
+      {
+        "width": 2560,
+        "issues": []
+      }
+    ],
+    "errors": []
+  }
+]
