@@ -243,8 +243,8 @@ function orderDisplayTime(entry: EvidenceRow | CreatorIncomeOrder): string {
     tab.value === "REFUNDS" && "orderPaidAt" in entry ? entry.orderPaidAt : entry.eventTime;
   return timestamp ? eventTime.value.format(new Date(timestamp)) : "—";
 }
-const salesMetrics: Metric[] = ["salesAmount", "completedRefundAmount", "netSalesAmount"];
-const orderMetrics: Metric[] = ["paidOrderCount", "units", "averageOrderAmount"];
+const salesMetrics: Metric[] = ["salesAmount", "cohortRefundAmount", "netSalesAmount"];
+const orderMetrics: Metric[] = ["completedRefundAmount", "averageOrderAmount"];
 const metricKeys = computed<Metric[]>(() =>
   shop.value
     ? [...salesMetrics, ...orderMetrics]
@@ -258,6 +258,15 @@ function formatCount(value: unknown): string {
 function formatMoney(value: string | number | null | undefined): string {
   return value == null ? "—" : formatAmountWithCurrency(String(value));
 }
+const orderVolumeCard = computed(() => ({
+  key: "ordersAndUnits",
+  label: t("analytics.ordersAndUnits"),
+  value:
+    formatCount(props.row.metrics?.paidOrderCount ?? props.row.paidOrderCount) +
+    "/" +
+    formatCount(props.row.metrics?.units ?? props.row.units),
+  hint: t("analytics.ordersAndUnitsHint")
+}));
 const soldProductCounts = computed(() => ({
   spu: formatCount(props.row.spuCount),
   sku: formatCount(props.row.skuCount)
@@ -339,6 +348,12 @@ const cards = computed(() => {
         value: amount(key),
         hint: termHint(key)
       })),
+      {
+        key: "completedRefundAmount",
+        label: t("analytics.successfulRefundAmount"),
+        value: amount("completedRefundAmount"),
+        hint: t("analytics.refundPeriodHint")
+      },
       ...(peopleBoard.value
         ? [
             {
@@ -359,18 +374,7 @@ const cards = computed(() => {
         value: formatRate(m?.completedRefundAmount, m?.salesAmount),
         hint: termHint("amountRefundRate")
       },
-      {
-        key: "paidOrderCount",
-        label: inviter.value ? inviterText("terms.paidOrderCount") : t("analytics.paidOrderCount"),
-        value: formatCount(m?.paidOrderCount),
-        hint: termHint("paidOrderCount")
-      },
-      {
-        key: "units",
-        label: t("analytics.units"),
-        value: formatCount(m?.units),
-        hint: termHint("units")
-      },
+      orderVolumeCard.value,
       lastCard
     ];
   }
@@ -391,11 +395,13 @@ const cards = computed(() => {
             }).format(Number(value))
           : formatAmountWithCurrency(String(value));
     }
-    const hint = termHint(key);
+    const hint = key === "completedRefundAmount" ? t("analytics.refundPeriodHint") : termHint(key);
     const label =
-      shop.value && (key === "averageOrderAmount" || key === "paidOrderCount")
-        ? local(key)
-        : t(`analytics.${key}`);
+      key === "completedRefundAmount"
+        ? t("analytics.successfulRefundAmount")
+        : shop.value && key === "averageOrderAmount"
+          ? local(key)
+          : t(`analytics.${key}`);
     return [{ key, label, value: formatted, hint }];
   });
   if (!shop.value) return metrics;
@@ -408,6 +414,7 @@ const cards = computed(() => {
       hint: termHint("settlementAmount")
     },
     ...metrics.slice(salesMetrics.length),
+    orderVolumeCard.value,
     {
       key: "soldProducts",
       label: local("soldProducts"),
@@ -505,7 +512,7 @@ const creatorColumns = computed<DataColumn[]>(() => [
     minWidth: 125
   },
   { key: "units", prop: "metrics.units", label: t("analytics.units"), minWidth: 90 },
-  ...salesMetrics.map(key => ({
+  ...(["salesAmount", "completedRefundAmount", "netSalesAmount"] as const).map(key => ({
     key,
     prop: `metrics.${key}`,
     label: t(`analytics.${key}`),

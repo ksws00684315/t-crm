@@ -33,8 +33,18 @@ class ShopPerformanceExportTest {
             new AppliedFiltersDTO(null, null, null, "WEIDIAN"),
             DataScope.ALL,
             null);
-    var zero = BigDecimal.ZERO;
-    var m = new StatsOverviewService.MetricsDTO(0, 0, zero, zero, zero, zero, 0, null, null, null);
+    var m =
+        new StatsOverviewService.MetricsDTO(
+            1,
+            3,
+            new BigDecimal("6164.36"),
+            new BigDecimal("200.00"),
+            new BigDecimal("1499.65"),
+            new BigDecimal("5964.36"),
+            0,
+            null,
+            null,
+            null);
     var row =
         new AnalyticsRankingService.Row(
             "1",
@@ -94,6 +104,13 @@ class ShopPerformanceExportTest {
           var labels = new java.util.ArrayList<String>();
           header.forEach(cell -> labels.add(cell.getStringCellValue()));
           assertThat(data.getLastCellNum()).isEqualTo(header.getLastCellNum());
+          int refundColumn =
+              switch (board) {
+                case PRODUCT -> 9;
+                case CREATOR -> 6;
+                case INVITER -> 5;
+              };
+          assertThat(data.getCell(refundColumn).getStringCellValue()).isEqualTo("200.00");
           if (board == AnalyticsRankingService.Board.PRODUCT) {
             assertThat(data.getCell(1).getStringCellValue()).isEqualTo("'=item");
             assertThat(labels)
@@ -107,7 +124,7 @@ class ShopPerformanceExportTest {
                     "Order count",
                     "Refunded units",
                     "Sales (CNY)",
-                    "Completed refunds (CNY)",
+                    "Payment cohort refunds (CNY)",
                     "Net sales (CNY)");
             assertThat(data.getCell(0).getStringCellValue()).isEqualTo("1");
             assertThat(data.getCell(2).getStringCellValue()).isEqualTo("source-1");
@@ -123,7 +140,7 @@ class ShopPerformanceExportTest {
                     "Units",
                     "Links with sales",
                     "Sales (CNY)",
-                    "Completed refunds (CNY)",
+                    "Payment cohort refunds (CNY)",
                     "Net sales (CNY)",
                     "Average order amount (CNY)",
                     "Amount refund rate",
@@ -143,7 +160,7 @@ class ShopPerformanceExportTest {
                     "Active creators / lifetime invites",
                     "Units",
                     "Sales (CNY)",
-                    "Completed refunds (CNY)",
+                    "Payment cohort refunds (CNY)",
                     "Net sales (CNY)",
                     "Amount refund rate",
                     "Average order amount (CNY)",

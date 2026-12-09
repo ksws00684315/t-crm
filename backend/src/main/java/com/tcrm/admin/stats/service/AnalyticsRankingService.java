@@ -918,6 +918,7 @@ public class AnalyticsRankingService {
           case "paidOrderCount",
               "units",
               "salesAmount",
+              "cohortRefundAmount",
               "completedRefundAmount",
               NET,
               "periodRefundedOrderRate" ->
@@ -940,6 +941,7 @@ public class AnalyticsRankingService {
           case "units" -> sorting.compare(r -> r.metrics().units());
           case "refundedOrderCount" -> sorting.compare(r -> r.metrics().refundedOrderCount());
           case "salesAmount" -> sorting.compare(r -> r.metrics().salesAmount());
+          case "cohortRefundAmount" -> sorting.compare(r -> r.metrics().cohortRefundAmount());
           case "completedRefundAmount" -> sorting.compare(r -> r.metrics().completedRefundAmount());
           case "averageOrderAmount" -> sorting.compare(r -> r.metrics().averageOrderAmount());
           case "amountRefundRate" -> sorting.compare(r -> r.metrics().amountRefundRate());

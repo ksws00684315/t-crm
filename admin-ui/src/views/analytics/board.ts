@@ -7,7 +7,14 @@ export const boards: Record<string, Board> = {
   AnalyticsInviterPerformance: "inviter-performance"
 };
 
-const trade = ["paidOrderCount", "units", "salesAmount", "completedRefundAmount", "netSalesAmount"];
+const trade = [
+  "paidOrderCount",
+  "units",
+  "salesAmount",
+  "cohortRefundAmount",
+  "completedRefundAmount",
+  "netSalesAmount"
+];
 const risk = ["averageOrderAmount", "amountRefundRate", "periodRefundedOrderRate"];
 export const creatorIncomeColumns = [
   "identity",
@@ -42,7 +49,7 @@ export const columnsByBoard: Record<Board, string[]> = {
     "kolCount",
     "paidOrderCount",
     "salesAmount",
-    "completedRefundAmount",
+    "cohortRefundAmount",
     "netSalesAmount"
   ],
   "kol-ranking": [
@@ -52,7 +59,7 @@ export const columnsByBoard: Record<Board, string[]> = {
     "units",
     "linkCount",
     "salesAmount",
-    "completedRefundAmount",
+    "cohortRefundAmount",
     "netSalesAmount",
     "averageOrderAmount",
     "amountRefundRate",
@@ -65,7 +72,7 @@ export const columnsByBoard: Record<Board, string[]> = {
     "creatorCounts",
     "units",
     "salesAmount",
-    "completedRefundAmount",
+    "cohortRefundAmount",
     "netSalesAmount",
     "amountRefundRate",
     "averageOrderAmount",

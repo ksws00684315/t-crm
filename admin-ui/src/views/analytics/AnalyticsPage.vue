@@ -73,7 +73,7 @@ const product = board === "best-sellers";
 const creator = board === "kol-ranking";
 const inviter = board === "inviter-performance";
 const sortable = new Set(sharedSortable);
-if (shop) sortable.add("cohortRefundAmount");
+if (income) sortable.delete("cohortRefundAmount");
 const draft = ref<Filters>(dates());
 const applied = ref<Filters>({ ...draft.value });
 const filterVersion = ref(0);
@@ -1245,7 +1245,7 @@ onUnmounted(stop);
             :class="{
               'analytics-number--net': key === 'netSalesAmount',
               'analytics-number--loss':
-                ((key === 'completedRefundAmount' || (shop && key === 'cohortRefundAmount')) &&
+                ((key === 'completedRefundAmount' || (!income && key === 'cohortRefundAmount')) &&
                   Number(valueOf(row, key)) > 0) ||
                 (key === 'netSalesAmount' && Number(valueOf(row, key)) < 0),
               'analytics-number--unavailable':

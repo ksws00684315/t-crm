@@ -193,7 +193,8 @@ const zhCN = {
     unitsValue: "销量 {value}",
     netSalesAmount: "净销售额",
     netHint: "销售额扣除同批订单在支付日起 30 个北京时间自然日内完结的成功退款，支付日计第 1 天。",
-    refundPeriodHint: "按所选期间退款完结时间统计，含超过支付日起 30 天才完结的退款。",
+    refundPeriodHint:
+      "汇总退款成功且完结时间在所选时间范围内的退款金额，包含此前支付的订单及超出支付日起 30 天的退款。",
     currentUnsettledPeriod: "本期订单 · 当前未结算",
     refreshingResults: "正在更新，暂显示上次查询结果。",
     staleResults: "更新失败，暂显示上次查询结果。可点击「刷新数据」重试。",
@@ -208,7 +209,10 @@ const zhCN = {
     ledgerDifferenceHint:
       "交易账按订单付款和退款统计。结算账按平台资金入账统计，两者的时间口径与费用项目不同，金额可能不一致。",
     salesAmount: "销售额",
-    cohortRefundAmount: "该批订单成功退款",
+    cohortRefundAmount: "同批退款金额",
+    successfulRefundAmount: "成功退款金额",
+    ordersAndUnits: "订单数/销量",
+    ordersAndUnitsHint: "按所选期间支付的订单去重计数，销量按这些订单的商品件数合计。",
     completedRefundAmount: "退款金额",
     amountRefundRate: "金额退款率",
     periodRefundedOrderRate: "周期订单退款占比",

@@ -139,7 +139,7 @@ public class ShopPerformanceExport {
             label("creatorCounts"),
             label("units"),
             label("sales"),
-            label("refund"),
+            label("cohortRefund"),
             label("net"),
             label("amountRefundRate"),
             label("average"),
@@ -159,7 +159,7 @@ public class ShopPerformanceExport {
                       text(row.effectiveCount()) + " / " + text(row.invitedCount()),
                       text(m.units()),
                       money(m.salesAmount()),
-                      money(m.completedRefundAmount()),
+                      money(m.cohortRefundAmount()),
                       money(m.netSalesAmount()),
                       percent(m.amountRefundRate()),
                       money(m.averageOrderAmount()),
@@ -183,7 +183,7 @@ public class ShopPerformanceExport {
             label("units"),
             label("linkCount"),
             label("sales"),
-            label("refund"),
+            label("cohortRefund"),
             label("net"),
             label("average"),
             label("amountRefundRate"),
@@ -214,7 +214,7 @@ public class ShopPerformanceExport {
                       text(m.units()),
                       text(row.linkCount()),
                       money(m.salesAmount()),
-                      money(m.completedRefundAmount()),
+                      money(m.cohortRefundAmount()),
                       money(m.netSalesAmount()),
                       money(m.averageOrderAmount()),
                       percent(m.amountRefundRate()),
@@ -251,7 +251,7 @@ public class ShopPerformanceExport {
             label("orderCount"),
             label("refundUnits"),
             label("sales"),
-            label("refund"),
+            label("cohortRefund"),
             label("net"));
     var rows =
         result.ranking().items().stream()
@@ -272,7 +272,7 @@ public class ShopPerformanceExport {
                       text(m.paidOrderCount()),
                       "",
                       money(m.salesAmount()),
-                      money(m.completedRefundAmount()),
+                      money(m.cohortRefundAmount()),
                       money(m.netSalesAmount()));
                 })
             .toList();

@@ -203,7 +203,7 @@ const enUS: MessageSchema = {
       "Sales minus successful refunds tied to the same payment period within 30 Beijing calendar days.",
     pending: "In development",
     refundPeriodHint:
-      "Counts refunds completed during the selected period, including refunds completed after the 30-day window.",
+      "Sum of successful refunds completed in the selected period, including earlier paid orders and refunds outside the 30-day window.",
     currentUnsettledPeriod: "Period orders · currently unsettled",
     refreshingResults: "Updating. Showing the last successful results.",
     staleResults: "Update failed. Showing the last successful results. Refresh to retry.",
@@ -217,7 +217,11 @@ const enUS: MessageSchema = {
     ledgerDifferenceHint:
       "The transaction ledger follows payments and refunds. The settlement ledger follows platform postings, which may use different dates and include different fees.",
     salesAmount: "Sales",
-    cohortRefundAmount: "Successful refunds for paid orders",
+    cohortRefundAmount: "Payment cohort refunds",
+    successfulRefundAmount: "Successful refund amount",
+    ordersAndUnits: "Orders/Units",
+    ordersAndUnitsHint:
+      "Distinct orders paid in the selected period / total item quantity in those orders.",
     completedRefundAmount: "Refund amount",
     amountRefundRate: "Amount refund rate",
     periodRefundedOrderRate: "Period refunded order ratio",
