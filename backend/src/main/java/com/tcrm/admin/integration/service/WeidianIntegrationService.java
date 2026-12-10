@@ -22,6 +22,7 @@ import com.tcrm.admin.system.api.ExternalAuditApi;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -190,6 +191,35 @@ public class WeidianIntegrationService implements ShopIntegrationApi {
   @Override
   public int countOnSaleItems(long shopId) {
     tokens.accessToken(shopId);
+    OnSaleItemCounter counter = new OnSaleItemCounter();
+    Integer counted =
+        counter.count(
+            (updateStart, updateEnd) -> listedTotal(shopId, updateStart, updateEnd),
+            LocalDateTime.now(OnSaleItemCounter.WEIDIAN_ZONE).plusDays(1).withNano(0));
+    if (counted == null) {
+      return countByPaging(shopId);
+    }
+    if (counter.requests() > 1) {
+      LOG.info(
+          "Counted {} on-sale items for shop {} in {} Weidian list calls after total_num cap",
+          counted,
+          shopId,
+          counter.requests());
+    }
+    return counted;
+  }
+
+  private Integer listedTotal(long shopId, String updateStart, String updateEnd) {
+    return business
+        .itemList(
+            shopId,
+            new WeidianBusinessApi.ItemListRequest(
+                updateEnd, "1", updateStart, 1, null, Integer.toString(ON_SALE_PAGE_SIZE)))
+        .totalNum();
+  }
+
+  /** Used only when the list response omits total_num. */
+  private int countByPaging(long shopId) {
     int count = 0;
     int page = 1;
     while (page <= 1000) {
@@ -203,9 +233,6 @@ public class WeidianIntegrationService implements ShopIntegrationApi {
                   1,
                   null,
                   Integer.toString(ON_SALE_PAGE_SIZE)));
-      if (response.totalNum() != null) {
-        return Math.max(0, response.totalNum());
-      }
       int current = response.items() == null ? 0 : response.items().size();
       count += current;
       if (current < ON_SALE_PAGE_SIZE) {

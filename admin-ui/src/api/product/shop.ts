@@ -79,7 +79,10 @@ export function exitCopyPool(id: string): Promise<null> {
 export function refreshShopCapacity(id: string): Promise<ShopVO> {
   return http.request<ShopVO>({
     method: "post",
-    url: `/product/shops/${id}/capacity-refreshes`
+    url: `/product/shops/${id}/capacity-refreshes`,
+    // The count can take dozens of Weidian list calls. The default 15s client timeout would show
+    // a failure while the server is still writing the result.
+    timeout: 120_000
   });
 }
 
