@@ -498,6 +498,22 @@ onMounted(() => {
               <div>
                 <h1 class="header-card__name" data-test="detail-name">{{ detail.displayName }}</h1>
                 <CopyText :value="`@${detail.kolUsername}`" />
+                <div class="header-card__meta">
+                  <el-tag size="small" type="info">{{
+                    option("platform", detail.platform)
+                  }}</el-tag>
+                  <el-tag size="small" type="info">{{
+                    option("country", detail.countryCode)
+                  }}</el-tag>
+                  <el-tag
+                    v-for="category in detail.categories"
+                    :key="category"
+                    size="small"
+                    data-test="detail-category"
+                  >
+                    {{ libraryOptionLabel("category", category) }}
+                  </el-tag>
+                </div>
               </div>
             </div>
             <div v-if="abilities.canEdit || abilities.canDelete" class="header-card__actions">
@@ -528,18 +544,6 @@ onMounted(() => {
                 {{ t("library.deleteTitle") }}
               </el-button>
             </div>
-          </div>
-          <div class="header-card__meta">
-            <el-tag size="small" type="info">{{ option("platform", detail.platform) }}</el-tag>
-            <el-tag size="small" type="info">{{ option("country", detail.countryCode) }}</el-tag>
-            <el-tag
-              v-for="category in detail.categories"
-              :key="category"
-              size="small"
-              data-test="detail-category"
-            >
-              {{ libraryOptionLabel("category", category) }}
-            </el-tag>
           </div>
           <div class="header-card__summary">
             <section class="header-card__panel">
@@ -647,12 +651,7 @@ onMounted(() => {
 
       <el-tabs v-model="activeTab" class="detail-page__tabs">
         <el-tab-pane :label="t('library.tab.profile')" name="profile">
-          <el-card
-            v-if="profileGroups.length"
-            shadow="never"
-            class="profile-groups"
-            :body-style="{ padding: 0 }"
-          >
+          <div v-if="profileGroups.length" class="profile-groups">
             <section
               v-for="group in profileGroups"
               :key="group.key"
@@ -701,7 +700,7 @@ onMounted(() => {
                 </div>
               </dl>
             </section>
-          </el-card>
+          </div>
         </el-tab-pane>
 
         <el-tab-pane :label="t('library.tab.contents')" name="contents" class="contents-pane">
@@ -720,65 +719,67 @@ onMounted(() => {
               </small>
             </div>
           </div>
-          <!-- The actions live above the table: a plain table has no toolbar of its own. -->
-          <div class="contents-toolbar">
-            <span class="data-table__total">{{
-              t("table.total", { total: contents.length })
-            }}</span>
-            <el-button
-              v-if="abilities.canEdit"
-              type="primary"
-              data-test="content-create"
-              @click="openContentDialog(null)"
+          <div class="contents-records">
+            <!-- The actions live above the table: a plain table has no toolbar of its own. -->
+            <div class="contents-toolbar">
+              <span class="data-table__total">{{
+                t("table.total", { total: contents.length })
+              }}</span>
+              <el-button
+                v-if="abilities.canEdit"
+                type="primary"
+                data-test="content-create"
+                @click="openContentDialog(null)"
+              >
+                {{ t("library.content.create") }}
+              </el-button>
+            </div>
+            <DataTable
+              table-id="library-contents"
+              plain
+              :rows="contents"
+              :columns="contentColumns"
+              :loading="contentsLoading"
+              :failed="contentsFailed"
+              :total="contents.length"
+              :paged="false"
+              @refresh="loadContents"
+              @retry="loadContents"
             >
-              {{ t("library.content.create") }}
-            </el-button>
+              <template #cell-contentForm="{ row }">
+                {{ option("contentForm", asContent(row).contentForm) }}
+              </template>
+              <template #cell-publishUrl="{ row }">
+                <div class="content-link">
+                  <a
+                    v-if="asContent(row).publishUrl"
+                    :href="asContent(row).publishUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-test="content-link"
+                    >{{ asContent(row).publishTitle?.trim() || t("library.weekly.noTitle") }}</a
+                  >
+                  <span v-else>{{ asContent(row).publishTitle?.trim() || "—" }}</span>
+                </div>
+              </template>
+              <template #cell-gmv="{ row }">{{ money(asContent(row).gmv) }}</template>
+              <template #cell-sampleCost="{ row }">{{ money(asContent(row).sampleCost) }}</template>
+              <template #cell-slotFee="{ row }">{{ money(asContent(row).slotFee) }}</template>
+              <template #cell-commissionRate="{ row }">
+                {{ asContent(row).commissionRate ?? "—" }}
+              </template>
+              <template #cell-estimatedCommission="{ row }">
+                {{ money(asContent(row).estimatedCommission) }}
+              </template>
+              <template #cell-totalCost="{ row }">{{ money(asContent(row).totalCost) }}</template>
+              <template #cell-actualRoi="{ row }">
+                {{ asContent(row).actualRoi ?? "—" }}
+              </template>
+              <template #actions="{ row }">
+                <RowActions :actions="contentActions(asContent(row))" />
+              </template>
+            </DataTable>
           </div>
-          <DataTable
-            table-id="library-contents"
-            plain
-            :rows="contents"
-            :columns="contentColumns"
-            :loading="contentsLoading"
-            :failed="contentsFailed"
-            :total="contents.length"
-            :paged="false"
-            @refresh="loadContents"
-            @retry="loadContents"
-          >
-            <template #cell-contentForm="{ row }">
-              {{ option("contentForm", asContent(row).contentForm) }}
-            </template>
-            <template #cell-publishUrl="{ row }">
-              <div class="content-link">
-                <a
-                  v-if="asContent(row).publishUrl"
-                  :href="asContent(row).publishUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-test="content-link"
-                  >{{ asContent(row).publishTitle?.trim() || t("library.weekly.noTitle") }}</a
-                >
-                <span v-else>{{ asContent(row).publishTitle?.trim() || "—" }}</span>
-              </div>
-            </template>
-            <template #cell-gmv="{ row }">{{ money(asContent(row).gmv) }}</template>
-            <template #cell-sampleCost="{ row }">{{ money(asContent(row).sampleCost) }}</template>
-            <template #cell-slotFee="{ row }">{{ money(asContent(row).slotFee) }}</template>
-            <template #cell-commissionRate="{ row }">
-              {{ asContent(row).commissionRate ?? "—" }}
-            </template>
-            <template #cell-estimatedCommission="{ row }">
-              {{ money(asContent(row).estimatedCommission) }}
-            </template>
-            <template #cell-totalCost="{ row }">{{ money(asContent(row).totalCost) }}</template>
-            <template #cell-actualRoi="{ row }">
-              {{ asContent(row).actualRoi ?? "—" }}
-            </template>
-            <template #actions="{ row }">
-              <RowActions :actions="contentActions(asContent(row))" />
-            </template>
-          </DataTable>
         </el-tab-pane>
       </el-tabs>
     </template>
@@ -819,7 +820,7 @@ onMounted(() => {
   margin-top: var(--tcrm-space-4);
 }
 .detail-page__header-card {
-  container-type: inline-size;
+  container: library-overview / inline-size;
 }
 .header-card__heading {
   display: flex;
@@ -843,7 +844,7 @@ onMounted(() => {
   background: var(--tcrm-color-option-selected-bg);
   color: var(--tcrm-color-primary-text);
   font-size: var(--tcrm-font-size-section);
-  font-weight: 700;
+  font-weight: 600;
 }
 .header-card__name {
   margin: 0 0 var(--tcrm-space-1);
@@ -853,24 +854,26 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--tcrm-space-2);
-  margin-top: var(--tcrm-space-3);
+  margin-top: var(--tcrm-space-2);
 }
 .header-card__summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--tcrm-space-3);
-  margin-top: var(--tcrm-space-4);
+  margin-top: var(--tcrm-space-5);
 }
 .header-card__panel {
   min-width: 0;
   padding: var(--tcrm-space-4);
   border-radius: var(--tcrm-radius-card);
   background: var(--tcrm-color-page);
+  border: 1px solid var(--tcrm-color-border);
 }
 .header-card__panel h2 {
   margin: 0 0 var(--tcrm-space-2);
-  font-size: var(--tcrm-font-size-body);
-  font-weight: 650;
+  font-size: var(--tcrm-font-size-section);
+  line-height: var(--tcrm-line-height-section);
+  font-weight: 600;
 }
 .header-card__panel dl {
   margin: 0;
@@ -897,7 +900,7 @@ onMounted(() => {
 }
 .header-card__followers {
   font-size: var(--tcrm-font-size-brand);
-  line-height: 1;
+  line-height: var(--tcrm-line-height-brand);
 }
 .header-card__quality {
   display: grid;
@@ -905,12 +908,12 @@ onMounted(() => {
   gap: var(--tcrm-space-2) var(--tcrm-space-3);
   padding-top: var(--tcrm-space-2);
 }
-@container (max-width: 900px) {
+@container library-overview (max-width: 1040px) {
   .header-card__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@container (max-width: 530px) {
+@container library-overview (max-width: 530px) {
   .header-card__summary {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -941,19 +944,23 @@ onMounted(() => {
   margin-left: 0;
 }
 .profile-groups {
-  container-type: inline-size;
+  container: library-profile / inline-size;
+  display: grid;
+  gap: var(--tcrm-space-4);
 }
 .profile-group {
+  min-width: 0;
   padding: var(--tcrm-space-4) var(--tcrm-space-5);
-}
-.profile-group + .profile-group {
-  border-top: 1px solid var(--tcrm-color-border);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-card);
 }
 .profile-group__title {
   margin: 0 0 var(--tcrm-space-2);
-  padding-inline-start: var(--tcrm-space-2);
-  border-inline-start: 3px solid var(--tcrm-color-primary);
+  padding-bottom: var(--tcrm-space-2);
+  border-bottom: 1px solid var(--tcrm-color-border);
   font-size: var(--tcrm-font-size-section);
+  line-height: var(--tcrm-line-height-section);
   font-weight: 600;
 }
 .profile-group__fields {
@@ -1009,7 +1016,7 @@ onMounted(() => {
   min-height: 24px;
   white-space: normal;
 }
-@container (max-width: 740px) {
+@container library-profile (max-width: 740px) {
   .profile-group__fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: var(--tcrm-space-4);
@@ -1021,7 +1028,7 @@ onMounted(() => {
     grid-template-columns: minmax(88px, 22%) minmax(0, 1fr);
   }
 }
-@container (max-width: 470px) {
+@container library-profile (max-width: 470px) {
   .profile-group {
     padding-inline: var(--tcrm-space-3);
   }
@@ -1055,7 +1062,7 @@ onMounted(() => {
 .metric-card__breakdown {
   color: var(--tcrm-color-text-secondary);
   font-size: var(--tcrm-font-size-help);
-  line-height: 18px;
+  line-height: var(--tcrm-line-height-help);
   overflow-x: auto;
   white-space: nowrap;
 }
@@ -1069,6 +1076,13 @@ onMounted(() => {
   line-height: var(--tcrm-line-height-title);
   font-weight: 600;
   font-size: var(--tcrm-font-size-title);
+}
+.contents-records {
+  min-width: 0;
+  padding: var(--tcrm-space-4);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-card);
 }
 .contents-toolbar {
   display: flex;
@@ -1089,20 +1103,17 @@ onMounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-</style>
-
-<style scoped>
-@container library-sales (min-width: 680px) {
+@container library-sales (min-width: 560px) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@container library-sales (min-width: 1030px) {
+@container library-sales (min-width: 900px) {
   .metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@container library-sales (min-width: 2070px) {
+@container library-sales (min-width: 1980px) {
   .metrics {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }

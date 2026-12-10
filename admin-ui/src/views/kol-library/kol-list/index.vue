@@ -85,13 +85,15 @@ const columns = computed<DataColumn[]>(() => [
     prop: "kolUsername",
     label: t("library.profileColumn.kolUsername"),
     align: "left",
+    minWidth: 160,
     interactive: true
   },
   {
     key: "displayName",
     prop: "displayName",
     label: t("library.profileColumn.displayName"),
-    align: "left"
+    align: "left",
+    minWidth: 168
   },
   { key: "platform", prop: "platform", label: t("library.profileColumn.platform") },
   {
@@ -107,6 +109,7 @@ const columns = computed<DataColumn[]>(() => [
     prop: "profileUrl",
     label: t("library.profileColumn.profileUrl"),
     align: "left",
+    minWidth: 220,
     interactive: true
   },
   { key: "whatsapp", prop: "whatsapp", label: t("library.profileColumn.whatsapp"), align: "left" },
@@ -406,6 +409,38 @@ onMounted(load);
             :placeholder="t('library.filter.keywordPlaceholder')"
           />
         </el-form-item>
+        <el-form-item :label="t('library.field.country')">
+          <el-select
+            v-model="query.countryCode"
+            clearable
+            :placeholder="t('common.all')"
+            data-test="library-country"
+            class="filter-w-sm"
+          >
+            <el-option
+              v-for="option in LIBRARY_COUNTRIES"
+              :key="option.value"
+              :label="libraryOptionLabel('country', option.value)"
+              :value="option.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('library.field.outreachStatus')">
+          <el-select
+            v-model="query.outreachStatus"
+            clearable
+            :placeholder="t('common.all')"
+            data-test="library-outreach-status"
+            class="filter-w-sm"
+          >
+            <el-option
+              v-for="option in LIBRARY_OUTREACH_STATUSES"
+              :key="option.value"
+              :label="libraryOptionLabel('outreachStatus', option.value)"
+              :value="option.value"
+            />
+          </el-select>
+        </el-form-item>
       </template>
       <template #more>
         <el-form-item :label="t('library.field.platform')">
@@ -424,22 +459,6 @@ onMounted(load);
             />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('library.field.country')">
-          <el-select
-            v-model="query.countryCode"
-            clearable
-            :placeholder="t('common.all')"
-            data-test="library-country"
-            class="filter-w-sm"
-          >
-            <el-option
-              v-for="option in LIBRARY_COUNTRIES"
-              :key="option.value"
-              :label="libraryOptionLabel('country', option.value)"
-              :value="option.value"
-            />
-          </el-select>
-        </el-form-item>
         <el-form-item :label="t('library.field.categories')">
           <el-select
             v-model="query.category"
@@ -452,22 +471,6 @@ onMounted(load);
               v-for="option in LIBRARY_CATEGORIES"
               :key="option.value"
               :label="libraryOptionLabel('category', option.value)"
-              :value="option.value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item :label="t('library.field.outreachStatus')">
-          <el-select
-            v-model="query.outreachStatus"
-            clearable
-            :placeholder="t('common.all')"
-            data-test="library-outreach-status"
-            class="filter-w-sm"
-          >
-            <el-option
-              v-for="option in LIBRARY_OUTREACH_STATUSES"
-              :key="option.value"
-              :label="libraryOptionLabel('outreachStatus', option.value)"
               :value="option.value"
             />
           </el-select>
@@ -512,7 +515,7 @@ onMounted(load);
         <CopyText :value="`@${asKol(row).kolUsername}`" />
       </template>
       <template #cell-displayName="{ row }">
-        <span data-test="kol-name">{{ asKol(row).displayName }}</span>
+        <span class="kol-name" data-test="kol-name">{{ asKol(row).displayName }}</span>
       </template>
       <template #cell-profileUrl="{ row }">
         <a
@@ -610,6 +613,9 @@ onMounted(load);
 }
 .library-kol-table :deep(.el-table__body tr:hover > td.el-table__cell) {
   background-color: var(--tcrm-color-muted);
+}
+.kol-name {
+  font-weight: 600;
 }
 .profile-link {
   display: block;

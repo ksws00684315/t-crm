@@ -246,58 +246,60 @@ async function submit(row: object) {
         </div>
       </div>
       <p class="weekly__muted weekly__note">{{ t("library.weekly.note") }}</p>
-      <div class="weekly__switch">
-        <el-radio-group v-model="metric">
-          <el-radio-button v-for="key in metrics" :key="key" :value="key">{{
-            t(`library.content.${key}`)
-          }}</el-radio-button>
-        </el-radio-group>
-      </div>
-      <template v-if="!loadFailed">
-        <svg
-          v-if="history.length"
-          class="weekly__chart"
-          viewBox="0 0 800 160"
-          role="img"
-          :aria-label="metricLabel(metric)"
-        >
-          <g v-for="tick in chart.ticks" :key="tick.y">
-            <line x1="64" x2="786" :y1="tick.y" :y2="tick.y" stroke="var(--tcrm-color-border)" />
-            <text x="55" :y="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
-          </g>
-          <polyline
-            :points="chart.points.map(point => `${point.x},${point.y}`).join(' ')"
-            fill="none"
-            stroke="var(--el-color-primary)"
-            stroke-width="2"
-          />
-          <g v-for="(point, i) in chart.points" :key="point.week">
-            <circle
-              :cx="point.x"
-              :cy="point.y"
-              r="3.5"
-              fill="white"
+      <div class="weekly__trend">
+        <div class="weekly__switch">
+          <el-radio-group v-model="metric">
+            <el-radio-button v-for="key in metrics" :key="key" :value="key">{{
+              t(`library.content.${key}`)
+            }}</el-radio-button>
+          </el-radio-group>
+        </div>
+        <template v-if="!loadFailed">
+          <svg
+            v-if="history.length"
+            class="weekly__chart"
+            viewBox="0 0 800 160"
+            role="img"
+            :aria-label="metricLabel(metric)"
+          >
+            <g v-for="tick in chart.ticks" :key="tick.y">
+              <line x1="64" x2="786" :y1="tick.y" :y2="tick.y" stroke="var(--tcrm-color-border)" />
+              <text x="55" :y="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
+            </g>
+            <polyline
+              :points="chart.points.map(point => `${point.x},${point.y}`).join(' ')"
+              fill="none"
               stroke="var(--el-color-primary)"
               stroke-width="2"
-            >
-              <title>
-                {{ weekLabel(point.week) }} · {{ display(point.value, metric === "gmv") }}
-              </title>
-            </circle>
-            <text
-              v-if="i % Math.ceil(chart.points.length / 6) === 0 || i === chart.points.length - 1"
-              :x="point.x"
-              y="152"
-              text-anchor="middle"
-            >
-              {{ point.week.slice(5).replace("-", "/") }}
-            </text>
-          </g>
-        </svg>
-        <p v-else-if="!loading" class="weekly__empty weekly__muted">
-          {{ t("library.weekly.empty") }}
-        </p>
-      </template>
+            />
+            <g v-for="(point, i) in chart.points" :key="point.week">
+              <circle
+                :cx="point.x"
+                :cy="point.y"
+                r="3.5"
+                fill="white"
+                stroke="var(--el-color-primary)"
+                stroke-width="2"
+              >
+                <title>
+                  {{ weekLabel(point.week) }} · {{ display(point.value, metric === "gmv") }}
+                </title>
+              </circle>
+              <text
+                v-if="i % Math.ceil(chart.points.length / 6) === 0 || i === chart.points.length - 1"
+                :x="point.x"
+                y="152"
+                text-anchor="middle"
+              >
+                {{ point.week.slice(5).replace("-", "/") }}
+              </text>
+            </g>
+          </svg>
+          <p v-else-if="!loading" class="weekly__empty weekly__muted">
+            {{ t("library.weekly.empty") }}
+          </p>
+        </template>
+      </div>
       <el-button v-if="loadFailed" @click="load">{{ t("table.retry") }}</el-button>
       <DataTable
         v-else
@@ -393,17 +395,17 @@ async function submit(row: object) {
 .weekly__info h3 {
   margin: 0 0 var(--tcrm-space-2);
   font-size: var(--tcrm-font-size-section);
-  line-height: 24px;
+  line-height: var(--tcrm-line-height-section);
   font-weight: 600;
 }
 .weekly__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
+  gap: var(--tcrm-space-1) var(--tcrm-space-4);
 }
 .weekly__meta + .weekly__meta {
-  margin-top: 4px;
+  margin-top: var(--tcrm-space-1);
 }
 .weekly__metrics {
   display: grid;
@@ -428,7 +430,7 @@ async function submit(row: object) {
 .weekly__metric strong {
   font-variant-numeric: tabular-nums;
   font-size: var(--tcrm-font-size-amount-detail);
-  line-height: 32px;
+  line-height: var(--tcrm-line-height-amount-detail);
   font-weight: 600;
 }
 .weekly__muted,
@@ -438,6 +440,15 @@ async function submit(row: object) {
 .weekly__note,
 .weekly__empty {
   margin: 0;
+}
+.weekly__trend {
+  display: grid;
+  gap: var(--tcrm-space-2);
+  min-width: 0;
+  padding: var(--tcrm-space-3);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-card);
 }
 .weekly__switch {
   display: flex;
@@ -468,7 +479,7 @@ async function submit(row: object) {
 }
 .weekly__error {
   margin: 0;
-  color: #b42318;
+  color: var(--tcrm-color-danger);
 }
 @media (max-width: 575px) {
   .weekly__metrics {
