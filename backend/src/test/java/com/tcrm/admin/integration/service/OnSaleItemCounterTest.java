@@ -13,8 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class OnSaleItemCounterTest {
-  private static final DateTimeFormatter TIME =
-      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+  private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
   private static final LocalDateTime RANGE_END = LocalDateTime.of(2026, 12, 12, 0, 0);
 
   @Test
@@ -61,8 +60,7 @@ class OnSaleItemCounterTest {
     int expected = 19_948 + 10_239 + 2_713 + 1;
 
     AtomicInteger calls = new AtomicInteger();
-    Integer count =
-        new OnSaleItemCounter().count(capped(items, calls), RANGE_END);
+    Integer count = new OnSaleItemCounter().count(capped(items, calls), RANGE_END);
 
     assertThat(count).isEqualTo(expected);
     assertThat(calls.get()).isGreaterThan(1).isLessThan(40);

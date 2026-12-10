@@ -214,12 +214,7 @@ public class WeidianIntegrationService implements ShopIntegrationApi {
         .itemList(
             shopId,
             new WeidianBusinessApi.ItemListRequest(
-                updateEnd,
-                "1",
-                updateStart,
-                1,
-                null,
-                Integer.toString(ON_SALE_PAGE_SIZE)))
+                updateEnd, "1", updateStart, 1, null, Integer.toString(ON_SALE_PAGE_SIZE)))
         .totalNum();
   }
 

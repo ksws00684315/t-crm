@@ -24,11 +24,11 @@ final class OnSaleItemCounter {
    * refresh wait longer; that case fails the request instead of storing a partial count.
    */
   static final int MAX_REQUESTS = 60;
+
   static final LocalDateTime EARLIEST = LocalDateTime.of(2000, 1, 1, 0, 0);
   static final ZoneId WEIDIAN_ZONE = ZoneId.of("Asia/Shanghai");
 
-  private static final DateTimeFormatter TIME =
-      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+  private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
   @FunctionalInterface
   interface TotalQuery {
