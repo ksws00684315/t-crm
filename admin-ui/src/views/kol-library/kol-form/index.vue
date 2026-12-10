@@ -20,7 +20,7 @@ import {
   LIBRARY_AUDIENCE_GENDERS,
   LIBRARY_CATEGORIES,
   LIBRARY_COUNTRIES,
-  LIBRARY_GRADES,
+  LIBRARY_GRADE_GROUPS,
   LIBRARY_LEVELS,
   LIBRARY_OUTREACH_STATUSES,
   LIBRARY_PLATFORMS,
@@ -776,12 +776,18 @@ onMounted(() => {
               </el-form-item>
               <el-form-item :label="t('library.field.grade')" prop="grade">
                 <el-select v-model="form.grade" clearable data-test="grade">
-                  <el-option
-                    v-for="option in LIBRARY_GRADES"
-                    :key="option.value"
-                    :label="libraryOptionLabel('grade', option.value)"
-                    :value="option.value"
-                  />
+                  <el-option-group
+                    v-for="group in LIBRARY_GRADE_GROUPS"
+                    :key="group.key"
+                    :label="t(`library.gradeGroup.${group.key}`)"
+                  >
+                    <el-option
+                      v-for="option in group.options"
+                      :key="option.value"
+                      :label="libraryOptionLabel('grade', option.value)"
+                      :value="option.value"
+                    />
+                  </el-option-group>
                 </el-select>
               </el-form-item>
             </div>
@@ -801,6 +807,7 @@ onMounted(() => {
 
 <style scoped>
 .form-page {
+  container: library-form / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--tcrm-space-4);
@@ -819,7 +826,11 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--tcrm-space-2);
+  gap: var(--tcrm-space-3);
+  padding: var(--tcrm-space-4) var(--tcrm-space-5);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-card);
 }
 .form-page__title {
   margin: 0;
@@ -834,11 +845,17 @@ onMounted(() => {
 .form-card {
   container-type: inline-size;
 }
+.form-card :deep(.el-card__header) {
+  font-size: var(--tcrm-font-size-section);
+  line-height: var(--tcrm-line-height-section);
+  font-weight: 600;
+}
 .form-card__grid,
 .form-card__identity {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: var(--tcrm-space-5);
+  min-width: 0;
 }
 .form-card__identity {
   row-gap: var(--tcrm-space-2);
@@ -886,8 +903,18 @@ onMounted(() => {
 }
 .form-page__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--tcrm-space-2);
-  padding-bottom: var(--tcrm-space-4);
+  padding-block: var(--tcrm-space-3) var(--tcrm-space-4);
+  border-top: 1px solid var(--tcrm-color-border);
+}
+.form-page__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+@container library-form (max-width: 560px) {
+  .form-page__header {
+    padding-inline: var(--tcrm-space-3);
+  }
 }
 </style>

@@ -37,7 +37,7 @@ export type LibraryCategory =
   | "SPORTS_OUTDOOR"
   | "OTHER";
 export type LibraryLevel = "HIGH" | "MEDIUM" | "LOW";
-export type LibraryGrade = "S" | "A" | "B" | "C";
+export type LibraryGrade = "S" | "A" | "B" | "C" | "HEAD" | "MID" | "TAIL" | "LV1" | "LV2" | "LV3";
 export type LibraryOutreachStatus =
   "NOT_CONTACTED" | "EMAIL_SENT" | "REPLIED" | "WHATSAPP_ADDED" | "REJECTED" | "COOPERATING";
 export type LibrarySampleStatus = "NOT_SENT" | "SHIPPED" | "RECEIVED" | "NOT_NEEDED";
@@ -73,6 +73,27 @@ export interface LibraryKolVO {
   grade: LibraryGrade | null;
   outreachStatus: LibraryOutreachStatus;
   followUpOwner: string;
+  profileUrl?: string | null;
+  whatsapp?: string | null;
+  gmail?: string | null;
+  avgViews?: string | null;
+  videoCount?: string | null;
+  engagementRate?: string | null;
+  audienceCountry?: string | null;
+  audienceAgeRange?: LibraryAudienceAge | null;
+  audienceAgeShare?: string | null;
+  audienceGender?: LibraryAudienceGender | null;
+  audienceGenderShare?: string | null;
+  outreachWhatsapp?: string | null;
+  cooperationTerms?: string | null;
+  remark?: string | null;
+  contentCode?: string | null;
+  followUpRemark?: string | null;
+  workbookTier?: string | null;
+  workbookAge?: string | null;
+  workbookCategories?: string | null;
+  workbookOutreach?: string | null;
+  sampleStatus?: LibrarySampleStatus | null;
 }
 
 /** Creator totals of the detail page (requirement 1.2.6 ③); `roi` is null when cost is 0. */
@@ -122,6 +143,13 @@ export interface LibraryKolDetailVO {
   followUpRemark: string | null;
   createTime: string;
   updateTime: string;
+  whatsapp?: string | null;
+  gmail?: string | null;
+  videoCount?: string | null;
+  outreachWhatsapp?: string | null;
+  cooperationTerms?: string | null;
+  contentCode?: string | null;
+  workbookAge?: string | null;
   totals: LibraryTotals;
 }
 
@@ -193,6 +221,24 @@ export function listLibraryKols(query: LibraryKolQuery): Promise<PageResult<Libr
     method: "get",
     url: "/kol-library/kols",
     params: query
+  });
+}
+
+export interface LibraryFollowUpEvent {
+  id: string;
+  recordedAt: string | null;
+  contactDate: string | null;
+  actor: string | null;
+  outreachStatus: LibraryOutreachStatus | null;
+  sampleStatus: LibrarySampleStatus | null;
+  remark: string | null;
+}
+
+export function listLibraryFollowUpEvents(id: string, page: number) {
+  return http.request<PageResult<LibraryFollowUpEvent>>({
+    method: "get",
+    url: `/kol-library/kols/${id}/follow-up-events`,
+    params: { page, size: 20 }
   });
 }
 

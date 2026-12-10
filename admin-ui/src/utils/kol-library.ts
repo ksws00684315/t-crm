@@ -54,7 +54,11 @@ export const LIBRARY_CATEGORIES = options<LibraryCategory>([
   "OTHER"
 ]);
 export const LIBRARY_LEVELS = options<LibraryLevel>(["HIGH", "MEDIUM", "LOW"]);
-export const LIBRARY_GRADES = options<LibraryGrade>(["S", "A", "B", "C"]);
+export const LIBRARY_GRADE_GROUPS = [
+  { key: "letter", options: options<LibraryGrade>(["S", "A", "B", "C"]) },
+  { key: "tier", options: options<LibraryGrade>(["HEAD", "MID", "TAIL"]) },
+  { key: "level", options: options<LibraryGrade>(["LV1", "LV2", "LV3"]) }
+] as const;
 export const LIBRARY_OUTREACH_STATUSES = options<LibraryOutreachStatus>(
   ["NOT_CONTACTED", "EMAIL_SENT", "REPLIED", "WHATSAPP_ADDED", "REJECTED", "COOPERATING"],
   "NOT_CONTACTED"

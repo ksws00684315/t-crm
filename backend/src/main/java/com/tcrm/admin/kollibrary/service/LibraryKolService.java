@@ -10,6 +10,7 @@ import com.tcrm.admin.kollibrary.model.LibraryAudienceAge;
 import com.tcrm.admin.kollibrary.model.LibraryAudienceGender;
 import com.tcrm.admin.kollibrary.model.LibraryCategory;
 import com.tcrm.admin.kollibrary.model.LibraryCountry;
+import com.tcrm.admin.kollibrary.model.LibraryFollowUpEvent;
 import com.tcrm.admin.kollibrary.model.LibraryGrade;
 import com.tcrm.admin.kollibrary.model.LibraryKolContentDO;
 import com.tcrm.admin.kollibrary.model.LibraryKolDO;
@@ -107,12 +108,20 @@ public class LibraryKolService {
             case FOLLOWERS -> "followers";
             case GRADE -> "grade";
           };
-      String sortValue =
-          filter.sortBy() == LibraryKolFilter.SortField.GRADE
-              ? "CASE grade WHEN 'S' THEN 4 WHEN 'A' THEN 3 WHEN 'B' THEN 2 WHEN 'C' THEN 1 END"
-              : column;
-      // Missing values always go last. All SQL expressions are selected from fixed server values.
-      orderedQuery.orderByAsc("CASE WHEN " + column + " IS NULL THEN 1 ELSE 0 END");
+      String sortValue = column;
+      // Keep different grade systems separate. Missing values belong after the supported systems.
+      if (filter.sortBy() == LibraryKolFilter.SortField.GRADE) {
+        orderedQuery.orderByAsc(
+            "CASE WHEN grade IN ('S','A','B','C') THEN 0"
+                + " WHEN grade IN ('HEAD','MID','TAIL') THEN 1"
+                + " WHEN grade IN ('LV1','LV2','LV3') THEN 2 ELSE 3 END");
+        sortValue =
+            "CASE grade WHEN 'S' THEN 4 WHEN 'A' THEN 3 WHEN 'B' THEN 2 WHEN 'C' THEN 1"
+                + " WHEN 'HEAD' THEN 3 WHEN 'MID' THEN 2 WHEN 'TAIL' THEN 1"
+                + " WHEN 'LV3' THEN 3 WHEN 'LV2' THEN 2 WHEN 'LV1' THEN 1 END";
+      } else {
+        orderedQuery.orderByAsc("CASE WHEN followers IS NULL THEN 1 ELSE 0 END");
+      }
       orderedQuery.orderBy(true, filter.sortOrder() == LibraryKolFilter.SortOrder.ASC, sortValue);
     }
     query.orderByDesc(LibraryKolDO::getUpdateTime, LibraryKolDO::getId);
@@ -136,9 +145,18 @@ public class LibraryKolService {
    */
   @Transactional(rollbackFor = Exception.class)
   public LibraryKolDTO.Detail create(LibraryKolCommand command) {
+    return createFromWorkbook(command, null);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  LibraryKolDTO.Detail createFromWorkbook(
+      LibraryKolCommand command, LibraryKolWorkbook.ProfileFields fields) {
     LibraryKolDO row = new LibraryKolDO();
     // The company column is filled by the tenant interceptor on insert (ADR-014), as elsewhere.
     applyProfile(row, command, true);
+    if (fields != null) {
+      fields.applyTo(row);
+    }
     // The pre-check answers the common duplicate with the existing creator. The insert then runs
     // on its own: after a unique violation PostgreSQL aborts the whole transaction, so the existing
     // row has to be read BEFORE the insert, not after a failed one.
@@ -167,12 +185,26 @@ public class LibraryKolService {
   @Transactional(rollbackFor = Exception.class)
   public LibraryKolDTO.Detail update(Long id, LibraryKolCommand command) {
     LibraryKolDO row = require(id);
+    String previousCategories = row.getCategories();
     applyProfile(row, command, false);
     Optional<LibraryKolDO> previous = existing(row);
     requireUnique(row, id);
     LambdaUpdateWrapper<LibraryKolDO> update =
         new LambdaUpdateWrapper<LibraryKolDO>().eq(LibraryKolDO::getId, id);
     setColumns(update, row);
+    if (row.getGrade() != null) {
+      update.set(LibraryKolDO::getWorkbookTier, null);
+    }
+    if (row.getAudienceAgeRange() != null) {
+      update.set(LibraryKolDO::getWorkbookAge, null);
+    }
+    if (!Objects.equals(previousCategories, row.getCategories())) {
+      update.set(LibraryKolDO::getWorkbookCategories, null);
+    }
+    if (!blank(command.outreachStatus())
+        && row.getOutreachStatus() != LibraryOutreachStatus.NOT_CONTACTED) {
+      update.set(LibraryKolDO::getWorkbookOutreach, null);
+    }
     update
         .set(LibraryKolDO::getUpdateBy, current.id())
         .set(LibraryKolDO::getUpdateTime, Instant.now());
@@ -196,7 +228,7 @@ public class LibraryKolService {
   /** Follow-up dialog: only the six follow-up fields change. */
   @Transactional(rollbackFor = Exception.class)
   public LibraryKolDTO.Detail updateFollowUp(Long id, LibraryFollowUpCommand command) {
-    require(id);
+    LibraryKolDO row = require(id);
     LibraryOutreachStatus outreach =
         required(
             LibraryOutreachStatus.class,
@@ -205,11 +237,15 @@ public class LibraryKolService {
     LibrarySampleStatus sample =
         required(
             LibrarySampleStatus.class, command.sampleStatus(), ErrorCode.COMMON_VALIDATION_FAILED);
+    var actor = current.user();
+    Instant now = Instant.now();
+    String remark = text(command.followUpRemark(), 1000);
     kols.update(
         null,
         new LambdaUpdateWrapper<LibraryKolDO>()
             .eq(LibraryKolDO::getId, id)
             .set(LibraryKolDO::getOutreachStatus, outreach)
+            .set(row.getOutreachStatus() != outreach, LibraryKolDO::getWorkbookOutreach, null)
             .set(LibraryKolDO::getLastContactDate, command.lastContactDate())
             .set(LibraryKolDO::getSampleStatus, sample)
             .set(
@@ -217,10 +253,25 @@ public class LibraryKolService {
                 optional(LibrarySampleType.class, command.sampleType()))
             .set(LibraryKolDO::getTrackingNo, strip(command.trackingNo()))
             .set(LibraryKolDO::getSampleDate, command.sampleDate())
-            .set(LibraryKolDO::getFollowUpRemark, text(command.followUpRemark(), 1000))
-            .set(LibraryKolDO::getUpdateBy, current.id())
-            .set(LibraryKolDO::getUpdateTime, Instant.now()));
+            .set(LibraryKolDO::getFollowUpRemark, remark)
+            .set(LibraryKolDO::getUpdateBy, actor.id())
+            .set(LibraryKolDO::getUpdateTime, now));
+    kols.addFollowUpEvent(
+        row.getTenantId(),
+        id,
+        now,
+        command.lastContactDate(),
+        actor.nickname(),
+        outreach.name(),
+        sample.name(),
+        remark);
     return get(id);
+  }
+
+  public PageResult<LibraryFollowUpEvent> followUpEvents(Long id, int page, int size) {
+    LibraryKolDO row = require(id);
+    var events = kols.followUpEvents(new Page<>(page, size), row.getTenantId(), id);
+    return new PageResult<>(events.getRecords(), events.getTotal(), page, size);
   }
 
   /** Soft-deletes the creator and all of its content records. Super administrators only. */
@@ -314,7 +365,12 @@ public class LibraryKolService {
     row.setContentQuality(optional(LibraryLevel.class, command.contentQuality()));
     row.setSalesPotential(optional(LibraryLevel.class, command.salesPotential()));
     row.setCooperationAttitude(optional(LibraryLevel.class, command.cooperationAttitude()));
-    row.setGrade(optional(LibraryGrade.class, command.grade()));
+    String grade = strip(command.grade());
+    row.setGrade(
+        grade == null
+            ? null
+            : LibraryGrade.parse(grade)
+                .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED)));
     row.setTags(tags(command.tags()));
     row.setRemark(text(command.remark(), 1000));
     // Optional since 2026-11-10: a new creator starts as "not contacted", an edit keeps the value.
@@ -444,7 +500,28 @@ public class LibraryKolService {
         LibraryJson.read(row.getCategories()),
         row.getGrade() == null ? null : row.getGrade().name(),
         row.getOutreachStatus() == null ? null : row.getOutreachStatus().name(),
-        row.getFollowUpOwner());
+        row.getFollowUpOwner(),
+        row.getProfileUrl(),
+        row.getAvgViews(),
+        row.getEngagementRate(),
+        row.getAudienceCountry(),
+        row.getAudienceAgeRange() == null ? null : row.getAudienceAgeRange().name(),
+        row.getAudienceAgeShare(),
+        row.getAudienceGender() == null ? null : row.getAudienceGender().name(),
+        row.getAudienceGenderShare(),
+        row.getRemark(),
+        row.getFollowUpRemark(),
+        row.getWhatsapp(),
+        row.getGmail(),
+        row.getVideoCount(),
+        row.getOutreachWhatsapp(),
+        row.getCooperationTerms(),
+        row.getContentCode(),
+        row.getWorkbookTier(),
+        row.getWorkbookAge(),
+        row.getWorkbookCategories(),
+        row.getWorkbookOutreach(),
+        row.getSampleStatus() == null ? null : row.getSampleStatus().name());
   }
 
   static LibraryKolDTO.Detail toDetail(LibraryKolDO row, LibraryMetrics.Totals totals) {
@@ -492,6 +569,13 @@ public class LibraryKolService {
         row.getFollowUpRemark(),
         row.getCreateTime(),
         row.getUpdateTime(),
+        row.getWhatsapp(),
+        row.getGmail(),
+        row.getVideoCount(),
+        row.getOutreachWhatsapp(),
+        row.getCooperationTerms(),
+        row.getContentCode(),
+        row.getWorkbookAge(),
         dtoTotals);
   }
 

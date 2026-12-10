@@ -40,6 +40,13 @@ public record LibraryKolDetailVO(
     String followUpRemark,
     Instant createTime,
     Instant updateTime,
+    String whatsapp,
+    String gmail,
+    Long videoCount,
+    String outreachWhatsapp,
+    String cooperationTerms,
+    String contentCode,
+    String workbookAge,
     TotalsVO totals) {
 
   /**
@@ -92,6 +99,13 @@ public record LibraryKolDetailVO(
         dto.followUpRemark(),
         dto.createTime(),
         dto.updateTime(),
+        dto.whatsapp(),
+        dto.gmail(),
+        dto.videoCount(),
+        dto.outreachWhatsapp(),
+        dto.cooperationTerms(),
+        dto.contentCode(),
+        dto.workbookAge(),
         new TotalsVO(
             t.contentCount(),
             t.clicks(),

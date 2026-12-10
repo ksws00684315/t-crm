@@ -105,6 +105,106 @@ public class LibraryKolDO extends BaseEntity {
   @TableField(updateStrategy = FieldStrategy.ALWAYS)
   private String followUpRemark;
 
+  private String whatsapp;
+
+  private String gmail;
+
+  private Long videoCount;
+
+  private String outreachWhatsapp;
+
+  private String cooperationTerms;
+
+  private String contentCode;
+
+  private String workbookTier;
+
+  private String workbookAge;
+
+  private String workbookCategories;
+
+  private String workbookOutreach;
+
+  public String getWhatsapp() {
+    return whatsapp;
+  }
+
+  public void setWhatsapp(String value) {
+    this.whatsapp = value;
+  }
+
+  public String getGmail() {
+    return gmail;
+  }
+
+  public void setGmail(String value) {
+    this.gmail = value;
+  }
+
+  public Long getVideoCount() {
+    return videoCount;
+  }
+
+  public void setVideoCount(Long value) {
+    this.videoCount = value;
+  }
+
+  public String getOutreachWhatsapp() {
+    return outreachWhatsapp;
+  }
+
+  public void setOutreachWhatsapp(String value) {
+    this.outreachWhatsapp = value;
+  }
+
+  public String getCooperationTerms() {
+    return cooperationTerms;
+  }
+
+  public void setCooperationTerms(String value) {
+    this.cooperationTerms = value;
+  }
+
+  public String getContentCode() {
+    return contentCode;
+  }
+
+  public void setContentCode(String value) {
+    this.contentCode = value;
+  }
+
+  public String getWorkbookTier() {
+    return workbookTier;
+  }
+
+  public void setWorkbookTier(String value) {
+    this.workbookTier = value;
+  }
+
+  public String getWorkbookAge() {
+    return workbookAge;
+  }
+
+  public void setWorkbookAge(String value) {
+    this.workbookAge = value;
+  }
+
+  public String getWorkbookCategories() {
+    return workbookCategories;
+  }
+
+  public void setWorkbookCategories(String value) {
+    this.workbookCategories = value;
+  }
+
+  public String getWorkbookOutreach() {
+    return workbookOutreach;
+  }
+
+  public void setWorkbookOutreach(String value) {
+    this.workbookOutreach = value;
+  }
+
   public Long getTenantId() {
     return tenantId;
   }

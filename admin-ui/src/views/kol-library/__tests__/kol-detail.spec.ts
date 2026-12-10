@@ -116,11 +116,56 @@ describe("library creator detail", () => {
     vi.clearAllMocks();
     vi.mocked(libraryApi.getLibraryKol).mockResolvedValue(profile);
     vi.mocked(libraryApi.listLibraryContents).mockResolvedValue([content]);
+    vi.mocked(libraryApi.listLibraryFollowUpEvents).mockResolvedValue({
+      items: [
+        {
+          id: "1",
+          recordedAt: "2026-12-10T09:00:00Z",
+          contactDate: null,
+          actor: "Amy",
+          outreachStatus: "REPLIED",
+          sampleStatus: "SHIPPED",
+          remark: "已确认地址"
+        }
+      ],
+      total: "1",
+      page: 1,
+      size: 20
+    });
+  });
+
+  it("shows imported fields in their profile groups and uses the original audience age", async () => {
+    vi.mocked(libraryApi.getLibraryKol).mockResolvedValue({
+      ...profile,
+      whatsapp: "+1 555 0100",
+      gmail: "demo.creator@example.com",
+      videoCount: "1200",
+      outreachWhatsapp: "@demo.owner",
+      cooperationTerms: "仅寄送试用装",
+      contentCode: "DEMO-001",
+      audienceAgeRange: null,
+      workbookAge: "20-25",
+      audienceAgeShare: "55.0000"
+    });
+    const { wrapper } = await mountDetail();
+    for (const value of ["+1 555 0100", "demo.creator@example.com", "1,200", "DEMO-001"]) {
+      expect(wrapper.get('[data-test="group-basic"]').text()).toContain(value);
+    }
+    expect(wrapper.get('[data-test="group-followUp"]').text()).toContain("@demo.owner");
+    expect(wrapper.get('[data-test="group-followUp"]').text()).toContain("仅寄送试用装");
+    expect(wrapper.get('[data-test="group-audience"]').text()).toContain("20-25（55%）");
+    expect(wrapper.text().split("20-25（55%）")).toHaveLength(3);
+    wrapper.unmount();
   });
 
   it("loads the contents after the profile, so the table is filled on a fresh page", async () => {
     const { wrapper } = await mountDetail();
     expect(libraryApi.getLibraryKol).toHaveBeenCalledWith("11");
+    expect(libraryApi.listLibraryFollowUpEvents).toHaveBeenCalledWith("11", 1);
+    expect(wrapper.get(".follow-up-timeline").text()).toContain("已确认地址");
+    expect(wrapper.get('[data-test="group-shipping"]').text()).toContain("寄样单号");
+    expect(wrapper.get('[data-test="detail-quality"]').text()).toContain("内容质量");
+
     // Without waiting for the profile the contents were skipped and never asked for again.
     expect(libraryApi.listLibraryContents).toHaveBeenCalledWith("11");
     wrapper.unmount();

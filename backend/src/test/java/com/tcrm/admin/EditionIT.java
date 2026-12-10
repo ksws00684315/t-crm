@@ -96,6 +96,7 @@ class EditionIT {
   @BeforeEach
   void prepare() throws Exception {
     jdbc.update("DELETE FROM crm_library_kol_content");
+    jdbc.update("DELETE FROM crm_library_follow_up_event");
     jdbc.update("DELETE FROM crm_library_kol");
     jdbc.update("DELETE FROM crm_kol_bd_transfer");
     jdbc.update("DELETE FROM crm_kol_bd_history");

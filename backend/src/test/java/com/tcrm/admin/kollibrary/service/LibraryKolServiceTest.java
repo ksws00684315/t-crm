@@ -2,9 +2,13 @@ package com.tcrm.admin.kollibrary.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +22,7 @@ import com.tcrm.admin.kollibrary.model.LibraryKolContentDO;
 import com.tcrm.admin.kollibrary.model.LibraryKolDO;
 import com.tcrm.admin.kollibrary.model.LibraryOutreachStatus;
 import com.tcrm.admin.kollibrary.model.LibraryPlatform;
+import com.tcrm.admin.security.api.AccountDTO;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
@@ -27,6 +32,8 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /** Profile rules of the 2026-11-10 form revision (requirement 1.2.6 ①, task 146 §2.1). */
 class LibraryKolServiceTest {
@@ -40,8 +47,8 @@ class LibraryKolServiceTest {
 
   private final LibraryKolMapper kols = mock(LibraryKolMapper.class);
   private final LibraryKolContentMapper contents = mock(LibraryKolContentMapper.class);
-  private final LibraryKolService service =
-      new LibraryKolService(kols, contents, mock(CurrentUserContext.class));
+  private final CurrentUserContext current = mock(CurrentUserContext.class);
+  private final LibraryKolService service = new LibraryKolService(kols, contents, current);
 
   private static LibraryKolCommand command(
       Long followers,
@@ -175,6 +182,32 @@ class LibraryKolServiceTest {
 
   @Test
   @SuppressWarnings("unchecked")
+  void shouldExcludeImportedAgeAndGradeFromTheUpdate_whenSelectionsAreBlank() {
+    LibraryKolDO row = new LibraryKolDO();
+    row.setId(7L);
+    row.setCategories("[]");
+    row.setWorkbookAge("20-25");
+    row.setWorkbookTier("Legacy grade");
+    when(kols.selectById(7L)).thenReturn(row);
+    when(contents.selectList(any())).thenReturn(List.of());
+    var command = mock(LibraryKolCommand.class, delegatesTo(valid()));
+    doReturn("").when(command).grade();
+    doReturn(" ").when(command).audienceAgeRange();
+    try (var transaction = mockStatic(TransactionAspectSupport.class)) {
+      transaction
+          .when(TransactionAspectSupport::currentTransactionStatus)
+          .thenReturn(mock(TransactionStatus.class));
+      service.update(7L, command);
+    }
+
+    ArgumentCaptor<Wrapper<LibraryKolDO>> update = ArgumentCaptor.forClass(Wrapper.class);
+    verify(kols).update(isNull(), update.capture());
+    var wrapper = (LambdaUpdateWrapper<LibraryKolDO>) update.getValue();
+    assertThat(wrapper.getSqlSet()).doesNotContain("workbook_age", "workbook_tier");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
   void shouldWriteTheFollowUpRemark_fromTheFollowUpDialog() {
     LibraryKolDO row = new LibraryKolDO();
     row.setId(7L);
@@ -182,6 +215,12 @@ class LibraryKolServiceTest {
     row.setTags("[]");
     when(kols.selectById(7L)).thenReturn(row);
     when(contents.selectList(any())).thenReturn(List.of());
+
+    row.setTenantId(9L);
+    var actor = mock(AccountDTO.class);
+    when(actor.id()).thenReturn(12L);
+    when(actor.nickname()).thenReturn("Amy");
+    when(current.user()).thenReturn(actor);
 
     service.updateFollowUp(
         7L,
@@ -199,5 +238,15 @@ class LibraryKolServiceTest {
     var wrapper = (LambdaUpdateWrapper<LibraryKolDO>) update.getValue();
     assertThat(wrapper.getSqlSet()).contains("follow_up_remark", "sample_type");
     assertThat(wrapper.getParamNameValuePairs()).containsValue("ship by friday");
+    verify(kols)
+        .addFollowUpEvent(
+            eq(9L),
+            eq(7L),
+            any(),
+            eq(LocalDate.of(2026, 11, 5)),
+            eq("Amy"),
+            eq("COOPERATING"),
+            eq("SHIPPED"),
+            eq("ship by friday"));
   }
 }

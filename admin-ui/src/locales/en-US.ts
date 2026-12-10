@@ -1334,7 +1334,7 @@ const enUS: MessageSchema = {
       upload: "Upload workbook",
       title: "Import creators",
       guide:
-        "On the Creators sheet, fill one creator per column starting in column B. An existing platform and creator ID are reported as a duplicate.",
+        "On the Creator profiles sheet, enter one creator per row starting at row 3. An existing platform and creator ID are reported as a duplicate.",
       rules: "Fill in the highlighted fields. Use .xlsx, up to 200 creators and 2 MB.",
       file: "Choose Excel workbook",
       submit: "Import",
@@ -1350,6 +1350,19 @@ const enUS: MessageSchema = {
       audience: "Audience profile",
       status: "Current status",
       engagementRate: "Engagement rate"
+    },
+    detailLayout: {
+      shipping: "Sample delivery",
+      gradeBadge: "Grade {grade}",
+      profileContact: "Profile and contact",
+      qualityAssessment: "Content quality and cooperation",
+      audience: "Audience profile",
+      ownerSample: "Owner / sample status",
+      title: "Follow-up activity",
+      add: "Add follow-up",
+      created: "Creator profile created",
+      legacy: "Previous follow-up",
+      more: "Load more"
     },
     updateFollowUp: "Update follow-up",
     view: "View",
@@ -1368,6 +1381,16 @@ const enUS: MessageSchema = {
     contentDeleted: "Content record deleted",
     duplicate: "This creator was already entered by {owner}.",
     addTag: "Add tag",
+    followUpAction: "Follow up",
+    overviewColumns: {
+      creator: "Creator",
+      platformSite: "Platform / site",
+      followers: "Followers",
+      engagementRate: "Engagement rate",
+      categories: "Content categories",
+      status: "Outreach and samples",
+      grade: "Grade"
+    },
     column: {
       kol: "Creator / ID",
       platform: "Platform",
@@ -1435,6 +1458,12 @@ const enUS: MessageSchema = {
       trackingNo: "Sample tracking number",
       sampleDate: "Sample date",
       sampleType: "Sample type",
+      whatsapp: "WhatsApp",
+      gmail: "Gmail",
+      videoCount: "Video count",
+      outreachWhatsapp: "Outreach WhatsApp",
+      cooperationTerms: "Cooperation terms",
+      contentCode: "Video content code",
       libraryEntryDate: "Added to library",
       followUpRemark: "Follow-up notes"
     },
@@ -1548,7 +1577,18 @@ const enUS: MessageSchema = {
       MEDIUM: "Medium",
       LOW: "Low"
     },
+    gradeGroup: {
+      letter: "Letter grades",
+      tier: "Creator tiers",
+      level: "LV levels"
+    },
     grade: {
+      HEAD: "Head-tier creator",
+      MID: "Mid-tier creator",
+      TAIL: "Tail-tier creator",
+      LV1: "LV 1",
+      LV2: "LV 2",
+      LV3: "LV 3",
       S: "S",
       A: "A",
       B: "B",

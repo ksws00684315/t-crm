@@ -1250,7 +1250,7 @@ const zhCN = {
       upload: "上传表格",
       title: "批量导入达人",
       guide:
-        "请在 Excel 模板的「达人导入」工作表从 B 列开始填写，每位达人占一列。平台和达人 ID 已存在时会提示重复。",
+        "请在 Excel 模板的「达人主档」工作表从第 3 行开始填写，每行一位达人。平台和达人 ID 已存在时会提示重复。",
       rules: "请填写高亮字段。支持 .xlsx，最多 200 位达人、2 MB。",
       file: "选择 Excel 表格",
       submit: "开始导入",
@@ -1266,6 +1266,19 @@ const zhCN = {
       audience: "粉丝画像",
       status: "当前状态",
       engagementRate: "互动率"
+    },
+    detailLayout: {
+      shipping: "寄样物流信息",
+      gradeBadge: "{grade} 级达人",
+      profileContact: "基础与联络信息",
+      qualityAssessment: "内容质量与合作评估",
+      audience: "主力受众画像",
+      ownerSample: "当前负责人 / 寄样状态",
+      title: "跟进动态记录",
+      add: "新增跟进",
+      created: "创建达人档案并入库",
+      legacy: "已有跟进记录",
+      more: "加载更多"
     },
     updateFollowUp: "更新跟进",
     view: "查看",
@@ -1283,6 +1296,16 @@ const zhCN = {
     contentDeleted: "内容记录已删除",
     duplicate: "该达人已由 {owner} 录入。",
     addTag: "添加标签",
+    followUpAction: "跟进",
+    overviewColumns: {
+      creator: "达人信息",
+      platformSite: "平台 / 站点",
+      followers: "粉丝数",
+      engagementRate: "互动率",
+      categories: "内容类目",
+      status: "建联与寄样状态",
+      grade: "分级"
+    },
     column: {
       kol: "达人名/ID",
       platform: "平台",
@@ -1351,6 +1374,12 @@ const zhCN = {
       trackingNo: "寄样单号",
       sampleDate: "寄样日期",
       sampleType: "样品类型",
+      whatsapp: "WhatsApp",
+      gmail: "Gmail",
+      videoCount: "视频数量",
+      outreachWhatsapp: "建联 WhatsApp",
+      cooperationTerms: "合作条件备注",
+      contentCode: "视频内容 CODE",
       libraryEntryDate: "达人入库时间",
       followUpRemark: "跟进备注"
     },
@@ -1464,7 +1493,18 @@ const zhCN = {
       MEDIUM: "中",
       LOW: "低"
     },
+    gradeGroup: {
+      letter: "字母分级",
+      tier: "达人层级",
+      level: "LV 等级"
+    },
     grade: {
+      HEAD: "头部达人",
+      MID: "腰部达人",
+      TAIL: "尾部达人",
+      LV1: "LV 1",
+      LV2: "LV 2",
+      LV3: "LV 3",
       S: "S",
       A: "A",
       B: "B",

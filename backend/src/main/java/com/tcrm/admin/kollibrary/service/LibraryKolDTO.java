@@ -5,10 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
-/**
- * A library creator as the list shows it (requirement 1.2.5 ②): the basic data and status of the
- * list columns only (2026-11-10), no content counts or totals.
- */
+/** Creator profile fields displayed in the paginated library list. */
 public record LibraryKolDTO(
     Long id,
     String platform,
@@ -19,7 +16,28 @@ public record LibraryKolDTO(
     List<String> categories,
     String grade,
     String outreachStatus,
-    String followUpOwner) {
+    String followUpOwner,
+    String profileUrl,
+    Long avgViews,
+    BigDecimal engagementRate,
+    String audienceCountry,
+    String audienceAgeRange,
+    BigDecimal audienceAgeShare,
+    String audienceGender,
+    BigDecimal audienceGenderShare,
+    String remark,
+    String followUpRemark,
+    String whatsapp,
+    String gmail,
+    Long videoCount,
+    String outreachWhatsapp,
+    String cooperationTerms,
+    String contentCode,
+    String workbookTier,
+    String workbookAge,
+    String workbookCategories,
+    String workbookOutreach,
+    String sampleStatus) {
 
   /** Creator totals of the detail page (requirement 1.2.6 ③). */
   public record Totals(
@@ -67,5 +85,12 @@ public record LibraryKolDTO(
       String followUpRemark,
       Instant createTime,
       Instant updateTime,
+      String whatsapp,
+      String gmail,
+      Long videoCount,
+      String outreachWhatsapp,
+      String cooperationTerms,
+      String contentCode,
+      String workbookAge,
       Totals totals) {}
 }

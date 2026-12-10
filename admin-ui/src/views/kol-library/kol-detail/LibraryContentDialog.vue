@@ -357,7 +357,9 @@ async function submit(): Promise<void> {
   margin-bottom: 0;
 }
 .content-record {
-  --content-label-width: 10rem;
+  --content-label-width: min(36%, 10rem);
+  display: grid;
+  gap: var(--tcrm-space-3);
   color: var(--tcrm-color-text);
   font-size: var(--tcrm-font-size-body);
   line-height: var(--tcrm-line-height-body);
@@ -370,11 +372,10 @@ async function submit(): Promise<void> {
 }
 .content-record__group--header {
   background: var(--tcrm-color-page);
-  border-radius: var(--tcrm-radius-card);
 }
-.content-record__group--numbers,
-.content-record__group--notes {
-  border-top: 1px solid var(--tcrm-color-border);
+.content-record__group {
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
 }
 .content-record__field {
   display: grid;

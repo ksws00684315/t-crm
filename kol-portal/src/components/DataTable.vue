@@ -803,6 +803,8 @@ function canMove(index: number, delta: -1 | 1): boolean {
   display: block !important;
   height: 6px;
   opacity: 1 !important;
+  /* Body cells paint a stacking context. Keep the bar above overflowing cell content. */
+  z-index: calc(var(--el-table-index, 1) + 4);
 }
 .data-table :deep(.el-scrollbar__bar.is-horizontal > div) {
   background: color-mix(in srgb, var(--tcrm-color-text-secondary) 40%, transparent);
@@ -815,11 +817,12 @@ function canMove(index: number, delta: -1 | 1): boolean {
 }
 /* The pinned action column covers whatever scrolls beneath it. While columns stay hidden to the
    right, fade the covered strip and mark it with an ellipsis so a clipped amount cannot read as a
-   complete value. */
+   complete value. Body cells only: the same fade on the header covers the previous column's
+   resize gutter, so a bordered header loses its drag bar exactly when the row overflows. */
 .data-table
-  :deep(.el-table.is-scrolling-left .el-table-fixed-column--right.is-first-column)::before,
+  :deep(.el-table.is-scrolling-left td.el-table-fixed-column--right.is-first-column)::before,
 .data-table
-  :deep(.el-table.is-scrolling-middle .el-table-fixed-column--right.is-first-column)::before {
+  :deep(.el-table.is-scrolling-middle td.el-table-fixed-column--right.is-first-column)::before {
   content: "…";
   display: flex;
   align-items: center;
@@ -827,22 +830,13 @@ function canMove(index: number, delta: -1 | 1): boolean {
   left: -24px;
   width: 24px;
   overflow: hidden;
+  pointer-events: none;
   color: var(--tcrm-color-text-secondary);
   background: linear-gradient(to right, transparent, var(--tcrm-color-card) 70%);
 }
 .data-table
-  :deep(
-    .el-table .el-table__header-wrapper th.el-table-fixed-column--right.is-first-column
-  )::before {
-  background: linear-gradient(to right, transparent, var(--tcrm-color-table-header) 70%);
-}
-.data-table
-  :deep(
-    .el-table.is-legacy-order
-      .el-table__header-wrapper
-      th.el-table-fixed-column--right.is-first-column
-  )::before {
-  background: linear-gradient(to right, transparent, var(--tcrm-color-muted) 70%);
+  :deep(.el-table__header-wrapper th.el-table-fixed-column--right.is-first-column)::before {
+  content: none;
 }
 .data-table :deep(.el-table .el-table__cell) {
   padding-block: var(--tcrm-space-4);
