@@ -30,7 +30,7 @@ public record LibraryKolRequest(
     @Size(max = 8) String contentQuality,
     @Size(max = 8) String salesPotential,
     @Size(max = 8) String cooperationAttitude,
-    @Size(max = 4) String grade,
+    @Size(max = 64) String grade,
     List<@Size(max = 20) String> tags,
     @Size(max = 1000) String remark,
     @Size(max = 16) String outreachStatus,

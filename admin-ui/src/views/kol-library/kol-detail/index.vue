@@ -20,6 +20,7 @@ import { formatAmountWithCurrency } from "@/utils/format";
 import { libraryOptionLabel, outreachTagType, sampleTagType } from "@/utils/kol-library";
 import { notifyError } from "@/utils/notify";
 import { libraryAbilities } from "@/utils/permission";
+import LibraryGradeTag from "../LibraryGradeTag.vue";
 import LibraryWeeklyDrawer from "./LibraryWeeklyDrawer.vue";
 import LibraryContentDialog from "./LibraryContentDialog.vue";
 import LibraryFollowUpDialog from "./LibraryFollowUpDialog.vue";
@@ -529,19 +530,7 @@ onMounted(() => {
                   <h1 class="header-card__name" data-test="detail-name">
                     {{ detail.displayName }}
                   </h1>
-                  <el-tag
-                    v-if="detail.grade"
-                    size="small"
-                    :type="
-                      detail.grade === 'S' ? 'warning' : detail.grade === 'B' ? 'success' : 'info'
-                    "
-                    :class="{ 'summary-grade--a': detail.grade === 'A' }"
-                    class="summary-grade"
-                  >
-                    {{
-                      t("library.detailLayout.gradeBadge", { grade: option("grade", detail.grade) })
-                    }}
-                  </el-tag>
+                  <LibraryGradeTag v-if="detail.grade" :grade="detail.grade" expanded />
                   <el-tag
                     v-if="detail.outreachStatus"
                     round
@@ -882,14 +871,6 @@ onMounted(() => {
 }
 .header-card__meta {
   margin-top: var(--tcrm-space-1);
-}
-.summary-grade {
-  font-weight: 600;
-}
-.summary-grade--a {
-  --el-tag-text-color: #7839c6;
-  --el-tag-bg-color: color-mix(in srgb, var(--el-tag-text-color) 8%, var(--tcrm-color-card));
-  --el-tag-border-color: color-mix(in srgb, var(--el-tag-text-color) 19%, var(--tcrm-color-card));
 }
 .summary-outreach :deep(.el-tag__content)::before {
   content: "";

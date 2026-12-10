@@ -94,7 +94,8 @@ class LibraryKolWorkbookTest {
     assertThat(command.getValue().audienceGenderShare()).isEqualByComparingTo(new BigDecimal("55"));
     assertThat(command.getValue().categories())
         .containsExactly("SPORTS_OUTDOOR", "FASHION_ACCESSORIES");
-    assertThat(extra.getValue().workbookTier()).isEqualTo("头部达人");
+    assertThat(command.getValue().grade()).isEqualTo("HEAD");
+    assertThat(extra.getValue().workbookTier()).isNull();
     assertThat(extra.getValue().workbookAge()).isEqualTo("20-25");
     assertThat(extra.getValue().workbookCategories()).isEqualTo("健身运动,时尚穿搭,自定义垂类");
     assertThat(extra.getValue().videoCount()).isEqualTo(420L);

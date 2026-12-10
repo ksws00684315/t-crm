@@ -1571,7 +1571,18 @@ const enUS: MessageSchema = {
       MEDIUM: "Medium",
       LOW: "Low"
     },
+    gradeGroup: {
+      letter: "Letter grades",
+      tier: "Creator tiers",
+      level: "LV levels"
+    },
     grade: {
+      HEAD: "Head-tier creator",
+      MID: "Mid-tier creator",
+      TAIL: "Tail-tier creator",
+      LV1: "LV 1",
+      LV2: "LV 2",
+      LV3: "LV 3",
       S: "S",
       A: "A",
       B: "B",

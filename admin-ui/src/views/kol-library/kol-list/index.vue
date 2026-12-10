@@ -30,6 +30,7 @@ import {
 import { notifyError } from "@/utils/notify";
 import { libraryAbilities } from "@/utils/permission";
 import { readPageSize } from "@/utils/table-prefs";
+import LibraryGradeTag from "../LibraryGradeTag.vue";
 import LibraryFollowUpDialog from "../kol-detail/LibraryFollowUpDialog.vue";
 
 defineOptions({ name: "LibraryKolListPage" });
@@ -553,17 +554,7 @@ onMounted(load);
         </div>
       </template>
       <template #cell-grade="{ row }">
-        <el-tag
-          v-if="asKol(row).grade"
-          class="kol-grade"
-          :class="{ 'tag-purple': asKol(row).grade === 'A' }"
-          size="small"
-          :type="
-            asKol(row).grade === 'S' ? 'warning' : asKol(row).grade === 'B' ? 'success' : 'info'
-          "
-        >
-          {{ libraryOptionLabel("grade", asKol(row).grade) }}
-        </el-tag>
+        <LibraryGradeTag v-if="asKol(row).grade" :grade="asKol(row).grade!" class="kol-grade" />
         <span v-else>{{ asKol(row).workbookTier || "—" }}</span>
       </template>
       <template #actions="{ row }">
@@ -648,8 +639,7 @@ onMounted(load);
   color: var(--tcrm-color-danger);
 }
 .followers-value,
-.engagement-value,
-.kol-grade {
+.engagement-value {
   font-weight: 600;
 }
 .engagement-value {

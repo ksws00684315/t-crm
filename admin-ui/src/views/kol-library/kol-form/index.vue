@@ -20,7 +20,7 @@ import {
   LIBRARY_AUDIENCE_GENDERS,
   LIBRARY_CATEGORIES,
   LIBRARY_COUNTRIES,
-  LIBRARY_GRADES,
+  LIBRARY_GRADE_GROUPS,
   LIBRARY_LEVELS,
   LIBRARY_OUTREACH_STATUSES,
   LIBRARY_PLATFORMS,
@@ -776,12 +776,18 @@ onMounted(() => {
               </el-form-item>
               <el-form-item :label="t('library.field.grade')" prop="grade">
                 <el-select v-model="form.grade" clearable data-test="grade">
-                  <el-option
-                    v-for="option in LIBRARY_GRADES"
-                    :key="option.value"
-                    :label="libraryOptionLabel('grade', option.value)"
-                    :value="option.value"
-                  />
+                  <el-option-group
+                    v-for="group in LIBRARY_GRADE_GROUPS"
+                    :key="group.key"
+                    :label="t(`library.gradeGroup.${group.key}`)"
+                  >
+                    <el-option
+                      v-for="option in group.options"
+                      :key="option.value"
+                      :label="libraryOptionLabel('grade', option.value)"
+                      :value="option.value"
+                    />
+                  </el-option-group>
                 </el-select>
               </el-form-item>
             </div>

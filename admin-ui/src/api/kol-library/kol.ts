@@ -37,7 +37,7 @@ export type LibraryCategory =
   | "SPORTS_OUTDOOR"
   | "OTHER";
 export type LibraryLevel = "HIGH" | "MEDIUM" | "LOW";
-export type LibraryGrade = "S" | "A" | "B" | "C";
+export type LibraryGrade = "S" | "A" | "B" | "C" | "HEAD" | "MID" | "TAIL" | "LV1" | "LV2" | "LV3";
 export type LibraryOutreachStatus =
   "NOT_CONTACTED" | "EMAIL_SENT" | "REPLIED" | "WHATSAPP_ADDED" | "REJECTED" | "COOPERATING";
 export type LibrarySampleStatus = "NOT_SENT" | "SHIPPED" | "RECEIVED" | "NOT_NEEDED";

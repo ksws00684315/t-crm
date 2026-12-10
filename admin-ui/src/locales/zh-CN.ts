@@ -1487,7 +1487,18 @@ const zhCN = {
       MEDIUM: "中",
       LOW: "低"
     },
+    gradeGroup: {
+      letter: "字母分级",
+      tier: "达人层级",
+      level: "LV 等级"
+    },
     grade: {
+      HEAD: "头部达人",
+      MID: "腰部达人",
+      TAIL: "尾部达人",
+      LV1: "LV 1",
+      LV2: "LV 2",
+      LV3: "LV 3",
       S: "S",
       A: "A",
       B: "B",

@@ -194,8 +194,8 @@ public class LibraryKolWorkbook {
       writeInstruction(
           instructions,
           english
-              ? "Highlighted headers are required. Enter one creator per row in Creator profiles. Separate content verticals with commas. For percentages, enter 55% or 55. Only new creators are imported."
-              : "高亮表头为必填项。请在「达人主档」按行填写，每行一位达人。多个内容垂类用逗号分隔。占比可填 55% 或 55。导入仅新增达人。");
+              ? "Highlighted headers are required. Enter one creator per row in Creator profiles. Separate content verticals with commas. For percentages, enter 55% or 55. Grades can use S/A/B/C, the creator tiers, or LV 1–3. Only new creators are imported."
+              : "高亮表头为必填项。请在「达人主档」按行填写，每行一位达人。多个内容垂类用逗号分隔。占比可填 55% 或 55。达人层级支持 S/A/B/C、头部达人/腰部达人/尾部达人或 LV 1–3。导入仅新增达人。");
       workbook.write(out);
       return out.toByteArray();
     } catch (IOException e) {
@@ -531,7 +531,7 @@ public class LibraryKolWorkbook {
           choice(Column.QUALITY, LibraryLevel.class),
           choice(Column.POTENTIAL, LibraryLevel.class),
           choice(Column.ATTITUDE, LibraryLevel.class),
-          choiceOrOriginal(Column.GRADE, LibraryGrade.class),
+          grade(),
           split(Column.TAGS),
           values.get(Column.REMARK),
           outreach(),
@@ -557,7 +557,7 @@ public class LibraryKolWorkbook {
           text(Column.OUTREACH_WHATSAPP, 128),
           text(Column.TERMS, 1000),
           text(Column.CODE, 1000),
-          original(Column.GRADE, choiceOrOriginal(Column.GRADE, LibraryGrade.class)),
+          original(Column.GRADE, grade()),
           original(Column.AGE, choiceOrOriginal(Column.AGE, LibraryAudienceAge.class)),
           hasCustomCategory ? text(Column.CATEGORIES, 1000) : null,
           original(Column.OUTREACH, outreach()));
@@ -573,6 +573,16 @@ public class LibraryKolWorkbook {
 
     private String original(Column col, String normalized) {
       return normalized == null ? text(col, 64) : null;
+    }
+
+    private String grade() {
+      String value = values.get(Column.GRADE);
+      if (value == null) {
+        return null;
+      }
+      return LibraryGrade.parse(value)
+          .map(Enum::name)
+          .orElseGet(() -> clientFormat ? null : option(Column.GRADE, value, LibraryGrade.class));
     }
 
     private String country() {

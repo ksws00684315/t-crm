@@ -389,7 +389,9 @@ class KolLibraryIT {
       var incomplete = sheet.createRow(6);
       incomplete.createCell(0).setCellValue("incomplete_creator");
       incomplete.createCell(2).setCellValue("TikTok");
-      copyExample(sample, sheet, 7, "male_audience_creator").getCell(16).setCellValue("男性");
+      var male = copyExample(sample, sheet, 7, "male_audience_creator");
+      male.getCell(8).setCellValue("lv 3");
+      male.getCell(16).setCellValue("男性");
       book.write(out);
       uploaded = out.toByteArray();
     }
@@ -426,9 +428,13 @@ class KolLibraryIT {
         .andExpect(jsonPath("$.data.items[0].whatsapp").value("+1 555 0100"))
         .andExpect(jsonPath("$.data.items[0].gmail").value("demo.creator@example.com"))
         .andExpect(jsonPath("$.data.items[0].videoCount").value("420"))
-        .andExpect(jsonPath("$.data.items[0].workbookTier").value("头部达人"))
+        .andExpect(jsonPath("$.data.items[0].grade").value("HEAD"))
+        .andExpect(jsonPath("$.data.items[0].workbookTier").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].workbookAge").value("20-25"))
         .andExpect(jsonPath("$.data.items[0].audienceAgeShare").value("55.00"));
+    mvc.perform(get(LIB).param("keyword", "male_audience_creator").header(TOKEN, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[0].grade").value("LV3"));
     assertThat(
             jdbc.queryForList(
                 "SELECT audience_gender FROM crm_library_kol WHERE kol_username IN (?, ?)"

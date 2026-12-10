@@ -108,12 +108,20 @@ public class LibraryKolService {
             case FOLLOWERS -> "followers";
             case GRADE -> "grade";
           };
-      String sortValue =
-          filter.sortBy() == LibraryKolFilter.SortField.GRADE
-              ? "CASE grade WHEN 'S' THEN 4 WHEN 'A' THEN 3 WHEN 'B' THEN 2 WHEN 'C' THEN 1 END"
-              : column;
-      // Missing values always go last. All SQL expressions are selected from fixed server values.
-      orderedQuery.orderByAsc("CASE WHEN " + column + " IS NULL THEN 1 ELSE 0 END");
+      String sortValue = column;
+      // Keep different grade systems separate. Missing values belong after the supported systems.
+      if (filter.sortBy() == LibraryKolFilter.SortField.GRADE) {
+        orderedQuery.orderByAsc(
+            "CASE WHEN grade IN ('S','A','B','C') THEN 0"
+                + " WHEN grade IN ('HEAD','MID','TAIL') THEN 1"
+                + " WHEN grade IN ('LV1','LV2','LV3') THEN 2 ELSE 3 END");
+        sortValue =
+            "CASE grade WHEN 'S' THEN 4 WHEN 'A' THEN 3 WHEN 'B' THEN 2 WHEN 'C' THEN 1"
+                + " WHEN 'HEAD' THEN 3 WHEN 'MID' THEN 2 WHEN 'TAIL' THEN 1"
+                + " WHEN 'LV3' THEN 3 WHEN 'LV2' THEN 2 WHEN 'LV1' THEN 1 END";
+      } else {
+        orderedQuery.orderByAsc("CASE WHEN followers IS NULL THEN 1 ELSE 0 END");
+      }
       orderedQuery.orderBy(true, filter.sortOrder() == LibraryKolFilter.SortOrder.ASC, sortValue);
     }
     query.orderByDesc(LibraryKolDO::getUpdateTime, LibraryKolDO::getId);
@@ -357,7 +365,12 @@ public class LibraryKolService {
     row.setContentQuality(optional(LibraryLevel.class, command.contentQuality()));
     row.setSalesPotential(optional(LibraryLevel.class, command.salesPotential()));
     row.setCooperationAttitude(optional(LibraryLevel.class, command.cooperationAttitude()));
-    row.setGrade(optional(LibraryGrade.class, command.grade()));
+    String grade = strip(command.grade());
+    row.setGrade(
+        grade == null
+            ? null
+            : LibraryGrade.parse(grade)
+                .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED)));
     row.setTags(tags(command.tags()));
     row.setRemark(text(command.remark(), 1000));
     // Optional since 2026-11-10: a new creator starts as "not contacted", an edit keeps the value.
