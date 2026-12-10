@@ -599,8 +599,12 @@ public class LibraryKolWorkbook {
 
     private String gender() {
       String value = values.get(Column.GENDER);
-      if (clientFormat && "女".equals(value)) return LibraryAudienceGender.MOSTLY_FEMALE.name();
-      if (clientFormat && "男".equals(value)) return LibraryAudienceGender.MOSTLY_MALE.name();
+      if (clientFormat && "女".equals(value)) {
+        return LibraryAudienceGender.MOSTLY_FEMALE.name();
+      }
+      if (clientFormat && "男".equals(value)) {
+        return LibraryAudienceGender.MOSTLY_MALE.name();
+      }
       return choice(Column.GENDER, LibraryAudienceGender.class);
     }
 

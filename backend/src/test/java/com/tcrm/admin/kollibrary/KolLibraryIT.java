@@ -431,7 +431,7 @@ class KolLibraryIT {
         .andExpect(jsonPath("$.data.items[0].grade").value("HEAD"))
         .andExpect(jsonPath("$.data.items[0].workbookTier").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].workbookAge").value("20-25"))
-        .andExpect(jsonPath("$.data.items[0].audienceAgeShare").value("55.00"));
+        .andExpect(jsonPath("$.data.items[0].audienceAgeShare").value("55.0000"));
     mvc.perform(get(LIB).param("keyword", "male_audience_creator").header(TOKEN, token))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[0].grade").value("LV3"));
