@@ -158,6 +158,15 @@ interface ProfileGroup {
   fields: ProfileField[];
 }
 
+const audienceAgeText = computed(() => {
+  const row = detail.value;
+  if (!row) return "—";
+  const label = row.audienceAgeRange
+    ? option("audienceAge", row.audienceAgeRange)
+    : show(row.workbookAge);
+  return audienceValue(label, row.audienceAgeShare);
+});
+
 const profileGroups = computed<ProfileGroup[]>(() => {
   const row = detail.value;
   if (!row) return [];
@@ -186,7 +195,11 @@ const profileGroups = computed<ProfileGroup[]>(() => {
           label: t("library.overview.engagementRate"),
           value: row.engagementRate ? `${row.engagementRate}%` : "—"
         },
+        { label: t("library.field.videoCount"), value: formatCount(row.videoCount ?? null) },
+        { label: t("library.field.contentCode"), value: show(row.contentCode) },
         { label: t("library.field.contact"), value: show(row.contact) },
+        { label: t("library.field.whatsapp"), value: show(row.whatsapp) },
+        { label: t("library.field.gmail"), value: show(row.gmail) },
         {
           label: t("library.field.libraryEntryDate"),
           value: formatLibraryEntryDate(row.createTime)
@@ -232,7 +245,7 @@ const profileGroups = computed<ProfileGroup[]>(() => {
         },
         {
           label: t("library.field.audienceAgeRange"),
-          value: audienceValue(option("audienceAge", row.audienceAgeRange), row.audienceAgeShare)
+          value: audienceAgeText.value
         },
         {
           label: t("library.field.audienceGender"),
@@ -257,6 +270,12 @@ const profileGroups = computed<ProfileGroup[]>(() => {
           label: t("library.field.sampleStatus"),
           tags: [option("sampleStatus", row.sampleStatus)],
           tagType: sampleTagType(row.sampleStatus)
+        },
+        { label: t("library.field.outreachWhatsapp"), value: show(row.outreachWhatsapp) },
+        {
+          label: t("library.field.cooperationTerms"),
+          value: show(row.cooperationTerms),
+          note: true
         },
         { label: t("library.field.followUpRemark"), value: show(row.followUpRemark), note: true }
       ]
@@ -615,12 +634,7 @@ onMounted(() => {
                     detail.audienceGenderShare
                   )
                 }}</span>
-                <span>{{
-                  audienceValue(
-                    option("audienceAge", detail.audienceAgeRange),
-                    detail.audienceAgeShare
-                  )
-                }}</span>
+                <span>{{ audienceAgeText }}</span>
               </dd>
             </div>
             <div>

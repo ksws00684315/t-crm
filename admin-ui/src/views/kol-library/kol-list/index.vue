@@ -606,7 +606,7 @@ onMounted(load);
   background: var(--tcrm-color-success);
 }
 .creator-avatar--3 {
-  background: #7839c6;
+  background: var(--tcrm-color-library-violet);
 }
 .kol-name {
   overflow: hidden;
@@ -633,7 +633,7 @@ onMounted(load);
   background: currentColor;
 }
 .platform-dot--instagram {
-  color: #c62c79;
+  color: var(--tcrm-color-platform-instagram);
 }
 .platform-dot--youtube {
   color: var(--tcrm-color-danger);
@@ -667,7 +667,7 @@ onMounted(load);
   vertical-align: 0.1em;
 }
 .tag-purple {
-  --el-tag-text-color: #7839c6;
+  --el-tag-text-color: var(--tcrm-color-library-violet);
   --el-tag-bg-color: color-mix(in srgb, var(--el-tag-text-color) 8%, var(--tcrm-color-card));
   --el-tag-border-color: color-mix(in srgb, var(--el-tag-text-color) 19%, var(--tcrm-color-card));
 }

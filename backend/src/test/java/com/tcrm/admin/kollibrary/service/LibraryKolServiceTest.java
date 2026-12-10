@@ -2,10 +2,13 @@ package com.tcrm.admin.kollibrary.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,6 +32,8 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /** Profile rules of the 2026-11-10 form revision (requirement 1.2.6 ①, task 146 §2.1). */
 class LibraryKolServiceTest {
@@ -173,6 +178,32 @@ class LibraryKolServiceTest {
     service.applyProfile(new LibraryKolDO(), ok, true);
     var tooLong = command(1L, "https://www.tiktok.com/@x", "Amy BD", null, null, "x".repeat(1001));
     assertValidationFails(() -> service.applyProfile(new LibraryKolDO(), tooLong, true));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldExcludeImportedAgeAndGradeFromTheUpdate_whenSelectionsAreBlank() {
+    LibraryKolDO row = new LibraryKolDO();
+    row.setId(7L);
+    row.setCategories("[]");
+    row.setWorkbookAge("20-25");
+    row.setWorkbookTier("Legacy grade");
+    when(kols.selectById(7L)).thenReturn(row);
+    when(contents.selectList(any())).thenReturn(List.of());
+    var command = mock(LibraryKolCommand.class, delegatesTo(valid()));
+    doReturn("").when(command).grade();
+    doReturn(" ").when(command).audienceAgeRange();
+    try (var transaction = mockStatic(TransactionAspectSupport.class)) {
+      transaction
+          .when(TransactionAspectSupport::currentTransactionStatus)
+          .thenReturn(mock(TransactionStatus.class));
+      service.update(7L, command);
+    }
+
+    ArgumentCaptor<Wrapper<LibraryKolDO>> update = ArgumentCaptor.forClass(Wrapper.class);
+    verify(kols).update(isNull(), update.capture());
+    var wrapper = (LambdaUpdateWrapper<LibraryKolDO>) update.getValue();
+    assertThat(wrapper.getSqlSet()).doesNotContain("workbook_age", "workbook_tier");
   }
 
   @Test

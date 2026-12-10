@@ -85,5 +85,12 @@ public record LibraryKolDTO(
       String followUpRemark,
       Instant createTime,
       Instant updateTime,
+      String whatsapp,
+      String gmail,
+      Long videoCount,
+      String outreachWhatsapp,
+      String cooperationTerms,
+      String contentCode,
+      String workbookAge,
       Totals totals) {}
 }

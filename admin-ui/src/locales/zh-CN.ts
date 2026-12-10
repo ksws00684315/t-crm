@@ -1374,6 +1374,12 @@ const zhCN = {
       trackingNo: "寄样单号",
       sampleDate: "寄样日期",
       sampleType: "样品类型",
+      whatsapp: "WhatsApp",
+      gmail: "Gmail",
+      videoCount: "视频数量",
+      outreachWhatsapp: "建联 WhatsApp",
+      cooperationTerms: "合作条件备注",
+      contentCode: "视频内容 CODE",
       libraryEntryDate: "达人入库时间",
       followUpRemark: "跟进备注"
     },

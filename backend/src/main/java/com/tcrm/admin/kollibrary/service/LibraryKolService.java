@@ -192,10 +192,10 @@ public class LibraryKolService {
     LambdaUpdateWrapper<LibraryKolDO> update =
         new LambdaUpdateWrapper<LibraryKolDO>().eq(LibraryKolDO::getId, id);
     setColumns(update, row);
-    if (command.grade() != null) {
+    if (row.getGrade() != null) {
       update.set(LibraryKolDO::getWorkbookTier, null);
     }
-    if (command.audienceAgeRange() != null) {
+    if (row.getAudienceAgeRange() != null) {
       update.set(LibraryKolDO::getWorkbookAge, null);
     }
     if (!Objects.equals(previousCategories, row.getCategories())) {
@@ -569,6 +569,13 @@ public class LibraryKolService {
         row.getFollowUpRemark(),
         row.getCreateTime(),
         row.getUpdateTime(),
+        row.getWhatsapp(),
+        row.getGmail(),
+        row.getVideoCount(),
+        row.getOutreachWhatsapp(),
+        row.getCooperationTerms(),
+        row.getContentCode(),
+        row.getWorkbookAge(),
         dtoTotals);
   }
 

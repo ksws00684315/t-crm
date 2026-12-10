@@ -433,6 +433,19 @@ class KolLibraryIT {
         .andExpect(jsonPath("$.data.items[0].workbookTier").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].workbookAge").value("20-25"))
         .andExpect(jsonPath("$.data.items[0].audienceAgeShare").value("55.0000"));
+    var importedId =
+        jdbc.queryForObject(
+            "SELECT id FROM crm_library_kol WHERE kol_username = ?", Long.class, "demo.creator");
+    mvc.perform(get(LIB + "/" + importedId).header(TOKEN, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.whatsapp").value("+1 555 0100"))
+        .andExpect(jsonPath("$.data.gmail").value("demo.creator@example.com"))
+        .andExpect(jsonPath("$.data.videoCount").value("420"))
+        .andExpect(jsonPath("$.data.outreachWhatsapp").value("@demo.owner"))
+        .andExpect(jsonPath("$.data.cooperationTerms").value("示例合作条件"))
+        .andExpect(jsonPath("$.data.contentCode").value("DEMO-001"))
+        .andExpect(jsonPath("$.data.workbookAge").value("20-25"))
+        .andExpect(jsonPath("$.data.audienceAgeShare").value("55.0000"));
     mvc.perform(get(LIB).param("keyword", "male_audience_creator").header(TOKEN, token))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[0].grade").value("LV3"));
@@ -452,6 +465,54 @@ class KolLibraryIT {
     mvc.perform(get(LIB).header(TOKEN, other.token()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.total").value(0));
+  }
+
+  @Test
+  void shouldKeepImportedAgeAndGradeUntilReplacedByAnExplicitSelection() throws Exception {
+    String token = library.token();
+    String id = createOk(token, "original_workbook_fields", "Amy BD");
+    jdbc.update(
+        "UPDATE crm_library_kol SET grade = NULL, audience_age_range = NULL, "
+            + "workbook_tier = ?, workbook_age = ? WHERE id = ?",
+        "Legacy grade",
+        "20-25",
+        Long.parseLong(id));
+
+    var edit = profile("original_workbook_fields", "New owner");
+    edit.put("grade", "");
+    edit.put("audienceAgeRange", " ");
+    mvc.perform(
+            put(LIB + "/" + id)
+                .header(TOKEN, token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(edit)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.followUpOwner").value("New owner"))
+        .andExpect(jsonPath("$.data.workbookAge").value("20-25"));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT workbook_tier FROM crm_library_kol WHERE id = ?",
+                String.class,
+                Long.parseLong(id)))
+        .isEqualTo("Legacy grade");
+
+    edit.put("grade", "LV2");
+    edit.put("audienceAgeRange", "AGE_25_34");
+    mvc.perform(
+            put(LIB + "/" + id)
+                .header(TOKEN, token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(edit)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.grade").value("LV2"))
+        .andExpect(jsonPath("$.data.audienceAgeRange").value("AGE_25_34"))
+        .andExpect(jsonPath("$.data.workbookAge").doesNotExist());
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT workbook_tier FROM crm_library_kol WHERE id = ?",
+                String.class,
+                Long.parseLong(id)))
+        .isNull();
   }
 
   @Test

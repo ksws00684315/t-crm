@@ -143,6 +143,13 @@ export interface LibraryKolDetailVO {
   followUpRemark: string | null;
   createTime: string;
   updateTime: string;
+  whatsapp?: string | null;
+  gmail?: string | null;
+  videoCount?: string | null;
+  outreachWhatsapp?: string | null;
+  cooperationTerms?: string | null;
+  contentCode?: string | null;
+  workbookAge?: string | null;
   totals: LibraryTotals;
 }
 

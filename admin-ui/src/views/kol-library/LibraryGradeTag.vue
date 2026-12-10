@@ -44,7 +44,7 @@ const label = computed(() => {
   font-weight: 600;
 }
 .library-grade-tag--accent {
-  --el-tag-text-color: #7839c6;
+  --el-tag-text-color: var(--tcrm-color-library-violet);
   --el-tag-bg-color: color-mix(in srgb, var(--el-tag-text-color) 8%, var(--tcrm-color-card));
   --el-tag-border-color: color-mix(in srgb, var(--el-tag-text-color) 19%, var(--tcrm-color-card));
 }

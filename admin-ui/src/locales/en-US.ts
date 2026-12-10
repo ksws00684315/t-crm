@@ -1458,6 +1458,12 @@ const enUS: MessageSchema = {
       trackingNo: "Sample tracking number",
       sampleDate: "Sample date",
       sampleType: "Sample type",
+      whatsapp: "WhatsApp",
+      gmail: "Gmail",
+      videoCount: "Video count",
+      outreachWhatsapp: "Outreach WhatsApp",
+      cooperationTerms: "Cooperation terms",
+      contentCode: "Video content code",
       libraryEntryDate: "Added to library",
       followUpRemark: "Follow-up notes"
     },

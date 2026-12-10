@@ -134,6 +134,30 @@ describe("library creator detail", () => {
     });
   });
 
+  it("shows imported fields in their profile groups and uses the original audience age", async () => {
+    vi.mocked(libraryApi.getLibraryKol).mockResolvedValue({
+      ...profile,
+      whatsapp: "+1 555 0100",
+      gmail: "demo.creator@example.com",
+      videoCount: "1200",
+      outreachWhatsapp: "@demo.owner",
+      cooperationTerms: "仅寄送试用装",
+      contentCode: "DEMO-001",
+      audienceAgeRange: null,
+      workbookAge: "20-25",
+      audienceAgeShare: "55.0000"
+    });
+    const { wrapper } = await mountDetail();
+    for (const value of ["+1 555 0100", "demo.creator@example.com", "1,200", "DEMO-001"]) {
+      expect(wrapper.get('[data-test="group-basic"]').text()).toContain(value);
+    }
+    expect(wrapper.get('[data-test="group-followUp"]').text()).toContain("@demo.owner");
+    expect(wrapper.get('[data-test="group-followUp"]').text()).toContain("仅寄送试用装");
+    expect(wrapper.get('[data-test="group-audience"]').text()).toContain("20-25（55%）");
+    expect(wrapper.text().split("20-25（55%）")).toHaveLength(3);
+    wrapper.unmount();
+  });
+
   it("loads the contents after the profile, so the table is filled on a fresh page", async () => {
     const { wrapper } = await mountDetail();
     expect(libraryApi.getLibraryKol).toHaveBeenCalledWith("11");
