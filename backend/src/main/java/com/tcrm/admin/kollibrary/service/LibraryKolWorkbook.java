@@ -5,6 +5,7 @@ import com.tcrm.admin.kollibrary.model.LibraryAudienceGender;
 import com.tcrm.admin.kollibrary.model.LibraryCategory;
 import com.tcrm.admin.kollibrary.model.LibraryCountry;
 import com.tcrm.admin.kollibrary.model.LibraryGrade;
+import com.tcrm.admin.kollibrary.model.LibraryKolDO;
 import com.tcrm.admin.kollibrary.model.LibraryLevel;
 import com.tcrm.admin.kollibrary.model.LibraryOption;
 import com.tcrm.admin.kollibrary.model.LibraryOutreachStatus;
@@ -91,7 +92,13 @@ public class LibraryKolWorkbook {
     QUALITY("内容质量", "Content quality", "HIGH", LibraryLevel.values()),
     POTENTIAL("带货潜力", "Sales potential", "MEDIUM", LibraryLevel.values()),
     ATTITUDE("配合度", "Cooperation attitude", "HIGH", LibraryLevel.values()),
-    GRADE("达人分级", "Creator grade", "A", LibraryGrade.values());
+    GRADE("达人分级", "Creator grade", "A", LibraryGrade.values()),
+    WHATSAPP("Wahtsapp", "WhatsApp", "+1 555 0100"),
+    GMAIL("Gmail", "Gmail", "demo.creator@example.com"),
+    VIDEO_COUNT("视频数量", "Video count", "420"),
+    OUTREACH_WHATSAPP("建联whatsapp", "Outreach WhatsApp", "@demo.owner"),
+    TERMS("合作条件备注", "Cooperation terms", "示例合作条件"),
+    CODE("CODE码（视频内容CODE）", "Video content code", "DEMO-001");
 
     private final String zh;
     private final String en;
@@ -112,7 +119,23 @@ public class LibraryKolWorkbook {
     }
 
     String label(boolean english) {
-      return english ? en : zh;
+      return switch (this) {
+        case USERNAME -> english ? "Creator ID" : "达人ID";
+        case NAME -> english ? "Creator nickname" : "达人昵称";
+        case FOLLOWERS -> english ? en : "粉丝量";
+        case GRADE -> english ? "Creator tier" : "达人层级";
+        case CATEGORIES -> english ? "Content verticals" : "内容垂类";
+        case VIEWS -> english ? "Average views" : "平均播放量";
+        case RATE -> english ? "Engagement rate" : "互动率";
+        case AUDIENCE_COUNTRY -> english ? "Country or region" : "国家/地区";
+        case AGE -> english ? "Age range" : "年龄段";
+        case AGE_SHARE -> english ? "Audience age share" : "受众年龄占比";
+        case GENDER_SHARE -> english ? "Follower gender share" : "粉丝性别占比";
+        case OWNER -> english ? "Owner" : "负责人";
+        case REMARK -> english ? "BD notes" : "BD商务备注";
+        case FOLLOW_UP -> english ? "Cooperation follow-up" : "合作跟进记录";
+        default -> english ? en : zh;
+      };
     }
 
     String example(boolean english) {
@@ -124,9 +147,33 @@ public class LibraryKolWorkbook {
     }
   }
 
-  // Older downloaded workbooks may still include the optional tags column.
   private static final List<Column> TEMPLATE_COLUMNS =
-      Arrays.stream(Column.values()).filter(column -> column != Column.TAGS).toList();
+      List.of(
+          Column.USERNAME,
+          Column.NAME,
+          Column.PLATFORM,
+          Column.FOLLOWERS,
+          Column.COUNTRY,
+          Column.URL,
+          Column.WHATSAPP,
+          Column.GMAIL,
+          Column.GRADE,
+          Column.CATEGORIES,
+          Column.VIEWS,
+          Column.VIDEO_COUNT,
+          Column.RATE,
+          Column.AUDIENCE_COUNTRY,
+          Column.AGE,
+          Column.AGE_SHARE,
+          Column.GENDER,
+          Column.GENDER_SHARE,
+          Column.OUTREACH,
+          Column.OWNER,
+          Column.OUTREACH_WHATSAPP,
+          Column.TERMS,
+          Column.REMARK,
+          Column.CODE,
+          Column.FOLLOW_UP);
 
   public byte[] template(boolean english) {
     try (XSSFWorkbook workbook = new XSSFWorkbook();
@@ -135,27 +182,21 @@ public class LibraryKolWorkbook {
       CellStyle required = headerStyle(workbook, IndexedColors.LIGHT_YELLOW);
       CellStyle text = workbook.createCellStyle();
       text.setDataFormat(workbook.createDataFormat().getFormat("@"));
-      XSSFSheet input = workbook.createSheet(english ? "Creators" : "达人导入");
-      writeFields(input, header, required, text, english, MAX_ROWS);
-      writeInstruction(
-          input,
-          english
-              ? "Highlighted fields are required. Starting in column B, fill one creator per column. Use the drop-downs. Separate multiple content categories with commas. Use YYYY-MM-DD for dates and a number from 0 to 100 for optional audience shares."
-              : "高亮字段为必填项。从 B 列开始填写，每位达人占一列。下拉字段请选择对应选项，多个内容类目用顿号或逗号分隔。日期使用 YYYY-MM-DD，受众占比选填，填 0–100 的数字，例如 20。");
-
+      XSSFSheet input = workbook.createSheet(english ? "Creator profiles" : "达人主档");
+      writeFields(input, header, required, text, english);
       XSSFSheet example = workbook.createSheet(english ? "Example" : "填写示例");
-      writeFields(example, header, required, text, english, 1);
-      writeInstruction(
-          example,
-          english
-              ? "Example only. Fill in Creators. Dates use YYYY-MM-DD. Separate multiple content categories with commas."
-              : "示例仅供参考，请在「达人导入」填写。日期格式为 YYYY-MM-DD，多个内容类目用顿号或逗号分隔。");
+      writeFields(example, header, required, text, english);
+      XSSFRow sample = example.createRow(HEADER_ROW + 1);
       for (int index = 0; index < TEMPLATE_COLUMNS.size(); index++) {
-        example
-            .getRow(HEADER_ROW + 1 + index)
-            .createCell(1)
-            .setCellValue(TEMPLATE_COLUMNS.get(index).example(english));
+        sample.createCell(index).setCellValue(TEMPLATE_COLUMNS.get(index).example(english));
       }
+
+      XSSFSheet instructions = workbook.createSheet(english ? "Instructions" : "填写说明");
+      writeInstruction(
+          instructions,
+          english
+              ? "Highlighted headers are required. Enter one creator per row in Creator profiles. Separate content verticals with commas. For percentages, enter 55% or 55. Only new creators are imported."
+              : "高亮表头为必填项。请在「达人主档」按行填写，每行一位达人。多个内容垂类用逗号分隔。占比可填 55% 或 55。导入仅新增达人。");
       addDropdowns(workbook, input, english);
       workbook.write(out);
       return out.toByteArray();
@@ -184,14 +225,17 @@ public class LibraryKolWorkbook {
       String address = CellReference.convertNumToColString(index);
       name.setRefersToFormula(
           "_options!$" + address + "$1:$" + address + "$" + column.options.size());
-      int fieldRow = HEADER_ROW + 1 + index;
       var validation =
           helper.createValidation(
               helper.createFormulaListConstraint(name.getNameName()),
-              new CellRangeAddressList(fieldRow, fieldRow, 1, MAX_ROWS));
+              new CellRangeAddressList(HEADER_ROW + 1, HEADER_ROW + MAX_ROWS, index, index));
       validation.setEmptyCellAllowed(true);
       // The form permits multiple categories. A comma-separated entry is validated on import.
-      validation.setShowErrorBox(column != Column.CATEGORIES);
+      validation.setShowErrorBox(
+          column != Column.CATEGORIES
+              && column != Column.GRADE
+              && column != Column.AGE
+              && column != Column.OUTREACH);
       input.addValidationData(validation);
     }
     workbook.setSheetHidden(workbook.getSheetIndex(options), true);
@@ -220,6 +264,7 @@ public class LibraryKolWorkbook {
   }
 
   private static void writeInstruction(XSSFSheet sheet, String text) {
+    sheet.setDefaultColumnWidth(30);
     var row = sheet.createRow(0);
     row.setHeightInPoints(45);
     var cell = row.createCell(0);
@@ -232,34 +277,24 @@ public class LibraryKolWorkbook {
   }
 
   private static void writeFields(
-      XSSFSheet sheet,
-      CellStyle header,
-      CellStyle required,
-      CellStyle text,
-      boolean english,
-      int creatorCount) {
-    sheet.createFreezePane(1, HEADER_ROW + 1);
-    sheet.setDefaultColumnWidth(35);
-    sheet.setColumnWidth(0, 34 * 256);
+      XSSFSheet sheet, CellStyle header, CellStyle required, CellStyle text, boolean english) {
+    sheet.createFreezePane(2, HEADER_ROW + 1);
+    sheet.setDefaultColumnWidth(20);
+    var group = sheet.createRow(0).createCell(6);
+    group.setCellValue(english ? "Creator contact" : "达人联系方式");
+    group.setCellStyle(header);
+    sheet.addMergedRegion(new CellRangeAddress(0, 0, 6, 7));
     XSSFRow headings = sheet.createRow(HEADER_ROW);
-    headings.setHeightInPoints(22);
-    var fieldHeading = headings.createCell(0);
-    fieldHeading.setCellValue(english ? "Field" : "字段");
-    fieldHeading.setCellStyle(header);
-    for (int index = 1; index <= creatorCount; index++) {
-      var heading = headings.createCell(index);
-      heading.setCellValue((english ? "Creator " : "达人 ") + index);
-      heading.setCellStyle(header);
-      sheet.setDefaultColumnStyle(index, text);
-    }
+    headings.setHeightInPoints(24);
     for (int index = 0; index < TEMPLATE_COLUMNS.size(); index++) {
       Column col = TEMPLATE_COLUMNS.get(index);
-      var row = sheet.createRow(HEADER_ROW + 1 + index);
-      row.setHeightInPoints(22);
-      var cell = row.createCell(0);
+      var cell = headings.createCell(index);
       cell.setCellValue(col.label(english));
       cell.setCellStyle(col.required ? required : header);
+      sheet.setDefaultColumnStyle(index, text);
     }
+    sheet.setColumnWidth(5, 35 * 256);
+    sheet.setColumnWidth(23, 30 * 256);
   }
 
   public ImportResult importFile(String fileName, byte[] bytes, boolean english) {
@@ -269,16 +304,20 @@ public class LibraryKolWorkbook {
     int created = 0;
     for (InputRow row : rows) {
       try {
-        LibraryKolCommand command = row.command();
+        if (row.invalid() != null) {
+          throw new InvalidCell(row.invalid());
+        }
         if (Arrays.stream(Column.values())
             .anyMatch(column -> column.required && !row.values.containsKey(column))) {
           throw new BusinessException(ErrorCode.KOL_LIBRARY_IMPORT_REQUIRED);
         }
+        LibraryKolCommand command = row.command();
+        ProfileFields profile = row.profileFields();
         String key = command.platform() + "/" + LibraryUsernames.normalize(command.kolUsername());
         if (!keys.add(key)) {
           errors.add(row.error(ErrorCode.KOL_LIBRARY_IMPORT_DUPLICATE_ROW, null));
         } else {
-          kols.create(command);
+          kols.createFromWorkbook(command, profile);
           created++;
         }
       } catch (InvalidCell e) {
@@ -300,12 +339,18 @@ public class LibraryKolWorkbook {
       throw new BusinessException(ErrorCode.TASK_FILE_INVALID);
     }
     try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
-      XSSFSheet sheet = workbook.getSheet("达人导入");
-      if (sheet == null) {
-        sheet = workbook.getSheet("Creators");
-      }
-      if (sheet == null) {
+      if (workbook.getNumberOfSheets() == 0) {
         throw new BusinessException(ErrorCode.TASK_FILE_HEADER_MISMATCH);
+      }
+      XSSFSheet sheet = workbook.getSheetAt(0);
+      if (!Set.of("达人主档", "Creator profiles").contains(sheet.getSheetName())) {
+        XSSFSheet legacy = workbook.getSheet("达人导入");
+        if (legacy == null) {
+          legacy = workbook.getSheet("Creators");
+        }
+        if (legacy != null) {
+          sheet = legacy;
+        }
       }
       XSSFRow headings = sheet.getRow(HEADER_ROW);
       var first = headings == null ? null : headings.getCell(0);
@@ -381,7 +426,13 @@ public class LibraryKolWorkbook {
     }
     Column field =
         Arrays.stream(Column.values())
-            .filter(col -> col.zh.equals(label) || col.en.equalsIgnoreCase(label))
+            .filter(
+                col ->
+                    col.zh.equals(label)
+                        || col.en.equalsIgnoreCase(label)
+                        || col.label(false).equals(label)
+                        || col.label(true).equalsIgnoreCase(label)
+                        || (col == Column.WHATSAPP && "Whatsapp".equalsIgnoreCase(label)))
             .findFirst()
             .orElseThrow(() -> new BusinessException(ErrorCode.TASK_FILE_HEADER_MISMATCH));
     if (fields.putIfAbsent(field, position) != null) {
@@ -392,9 +443,7 @@ public class LibraryKolWorkbook {
 
   private static void requireHeaders(Map<Column, Integer> fields) {
     if (TEMPLATE_COLUMNS.stream()
-        .filter(
-            col ->
-                col != Column.AGE_SHARE && col != Column.GENDER_SHARE && col != Column.SAMPLE_TYPE)
+        .filter(col -> col.required)
         .anyMatch(col -> !fields.containsKey(col))) {
       throw new BusinessException(ErrorCode.TASK_FILE_HEADER_MISMATCH);
     }
@@ -408,9 +457,10 @@ public class LibraryKolWorkbook {
       String recordColumn) {
     Map<Column, String> cells = new EnumMap<>(Column.class);
     Column invalid = null;
+    boolean clientFormat = fields.containsKey(Column.WHATSAPP);
     for (var entry : fields.entrySet()) {
       try {
-        String value = readCell(cellAt.apply(entry.getValue()), entry.getKey());
+        String value = readCell(cellAt.apply(entry.getValue()), entry.getKey(), clientFormat);
         if (value != null) {
           cells.put(entry.getKey(), value);
         }
@@ -419,14 +469,14 @@ public class LibraryKolWorkbook {
       }
     }
     if (!cells.isEmpty() || invalid != null) {
-      rows.add(new InputRow(position, recordColumn, cells, invalid));
+      rows.add(new InputRow(position, recordColumn, cells, invalid, clientFormat));
     }
     if (rows.size() > MAX_ROWS) {
       throw new BusinessException(ErrorCode.TASK_FILE_TOO_MANY_ROWS);
     }
   }
 
-  private static String readCell(XSSFCell cell, Column col) {
+  private static String readCell(XSSFCell cell, Column col, boolean clientFormat) {
     if (cell == null || cell.getCellType() == CellType.BLANK) {
       return null;
     }
@@ -447,7 +497,13 @@ public class LibraryKolWorkbook {
           throw new InvalidCell(col);
         }
       } else {
-        if (col == Column.RATE && cell.getCellStyle().getDataFormatString().contains("%")) {
+        boolean audienceShare = col == Column.AGE_SHARE || col == Column.GENDER_SHARE;
+        if (((audienceShare || col == Column.RATE)
+                && cell.getCellStyle().getDataFormatString().contains("%"))
+            || (clientFormat
+                && audienceShare
+                && number.signum() > 0
+                && number.compareTo(BigDecimal.ONE) < 0)) {
           number = number.movePointRight(2);
         }
         value = number.stripTrailingZeros().toPlainString();
@@ -475,15 +531,16 @@ public class LibraryKolWorkbook {
   }
 
   private record InputRow(
-      int number, String recordColumn, Map<Column, String> values, Column invalid) {
+      int number,
+      String recordColumn,
+      Map<Column, String> values,
+      Column invalid,
+      boolean clientFormat) {
     private RowError error(ErrorCode code, String fieldLabel) {
       return new RowError(number, code.name(), fieldLabel, recordColumn);
     }
 
     private LibraryKolCommand command() {
-      if (invalid != null) {
-        throw new InvalidCell(invalid);
-      }
       String platform = choice(Column.PLATFORM, LibraryPlatform.class);
       if (platform == null) {
         throw new InvalidCell(Column.PLATFORM);
@@ -492,34 +549,30 @@ public class LibraryKolWorkbook {
       if (!LibraryUsernames.valid(LibraryUsernames.normalize(username))) {
         throw new InvalidCell(Column.USERNAME);
       }
-      List<String> categories = split(Column.CATEGORIES);
+      List<String> categories = categories();
       return new LibraryKolCommand(
           platform,
           username,
           values.get(Column.NAME),
           count(Column.FOLLOWERS),
-          choice(Column.COUNTRY, LibraryCountry.class),
+          country(),
           values.get(Column.URL),
-          categories == null
-              ? null
-              : categories.stream()
-                  .map(value -> option(Column.CATEGORIES, value, LibraryCategory.class))
-                  .toList(),
+          categories,
           count(Column.VIEWS),
           rate(Column.RATE),
           values.get(Column.AUDIENCE_COUNTRY),
-          choice(Column.AGE, LibraryAudienceAge.class),
-          choice(Column.GENDER, LibraryAudienceGender.class),
+          choiceOrOriginal(Column.AGE, LibraryAudienceAge.class),
+          gender(),
           rate(Column.AGE_SHARE),
           rate(Column.GENDER_SHARE),
           values.get(Column.CONTACT),
           choice(Column.QUALITY, LibraryLevel.class),
           choice(Column.POTENTIAL, LibraryLevel.class),
           choice(Column.ATTITUDE, LibraryLevel.class),
-          choice(Column.GRADE, LibraryGrade.class),
+          choiceOrOriginal(Column.GRADE, LibraryGrade.class),
           split(Column.TAGS),
           values.get(Column.REMARK),
-          choice(Column.OUTREACH, LibraryOutreachStatus.class),
+          outreach(),
           values.get(Column.OWNER),
           date(Column.LAST_CONTACT),
           choice(Column.SAMPLE, LibrarySampleStatus.class),
@@ -527,6 +580,88 @@ public class LibraryKolWorkbook {
           values.get(Column.TRACKING),
           date(Column.SAMPLE_DATE),
           values.get(Column.FOLLOW_UP));
+    }
+
+    private ProfileFields profileFields() {
+      List<String> rawCategories = split(Column.CATEGORIES);
+      boolean hasCustomCategory =
+          clientFormat
+              && rawCategories != null
+              && rawCategories.stream().anyMatch(value -> category(value) == null);
+      return new ProfileFields(
+          text(Column.WHATSAPP, 128),
+          text(Column.GMAIL, 256),
+          count(Column.VIDEO_COUNT),
+          text(Column.OUTREACH_WHATSAPP, 128),
+          text(Column.TERMS, 1000),
+          text(Column.CODE, 1000),
+          original(Column.GRADE, choiceOrOriginal(Column.GRADE, LibraryGrade.class)),
+          original(Column.AGE, choiceOrOriginal(Column.AGE, LibraryAudienceAge.class)),
+          hasCustomCategory ? text(Column.CATEGORIES, 1000) : null,
+          original(Column.OUTREACH, outreach()));
+    }
+
+    private String text(Column col, int maxLength) {
+      String value = values.get(col);
+      if (value != null && value.length() > maxLength) {
+        throw new InvalidCell(col);
+      }
+      return value;
+    }
+
+    private String original(Column col, String normalized) {
+      return normalized == null ? text(col, 64) : null;
+    }
+
+    private String country() {
+      String value = values.get(Column.COUNTRY);
+      if (clientFormat && value != null) {
+        for (LibraryCountry country : LibraryCountry.values()) {
+          if ((country.name() + country.nameZh()).equalsIgnoreCase(value.replaceAll("\\s+", ""))) {
+            return country.name();
+          }
+        }
+      }
+      return choice(Column.COUNTRY, LibraryCountry.class);
+    }
+
+    private String gender() {
+      String value = values.get(Column.GENDER);
+      if (clientFormat && "女".equals(value)) return LibraryAudienceGender.MOSTLY_FEMALE.name();
+      if (clientFormat && "男".equals(value)) return LibraryAudienceGender.MOSTLY_MALE.name();
+      return choice(Column.GENDER, LibraryAudienceGender.class);
+    }
+
+    private String outreach() {
+      if (clientFormat && "已合作".equals(values.get(Column.OUTREACH))) {
+        return LibraryOutreachStatus.COOPERATING.name();
+      }
+      return choiceOrOriginal(Column.OUTREACH, LibraryOutreachStatus.class);
+    }
+
+    private List<String> categories() {
+      List<String> raw = split(Column.CATEGORIES);
+      return raw == null
+          ? null
+          : raw.stream().map(this::category).filter(java.util.Objects::nonNull).toList();
+    }
+
+    private String category(String value) {
+      if (clientFormat) {
+        value =
+            switch (value) {
+              case "健身运动" -> "运动户外";
+              case "时尚穿搭" -> "服饰配饰";
+              default -> value;
+            };
+        return matchOption(value, LibraryCategory.class);
+      }
+      return option(Column.CATEGORIES, value, LibraryCategory.class);
+    }
+
+    private <E extends Enum<E> & LibraryOption> String choiceOrOriginal(Column col, Class<E> type) {
+      String value = values.get(col);
+      return clientFormat && value != null ? matchOption(value, type) : choice(col, type);
     }
 
     private List<String> split(Column col) {
@@ -552,6 +687,15 @@ public class LibraryKolWorkbook {
 
     private static <E extends Enum<E> & LibraryOption> String option(
         Column col, String value, Class<E> type) {
+      String normalized = matchOption(value, type);
+      if (normalized == null) {
+        throw new InvalidCell(col);
+      }
+      return normalized;
+    }
+
+    private static <E extends Enum<E> & LibraryOption> String matchOption(
+        String value, Class<E> type) {
       return Arrays.stream(type.getEnumConstants())
           .filter(
               item ->
@@ -562,7 +706,7 @@ public class LibraryKolWorkbook {
                       || optionLabel(item, true).equalsIgnoreCase(value))
           .findFirst()
           .map(Enum::name)
-          .orElseThrow(() -> new InvalidCell(col));
+          .orElse(null);
     }
 
     private Long count(Column col) {
@@ -605,6 +749,31 @@ public class LibraryKolWorkbook {
       } catch (DateTimeParseException e) {
         throw new InvalidCell(col);
       }
+    }
+  }
+
+  record ProfileFields(
+      String whatsapp,
+      String gmail,
+      Long videoCount,
+      String outreachWhatsapp,
+      String cooperationTerms,
+      String contentCode,
+      String workbookTier,
+      String workbookAge,
+      String workbookCategories,
+      String workbookOutreach) {
+    void applyTo(LibraryKolDO row) {
+      row.setWhatsapp(whatsapp);
+      row.setGmail(gmail);
+      row.setVideoCount(videoCount);
+      row.setOutreachWhatsapp(outreachWhatsapp);
+      row.setCooperationTerms(cooperationTerms);
+      row.setContentCode(contentCode);
+      row.setWorkbookTier(workbookTier);
+      row.setWorkbookAge(workbookAge);
+      row.setWorkbookCategories(workbookCategories);
+      row.setWorkbookOutreach(workbookOutreach);
     }
   }
 

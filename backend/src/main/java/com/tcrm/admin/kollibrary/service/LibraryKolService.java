@@ -136,9 +136,18 @@ public class LibraryKolService {
    */
   @Transactional(rollbackFor = Exception.class)
   public LibraryKolDTO.Detail create(LibraryKolCommand command) {
+    return createFromWorkbook(command, null);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  LibraryKolDTO.Detail createFromWorkbook(
+      LibraryKolCommand command, LibraryKolWorkbook.ProfileFields fields) {
     LibraryKolDO row = new LibraryKolDO();
     // The company column is filled by the tenant interceptor on insert (ADR-014), as elsewhere.
     applyProfile(row, command, true);
+    if (fields != null) {
+      fields.applyTo(row);
+    }
     // The pre-check answers the common duplicate with the existing creator. The insert then runs
     // on its own: after a unique violation PostgreSQL aborts the whole transaction, so the existing
     // row has to be read BEFORE the insert, not after a failed one.
@@ -167,12 +176,26 @@ public class LibraryKolService {
   @Transactional(rollbackFor = Exception.class)
   public LibraryKolDTO.Detail update(Long id, LibraryKolCommand command) {
     LibraryKolDO row = require(id);
+    String previousCategories = row.getCategories();
     applyProfile(row, command, false);
     Optional<LibraryKolDO> previous = existing(row);
     requireUnique(row, id);
     LambdaUpdateWrapper<LibraryKolDO> update =
         new LambdaUpdateWrapper<LibraryKolDO>().eq(LibraryKolDO::getId, id);
     setColumns(update, row);
+    if (command.grade() != null) {
+      update.set(LibraryKolDO::getWorkbookTier, null);
+    }
+    if (command.audienceAgeRange() != null) {
+      update.set(LibraryKolDO::getWorkbookAge, null);
+    }
+    if (!Objects.equals(previousCategories, row.getCategories())) {
+      update.set(LibraryKolDO::getWorkbookCategories, null);
+    }
+    if (!blank(command.outreachStatus())
+        && row.getOutreachStatus() != LibraryOutreachStatus.NOT_CONTACTED) {
+      update.set(LibraryKolDO::getWorkbookOutreach, null);
+    }
     update
         .set(LibraryKolDO::getUpdateBy, current.id())
         .set(LibraryKolDO::getUpdateTime, Instant.now());
@@ -196,7 +219,7 @@ public class LibraryKolService {
   /** Follow-up dialog: only the six follow-up fields change. */
   @Transactional(rollbackFor = Exception.class)
   public LibraryKolDTO.Detail updateFollowUp(Long id, LibraryFollowUpCommand command) {
-    require(id);
+    LibraryKolDO row = require(id);
     LibraryOutreachStatus outreach =
         required(
             LibraryOutreachStatus.class,
@@ -210,6 +233,7 @@ public class LibraryKolService {
         new LambdaUpdateWrapper<LibraryKolDO>()
             .eq(LibraryKolDO::getId, id)
             .set(LibraryKolDO::getOutreachStatus, outreach)
+            .set(row.getOutreachStatus() != outreach, LibraryKolDO::getWorkbookOutreach, null)
             .set(LibraryKolDO::getLastContactDate, command.lastContactDate())
             .set(LibraryKolDO::getSampleStatus, sample)
             .set(
@@ -444,7 +468,27 @@ public class LibraryKolService {
         LibraryJson.read(row.getCategories()),
         row.getGrade() == null ? null : row.getGrade().name(),
         row.getOutreachStatus() == null ? null : row.getOutreachStatus().name(),
-        row.getFollowUpOwner());
+        row.getFollowUpOwner(),
+        row.getProfileUrl(),
+        row.getAvgViews(),
+        row.getEngagementRate(),
+        row.getAudienceCountry(),
+        row.getAudienceAgeRange() == null ? null : row.getAudienceAgeRange().name(),
+        row.getAudienceAgeShare(),
+        row.getAudienceGender() == null ? null : row.getAudienceGender().name(),
+        row.getAudienceGenderShare(),
+        row.getRemark(),
+        row.getFollowUpRemark(),
+        row.getWhatsapp(),
+        row.getGmail(),
+        row.getVideoCount(),
+        row.getOutreachWhatsapp(),
+        row.getCooperationTerms(),
+        row.getContentCode(),
+        row.getWorkbookTier(),
+        row.getWorkbookAge(),
+        row.getWorkbookCategories(),
+        row.getWorkbookOutreach());
   }
 
   static LibraryKolDTO.Detail toDetail(LibraryKolDO row, LibraryMetrics.Totals totals) {

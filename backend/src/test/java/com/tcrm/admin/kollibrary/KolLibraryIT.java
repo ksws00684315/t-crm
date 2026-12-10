@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.tcrm.admin.CompanySessions;
 import com.tcrm.admin.WeidianTestProperties;
-import com.tcrm.admin.kollibrary.service.LibraryKolWorkbook;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.Duration;
@@ -27,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.xssf.usermodel.XSSFRow;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.awaitility.Awaitility;
@@ -356,66 +356,51 @@ class KolLibraryIT {
     byte[] uploaded;
     try (var book = new XSSFWorkbook(new ByteArrayInputStream(template));
         var out = new ByteArrayOutputStream()) {
-      var sheet = book.getSheet("达人导入");
-      assertThat(sheet.getRow(2).getCell(0).getCellStyle().getFillForegroundColor())
+      var sheet = book.getSheetAt(0);
+      assertThat(sheet.getSheetName()).isEqualTo("达人主档");
+      assertThat(sheet.getMergedRegion(0).formatAsString()).isEqualTo("G1:H1");
+      var headers = sheet.getRow(1);
+      assertThat(headers.getCell(0).getCellStyle().getFillForegroundColor())
           .isEqualTo(IndexedColors.LIGHT_YELLOW.getIndex());
-      assertThat(sheet.getRow(8).getCell(0).getCellStyle().getFillForegroundColor())
+      assertThat(headers.getCell(6).getCellStyle().getFillForegroundColor())
           .isNotEqualTo(IndexedColors.LIGHT_YELLOW.getIndex());
-      assertThat(sheet.getRow(2).getLastCellNum()).isEqualTo((short) 1);
-      assertThat(sheet.getRow(2).getCell(0).getCellStyle().getRotation()).isZero();
+      assertThat(headers.getLastCellNum()).isEqualTo((short) 25);
       assertThat(sheet.getDataValidations())
-          .hasSize(12)
+          .hasSize(7)
           .anySatisfy(
               validation -> {
                 assertThat(validation.getValidationConstraint().getFormula1())
                     .isEqualTo("KOL_PLATFORM");
                 assertThat(validation.getRegions().getCellRangeAddress(0).formatAsString())
-                    .isEqualTo("B5:GS5");
-              })
-          .anySatisfy(
-              validation -> {
-                assertThat(validation.getValidationConstraint().getFormula1())
-                    .isEqualTo("KOL_SAMPLE_TYPE");
-                assertThat(validation.getRegions().getCellRangeAddress(0).formatAsString())
-                    .isEqualTo("B23:GS23");
-              })
-          .anySatisfy(
-              validation -> {
-                assertThat(validation.getValidationConstraint().getFormula1())
-                    .isEqualTo("KOL_GENDER");
-                assertThat(validation.getRegions().getCellRangeAddress(0).formatAsString())
-                    .isEqualTo("B17:GS17");
+                    .isEqualTo("C3:C202");
               });
       assertThat(book.isSheetHidden(book.getSheetIndex("_options"))).isTrue();
-      assertThat(book.getSheet("_options").getRow(0).getCell(4).getStringCellValue())
-          .isEqualTo("美国");
       var genderOptions = book.getSheet("_options");
-      assertThat(genderOptions.getRow(0).getCell(14).getStringCellValue()).isEqualTo("女性");
-      assertThat(genderOptions.getRow(1).getCell(14).getStringCellValue()).isEqualTo("男性");
-      assertThat(genderOptions.getRow(2).getCell(14)).isNull();
-      var sample = book.getSheet("填写示例");
-      assertThat(sample.getRow(2).getCell(1).getStringCellValue()).isEqualTo("demo.creator");
-      assertThat(sample.getRow(16).getCell(1).getStringCellValue()).isEqualTo("女性");
-      assertThat(sheet.getRow(0).getCell(0).getStringCellValue())
+      assertThat(genderOptions.getRow(0).getCell(16).getStringCellValue()).isEqualTo("女性");
+      assertThat(genderOptions.getRow(1).getCell(16).getStringCellValue()).isEqualTo("男性");
+      assertThat(genderOptions.getRow(2).getCell(16)).isNull();
+      assertThat(book.getSheet("填写说明").getRow(0).getCell(0).getStringCellValue())
           .contains("必填项")
           .doesNotContain("更新");
-      assertThat(sheet.getLastRowNum()).isEqualTo(29);
-      copyExample(sample, sheet, 1, "demo.creator");
-      sheet.getRow(5).getCell(1).setCellValue(186_200);
-      var dateStyle = book.createCellStyle();
-      dateStyle.setDataFormat(book.createDataFormat().getFormat("yyyy-mm-dd"));
-      sheet.getRow(20).getCell(1).setCellValue(LocalDate.of(2026, 11, 6));
-      sheet.getRow(20).getCell(1).setCellStyle(dateStyle);
-      copyExample(sample, sheet, 2, "bad_number");
-      sheet.getRow(5).getCell(2).setCellValue(1);
-      sheet.getRow(5).getCell(2).getCTCell().setV("1E+2147483647");
-      copyExample(sample, sheet, 3, "@OLD_CREATOR");
-      sheet.getRow(29).getCell(3).setCellValue("S");
-      copyExample(sample, sheet, 4, "@DEMO.CREATOR");
-      sheet.getRow(2).createCell(5).setCellValue("incomplete_creator");
-      sheet.getRow(4).createCell(5).setCellValue("TikTok");
-      copyExample(sample, sheet, 6, "male_audience_creator");
-      sheet.getRow(16).getCell(6).setCellValue("男性");
+      var sample = book.getSheet("填写示例").getRow(2);
+      var valid = copyExample(sample, sheet, 2, "demo.creator");
+      valid.getCell(3).setCellValue(186_200);
+      valid.getCell(4).setCellValue("US美国");
+      valid.getCell(8).setCellValue("头部达人");
+      valid.getCell(11).setCellValue(420);
+      valid.getCell(14).setCellValue("20-25");
+      valid.getCell(15).setCellValue(0.55);
+      valid.getCell(16).setCellValue("女");
+      valid.getCell(18).setCellValue("已合作");
+      var invalid = copyExample(sample, sheet, 3, "bad_number");
+      invalid.getCell(3).setCellValue(1);
+      invalid.getCell(3).getCTCell().setV("1E+2147483647");
+      copyExample(sample, sheet, 4, "@OLD_CREATOR");
+      copyExample(sample, sheet, 5, "@DEMO.CREATOR");
+      var incomplete = sheet.createRow(6);
+      incomplete.createCell(0).setCellValue("incomplete_creator");
+      incomplete.createCell(2).setCellValue("TikTok");
+      copyExample(sample, sheet, 7, "male_audience_creator").getCell(16).setCellValue("男性");
       book.write(out);
       uploaded = out.toByteArray();
     }
@@ -433,13 +418,13 @@ class KolLibraryIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.created").value(2))
         .andExpect(jsonPath("$.data.updated").doesNotExist())
-        .andExpect(jsonPath("$.data.errors[0].recordColumn").value("C"))
-        .andExpect(jsonPath("$.data.errors[0].column").value("粉丝数"))
-        .andExpect(jsonPath("$.data.errors[1].recordColumn").value("D"))
+        .andExpect(jsonPath("$.data.errors[0].row").value(4))
+        .andExpect(jsonPath("$.data.errors[0].column").value("粉丝量"))
+        .andExpect(jsonPath("$.data.errors[1].row").value(5))
         .andExpect(jsonPath("$.data.errors[1].errorCode").value("KOL_LIBRARY_DUPLICATE"))
-        .andExpect(jsonPath("$.data.errors[2].recordColumn").value("E"))
+        .andExpect(jsonPath("$.data.errors[2].row").value(6))
         .andExpect(jsonPath("$.data.errors[2].errorCode").value("KOL_LIBRARY_IMPORT_DUPLICATE_ROW"))
-        .andExpect(jsonPath("$.data.errors[3].recordColumn").value("F"))
+        .andExpect(jsonPath("$.data.errors[3].row").value(7))
         .andExpect(jsonPath("$.data.errors[3].errorCode").value("KOL_LIBRARY_IMPORT_REQUIRED"));
     assertThat(
             jdbc.queryForObject(
@@ -447,18 +432,14 @@ class KolLibraryIT {
                 Long.class,
                 "demo.creator"))
         .isEqualTo(186_200L);
-    assertThat(
-            jdbc.queryForObject(
-                "SELECT last_contact_date FROM crm_library_kol WHERE kol_username = ?",
-                LocalDate.class,
-                "demo.creator"))
-        .isEqualTo(LocalDate.of(2026, 11, 6));
-    assertThat(
-            jdbc.queryForObject(
-                "SELECT sample_type FROM crm_library_kol WHERE kol_username = ?",
-                String.class,
-                "demo.creator"))
-        .isEqualTo("GIFT");
+    mvc.perform(get(LIB).param("keyword", "demo.creator").header(TOKEN, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[0].whatsapp").value("+1 555 0100"))
+        .andExpect(jsonPath("$.data.items[0].gmail").value("demo.creator@example.com"))
+        .andExpect(jsonPath("$.data.items[0].videoCount").value("420"))
+        .andExpect(jsonPath("$.data.items[0].workbookTier").value("头部达人"))
+        .andExpect(jsonPath("$.data.items[0].workbookAge").value("20-25"))
+        .andExpect(jsonPath("$.data.items[0].audienceAgeShare").value("55.00"));
     assertThat(
             jdbc.queryForList(
                 "SELECT audience_gender FROM crm_library_kol WHERE kol_username IN (?, ?)"
@@ -480,29 +461,29 @@ class KolLibraryIT {
   @Test
   void shouldImportLegacyHorizontalWorkbook() throws Exception {
     byte[] uploaded;
-    try (var book =
-            new XSSFWorkbook(
-                new ByteArrayInputStream(new LibraryKolWorkbook(null).template(true)));
+    try (var book = new XSSFWorkbook();
         var out = new ByteArrayOutputStream()) {
-      var sample = book.getSheet("Example");
-      book.removeSheetAt(book.getSheetIndex("Creators"));
       var sheet = book.createSheet("Creators");
       var headings = sheet.createRow(1);
       var data = sheet.createRow(2);
-      for (int index = 2; index <= sample.getLastRowNum(); index++) {
-        var field = sample.getRow(index);
-        String label = field.getCell(0).getStringCellValue();
-        if (!label.endsWith("share (%)") && !label.equals("Sample type")) {
-          int column = headings.getPhysicalNumberOfCells();
-          headings.createCell(column).setCellValue(label);
-          data.createCell(column)
-              .setCellValue(
-                  label.equals("Audience gender")
-                      ? "Mostly female"
-                      : field.getCell(1).getStringCellValue());
-        }
+      String[] labels = {
+        "Creator ID (username)", "Creator name (nickname)", "Platform", "Followers",
+        "Country site", "Profile URL", "Follow-up owner", "Audience gender"
+      };
+      String[] values = {
+        "legacy_creator",
+        "Legacy creator",
+        "TikTok",
+        "100",
+        "US",
+        "https://example.com/legacy",
+        "Demo Owner",
+        "Mostly female"
+      };
+      for (int column = 0; column < labels.length; column++) {
+        headings.createCell(column).setCellValue(labels[column]);
+        data.createCell(column).setCellValue(values[column]);
       }
-      data.getCell(0).setCellValue("legacy_creator");
       book.write(out);
       uploaded = out.toByteArray();
     }
@@ -513,14 +494,13 @@ class KolLibraryIT {
         .andExpect(jsonPath("$.data.errors").isEmpty());
   }
 
-  private static void copyExample(XSSFSheet example, XSSFSheet sheet, int column, String username) {
-    for (int index = 2; index <= example.getLastRowNum(); index++) {
-      sheet
-          .getRow(index)
-          .createCell(column)
-          .setCellValue(example.getRow(index).getCell(1).getStringCellValue());
+  private static XSSFRow copyExample(XSSFRow example, XSSFSheet sheet, int row, String username) {
+    var target = sheet.createRow(row);
+    for (int column = 0; column < example.getLastCellNum(); column++) {
+      target.createCell(column).setCellValue(example.getCell(column).getStringCellValue());
     }
-    sheet.getRow(2).getCell(column).setCellValue(username);
+    target.getCell(0).setCellValue(username);
+    return target;
   }
 
   private Map<String, Object> content(String day) {
@@ -1258,7 +1238,6 @@ class KolLibraryIT {
         .andExpect(jsonPath("$.data.items[0].categories.length()").value(2))
         .andExpect(jsonPath("$.data.items[0].outreachStatus").value("REPLIED"))
         .andExpect(jsonPath("$.data.items[0].followUpOwner").value("Amy BD"))
-        .andExpect(jsonPath("$.data.items[0].followUpRemark").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].cooperationStage").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].updateTime").doesNotExist());
     // The operation log is written asynchronously, so wait for the row instead of racing it.

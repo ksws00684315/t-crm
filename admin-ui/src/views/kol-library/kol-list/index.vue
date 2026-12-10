@@ -33,7 +33,7 @@ defineOptions({ name: "LibraryKolListPage" });
 
 const gradeTagTypes = { S: "warning", A: "primary", B: "success", C: "info" } as const;
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const router = useRouter();
 const me = useUserStore();
 const tabs = useTabsStore();
@@ -67,37 +67,143 @@ function asKol(row: object): LibraryKolVO {
 
 /** Followers with thousands separators; the same grouping in both languages. */
 const followersFormat = new Intl.NumberFormat("en-US");
-function followers(value: number | string | null): string {
-  return value === null || value === "" ? "—" : followersFormat.format(Number(value));
+function followers(value: number | string | null | undefined): string {
+  return value == null || value === "" ? "—" : followersFormat.format(Number(value));
 }
 
-/**
- * The eight columns of requirement 1.2.5 ② as revised on 2026-11-10, in this order. Followers is
- * a quantity and stays centered with tabular figures (norm 13 appendix A).
- */
+function percentage(value: string | null | undefined): string {
+  return value == null || value === "" ? "—" : `${value}%`;
+}
+
+function profileLink(value: string | null | undefined): string | undefined {
+  return value && /^https?:\/\//i.test(value) ? value : undefined;
+}
+
 const columns = computed<DataColumn[]>(() => [
-  { key: "kol", align: "left", label: t("library.column.kol") },
-  { key: "platform", label: t("library.column.platform") },
+  {
+    key: "kolUsername",
+    prop: "kolUsername",
+    label: t("library.profileColumn.kolUsername"),
+    align: "left",
+    interactive: true
+  },
+  {
+    key: "displayName",
+    prop: "displayName",
+    label: t("library.profileColumn.displayName"),
+    align: "left"
+  },
+  { key: "platform", prop: "platform", label: t("library.profileColumn.platform") },
   {
     key: "followers",
-    label: t("library.column.followers"),
-    amount: true,
-    sortable: true
+    prop: "followers",
+    label: t("library.profileColumn.followers"),
+    sortable: true,
+    amount: true
   },
-  { key: "countryCode", label: t("library.column.country") },
+  { key: "countryCode", prop: "countryCode", label: t("library.profileColumn.countryCode") },
+  {
+    key: "profileUrl",
+    prop: "profileUrl",
+    label: t("library.profileColumn.profileUrl"),
+    align: "left",
+    interactive: true
+  },
+  { key: "whatsapp", prop: "whatsapp", label: t("library.profileColumn.whatsapp"), align: "left" },
+  { key: "gmail", prop: "gmail", label: t("library.profileColumn.gmail"), align: "left" },
+  { key: "grade", prop: "grade", label: t("library.profileColumn.grade"), sortable: true },
   {
     key: "categories",
+    prop: "categories",
+    label: t("library.profileColumn.categories"),
     align: "left",
-    label: t("library.column.categories")
+    interactive: true
   },
-  { key: "outreachStatus", label: t("library.column.outreachStatus") },
+  { key: "avgViews", prop: "avgViews", label: t("library.profileColumn.avgViews"), amount: true },
+  {
+    key: "videoCount",
+    prop: "videoCount",
+    label: t("library.profileColumn.videoCount"),
+    amount: true
+  },
+  {
+    key: "engagementRate",
+    prop: "engagementRate",
+    label: t("library.profileColumn.engagementRate"),
+    amount: true
+  },
+  {
+    key: "audienceCountry",
+    prop: "audienceCountry",
+    label: t("library.profileColumn.audienceCountry")
+  },
+  {
+    key: "audienceAgeRange",
+    prop: "audienceAgeRange",
+    label: t("library.profileColumn.audienceAgeRange")
+  },
+  {
+    key: "audienceAgeShare",
+    prop: "audienceAgeShare",
+    label: t("library.profileColumn.audienceAgeShare"),
+    amount: true
+  },
+  {
+    key: "audienceGender",
+    prop: "audienceGender",
+    label: t("library.profileColumn.audienceGender")
+  },
+  {
+    key: "audienceGenderShare",
+    prop: "audienceGenderShare",
+    label: t("library.profileColumn.audienceGenderShare"),
+    amount: true
+  },
+  {
+    key: "outreachStatus",
+    prop: "outreachStatus",
+    label: t("library.profileColumn.outreachStatus")
+  },
   {
     key: "followUpOwner",
-    align: "left",
-    label: t("library.column.followUpOwner"),
-    prop: "followUpOwner"
+    prop: "followUpOwner",
+    label: t("library.profileColumn.followUpOwner"),
+    align: "left"
   },
-  { key: "grade", label: t("library.column.grade"), sortable: true },
+  {
+    key: "outreachWhatsapp",
+    prop: "outreachWhatsapp",
+    label: t("library.profileColumn.outreachWhatsapp"),
+    align: "left"
+  },
+  {
+    key: "cooperationTerms",
+    prop: "cooperationTerms",
+    label: t("library.profileColumn.cooperationTerms"),
+    align: "left",
+    minWidth: 180
+  },
+  {
+    key: "remark",
+    prop: "remark",
+    label: t("library.profileColumn.remark"),
+    align: "left",
+    minWidth: 180
+  },
+  {
+    key: "contentCode",
+    prop: "contentCode",
+    label: t("library.profileColumn.contentCode"),
+    align: "left",
+    minWidth: 180
+  },
+  {
+    key: "followUpRemark",
+    prop: "followUpRemark",
+    label: t("library.profileColumn.followUpRemark"),
+    align: "left",
+    minWidth: 180
+  },
   { key: "actions", label: t("common.actions") }
 ]);
 
@@ -386,7 +492,6 @@ onMounted(load);
     <DataTable
       table-id="library-kols"
       class="library-kol-table"
-      :equal-column-width="locale === 'zh-CN' ? 120 : 150"
       fill-available-height
       :rows="rows"
       :columns="columns"
@@ -403,12 +508,44 @@ onMounted(load);
       @retry="load"
       @clear-filters="reset"
     >
-      <template #cell-kol="{ row }">
-        <div class="kol-cell">
-          <span class="kol-cell__name" data-test="kol-name">{{ asKol(row).displayName }}</span>
-          <CopyText :value="`@${asKol(row).kolUsername}`" />
-        </div>
+      <template #cell-kolUsername="{ row }">
+        <CopyText :value="`@${asKol(row).kolUsername}`" />
       </template>
+      <template #cell-displayName="{ row }">
+        <span data-test="kol-name">{{ asKol(row).displayName }}</span>
+      </template>
+      <template #cell-profileUrl="{ row }">
+        <a
+          v-if="profileLink(asKol(row).profileUrl)"
+          :href="profileLink(asKol(row).profileUrl)"
+          class="profile-link"
+          target="_blank"
+          rel="noopener noreferrer"
+          :title="asKol(row).profileUrl ?? undefined"
+          >{{ asKol(row).profileUrl }}</a
+        >
+        <span v-else>{{ asKol(row).profileUrl || "—" }}</span>
+      </template>
+      <template #cell-avgViews="{ row }">{{ followers(asKol(row).avgViews) }}</template>
+      <template #cell-videoCount="{ row }">{{ followers(asKol(row).videoCount) }}</template>
+      <template #cell-engagementRate="{ row }">{{
+        percentage(asKol(row).engagementRate)
+      }}</template>
+      <template #cell-audienceAgeRange="{ row }">
+        {{
+          asKol(row).workbookAge ||
+          libraryOptionLabel("audienceAge", asKol(row).audienceAgeRange ?? null)
+        }}
+      </template>
+      <template #cell-audienceAgeShare="{ row }">{{
+        percentage(asKol(row).audienceAgeShare)
+      }}</template>
+      <template #cell-audienceGender="{ row }">
+        {{ libraryOptionLabel("audienceGender", asKol(row).audienceGender ?? null) }}
+      </template>
+      <template #cell-audienceGenderShare="{ row }">{{
+        percentage(asKol(row).audienceGenderShare)
+      }}</template>
       <template #cell-platform="{ row }">
         {{ libraryOptionLabel("platform", asKol(row).platform) }}
       </template>
@@ -417,7 +554,13 @@ onMounted(load);
         {{ libraryOptionLabel("country", asKol(row).countryCode) }}
       </template>
       <template #cell-categories="{ row }">
-        <div class="category-cell">
+        <span
+          v-if="asKol(row).workbookCategories"
+          :title="asKol(row).workbookCategories ?? undefined"
+        >
+          {{ asKol(row).workbookCategories }}
+        </span>
+        <div v-else-if="asKol(row).categories.length" class="category-cell">
           <el-tag
             v-for="category in asKol(row).categories"
             :key="category"
@@ -428,10 +571,14 @@ onMounted(load);
             {{ libraryOptionLabel("category", category) }}
           </el-tag>
         </div>
+        <span v-else>—</span>
       </template>
       <template #cell-outreachStatus="{ row }">
         <el-tag size="small" :type="outreachTagType(asKol(row).outreachStatus)">
-          {{ libraryOptionLabel("outreachStatus", asKol(row).outreachStatus) }}
+          {{
+            asKol(row).workbookOutreach ||
+            libraryOptionLabel("outreachStatus", asKol(row).outreachStatus)
+          }}
         </el-tag>
       </template>
       <template #cell-grade="{ row }">
@@ -443,7 +590,7 @@ onMounted(load);
         >
           {{ libraryOptionLabel("grade", asKol(row).grade) }}
         </el-tag>
-        <span v-else>—</span>
+        <span v-else>{{ asKol(row).workbookTier || "—" }}</span>
       </template>
       <template #actions="{ row }">
         <RowActions :actions="rowActions(asKol(row))" />
@@ -464,19 +611,12 @@ onMounted(load);
 .library-kol-table :deep(.el-table__body tr:hover > td.el-table__cell) {
   background-color: var(--tcrm-color-muted);
 }
-/* The nickname on the first line, the copyable @username under it. */
-.kol-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-width: 0;
-}
-.kol-cell__name {
-  max-width: 100%;
+.profile-link {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--tcrm-color-primary);
 }
 .category-cell {
   display: flex;

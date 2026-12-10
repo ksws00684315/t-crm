@@ -1,12 +1,10 @@
 package com.tcrm.admin.kollibrary.controller;
 
 import com.tcrm.admin.kollibrary.service.LibraryKolDTO;
+import java.math.BigDecimal;
 import java.util.List;
 
-/**
- * A creator row of the list (requirement 1.2.5 ②, revised 2026-11-10): the eight list columns only;
- * the list is still ordered by the last change, which is not returned.
- */
+/** Creator profile fields returned by the paginated library list. */
 public record LibraryKolVO(
     Long id,
     String platform,
@@ -17,7 +15,27 @@ public record LibraryKolVO(
     List<String> categories,
     String grade,
     String outreachStatus,
-    String followUpOwner) {
+    String followUpOwner,
+    String profileUrl,
+    Long avgViews,
+    BigDecimal engagementRate,
+    String audienceCountry,
+    String audienceAgeRange,
+    BigDecimal audienceAgeShare,
+    String audienceGender,
+    BigDecimal audienceGenderShare,
+    String remark,
+    String followUpRemark,
+    String whatsapp,
+    String gmail,
+    Long videoCount,
+    String outreachWhatsapp,
+    String cooperationTerms,
+    String contentCode,
+    String workbookTier,
+    String workbookAge,
+    String workbookCategories,
+    String workbookOutreach) {
 
   public static LibraryKolVO from(LibraryKolDTO dto) {
     return new LibraryKolVO(
@@ -30,6 +48,26 @@ public record LibraryKolVO(
         dto.categories(),
         dto.grade(),
         dto.outreachStatus(),
-        dto.followUpOwner());
+        dto.followUpOwner(),
+        dto.profileUrl(),
+        dto.avgViews(),
+        dto.engagementRate(),
+        dto.audienceCountry(),
+        dto.audienceAgeRange(),
+        dto.audienceAgeShare(),
+        dto.audienceGender(),
+        dto.audienceGenderShare(),
+        dto.remark(),
+        dto.followUpRemark(),
+        dto.whatsapp(),
+        dto.gmail(),
+        dto.videoCount(),
+        dto.outreachWhatsapp(),
+        dto.cooperationTerms(),
+        dto.contentCode(),
+        dto.workbookTier(),
+        dto.workbookAge(),
+        dto.workbookCategories(),
+        dto.workbookOutreach());
   }
 }

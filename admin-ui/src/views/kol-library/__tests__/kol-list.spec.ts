@@ -101,17 +101,34 @@ describe("creator library list", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows the eight columns of requirement 1.2.5 ② in order", async () => {
+  it("shows all client workbook headings in order", async () => {
     const { wrapper } = await mountPage();
     expect(headers(wrapper)).toEqual([
-      "达人名/ID",
-      "平台",
-      "粉丝数",
+      "达人ID",
+      "达人昵称",
+      "所属平台",
+      "粉丝量",
       "国家站点",
-      "内容类目",
+      "主页链接",
+      "Wahtsapp",
+      "Gmail",
+      "达人层级",
+      "内容垂类",
+      "平均播放量",
+      "视频数量",
+      "互动率",
+      "国家/地区",
+      "年龄段",
+      "受众年龄占比",
+      "受众性别",
+      "粉丝性别占比",
       "建联状态",
       "负责人",
-      "达人分级",
+      "建联whatsapp",
+      "合作条件备注",
+      "BD商务备注",
+      "CODE码（视频内容CODE）",
+      "合作跟进记录",
       "操作"
     ]);
     const text = wrapper.text();
@@ -134,7 +151,7 @@ describe("creator library list", () => {
     });
     const { wrapper } = await mountPage();
     const cells = wrapper.findAll(".el-table__body tr:first-child td").map(cell => cell.text());
-    expect(cells[7]).toBe("—");
+    expect(cells[8]).toBe("—");
     wrapper.unmount();
   });
 
@@ -217,8 +234,8 @@ describe("creator library list", () => {
 
   it("requests a new first page for each server sort and clears the sort on the third click", async () => {
     const { wrapper } = await mountPage();
-    const followers = wrapper.get(".el-table__header th:nth-child(3) .caret-wrapper");
-    const grade = wrapper.get(".el-table__header th:nth-child(8) .caret-wrapper");
+    const followers = wrapper.get(".el-table__header th:nth-child(4) .caret-wrapper");
+    const grade = wrapper.get(".el-table__header th:nth-child(9) .caret-wrapper");
 
     await followers.trigger("click");
     expect(libraryApi.listLibraryKols).toHaveBeenLastCalledWith(

@@ -73,6 +73,26 @@ export interface LibraryKolVO {
   grade: LibraryGrade | null;
   outreachStatus: LibraryOutreachStatus;
   followUpOwner: string;
+  profileUrl?: string | null;
+  whatsapp?: string | null;
+  gmail?: string | null;
+  avgViews?: string | null;
+  videoCount?: string | null;
+  engagementRate?: string | null;
+  audienceCountry?: string | null;
+  audienceAgeRange?: LibraryAudienceAge | null;
+  audienceAgeShare?: string | null;
+  audienceGender?: LibraryAudienceGender | null;
+  audienceGenderShare?: string | null;
+  outreachWhatsapp?: string | null;
+  cooperationTerms?: string | null;
+  remark?: string | null;
+  contentCode?: string | null;
+  followUpRemark?: string | null;
+  workbookTier?: string | null;
+  workbookAge?: string | null;
+  workbookCategories?: string | null;
+  workbookOutreach?: string | null;
 }
 
 /** Creator totals of the detail page (requirement 1.2.6 ③); `roi` is null when cost is 0. */
