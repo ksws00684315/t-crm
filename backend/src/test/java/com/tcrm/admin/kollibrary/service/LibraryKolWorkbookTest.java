@@ -62,7 +62,8 @@ class LibraryKolWorkbookTest {
           .isEqualTo(IndexedColors.LIGHT_YELLOW.getIndex());
       assertThat(headers.getCell(15).getCellStyle().getFillForegroundColor())
           .isNotEqualTo(IndexedColors.LIGHT_YELLOW.getIndex());
-      assertThat(sheet.getDataValidations()).hasSize(7);
+      assertThat(sheet.getDataValidations()).isEmpty();
+      assertThat(book.getSheet("_options")).isNull();
       var sample = book.getSheet("填写示例").getRow(2);
       var row = sheet.createRow(2);
       for (int column = 0; column < expected.length; column++) {

@@ -365,20 +365,10 @@ class KolLibraryIT {
       assertThat(headers.getCell(6).getCellStyle().getFillForegroundColor())
           .isNotEqualTo(IndexedColors.LIGHT_YELLOW.getIndex());
       assertThat(headers.getLastCellNum()).isEqualTo((short) 25);
-      assertThat(sheet.getDataValidations())
-          .hasSize(7)
-          .anySatisfy(
-              validation -> {
-                assertThat(validation.getValidationConstraint().getFormula1())
-                    .isEqualTo("KOL_PLATFORM");
-                assertThat(validation.getRegions().getCellRangeAddress(0).formatAsString())
-                    .isEqualTo("C3:C202");
-              });
-      assertThat(book.isSheetHidden(book.getSheetIndex("_options"))).isTrue();
-      var genderOptions = book.getSheet("_options");
-      assertThat(genderOptions.getRow(0).getCell(16).getStringCellValue()).isEqualTo("女性");
-      assertThat(genderOptions.getRow(1).getCell(16).getStringCellValue()).isEqualTo("男性");
-      assertThat(genderOptions.getRow(2).getCell(16)).isNull();
+      assertThat(sheet.getDataValidations()).isEmpty();
+      assertThat(book.getSheet("_options")).isNull();
+      assertThat(book.getSheet("填写示例").getRow(2).getCell(16).getStringCellValue())
+          .isEqualTo("女性");
       assertThat(book.getSheet("填写说明").getRow(0).getCell(0).getStringCellValue())
           .contains("必填项")
           .doesNotContain("更新");

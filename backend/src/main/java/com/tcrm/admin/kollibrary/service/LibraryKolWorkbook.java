@@ -39,7 +39,6 @@ import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.util.CellRangeAddress;
-import org.apache.poi.ss.util.CellRangeAddressList;
 import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFRow;
@@ -197,48 +196,11 @@ public class LibraryKolWorkbook {
           english
               ? "Highlighted headers are required. Enter one creator per row in Creator profiles. Separate content verticals with commas. For percentages, enter 55% or 55. Only new creators are imported."
               : "高亮表头为必填项。请在「达人主档」按行填写，每行一位达人。多个内容垂类用逗号分隔。占比可填 55% 或 55。导入仅新增达人。");
-      addDropdowns(workbook, input, english);
       workbook.write(out);
       return out.toByteArray();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-  }
-
-  private static void addDropdowns(XSSFWorkbook workbook, XSSFSheet input, boolean english) {
-    XSSFSheet options = workbook.createSheet("_options");
-    var helper = input.getDataValidationHelper();
-    for (int index = 0; index < TEMPLATE_COLUMNS.size(); index++) {
-      Column column = TEMPLATE_COLUMNS.get(index);
-      if (column.options.isEmpty()) {
-        continue;
-      }
-      for (int rowIndex = 0; rowIndex < column.options.size(); rowIndex++) {
-        XSSFRow row = options.getRow(rowIndex);
-        if (row == null) {
-          row = options.createRow(rowIndex);
-        }
-        row.createCell(index).setCellValue(optionLabel(column.options.get(rowIndex), english));
-      }
-      var name = workbook.createName();
-      name.setNameName("KOL_" + column.name());
-      String address = CellReference.convertNumToColString(index);
-      name.setRefersToFormula(
-          "_options!$" + address + "$1:$" + address + "$" + column.options.size());
-      var validation =
-          helper.createValidation(
-              helper.createFormulaListConstraint(name.getNameName()),
-              new CellRangeAddressList(HEADER_ROW + 1, HEADER_ROW + MAX_ROWS, index, index));
-      validation.setEmptyCellAllowed(true);
-      // The form permits multiple categories. A comma-separated entry is validated on import.
-      validation.setShowErrorBox(
-          column != Column.CATEGORIES
-              && column != Column.GRADE
-              && column != Column.AGE
-              && column != Column.OUTREACH);
-      input.addValidationData(validation);
-    }
-    workbook.setSheetHidden(workbook.getSheetIndex(options), true);
   }
 
   private static String optionLabel(LibraryOption option, boolean english) {
