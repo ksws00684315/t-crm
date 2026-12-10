@@ -17,7 +17,13 @@ import java.time.format.DateTimeFormatter;
  */
 final class OnSaleItemCounter {
   static final int TOTAL_CAP = 20_000;
-  static final int MAX_REQUESTS = 128;
+
+  /**
+   * Uncontended list calls from production were about one second each. Sixty calls stay inside the
+   * 120s client timeout of the capacity refresh. The shared Weidian QPS limiter can still make one
+   * refresh wait longer; that case fails the request instead of storing a partial count.
+   */
+  static final int MAX_REQUESTS = 60;
   static final LocalDateTime EARLIEST = LocalDateTime.of(2000, 1, 1, 0, 0);
   static final ZoneId WEIDIAN_ZONE = ZoneId.of("Asia/Shanghai");
 
