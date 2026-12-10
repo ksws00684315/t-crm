@@ -488,7 +488,8 @@ public class LibraryKolService {
         row.getWorkbookTier(),
         row.getWorkbookAge(),
         row.getWorkbookCategories(),
-        row.getWorkbookOutreach());
+        row.getWorkbookOutreach(),
+        row.getSampleStatus() == null ? null : row.getSampleStatus().name());
   }
 
   static LibraryKolDTO.Detail toDetail(LibraryKolDO row, LibraryMetrics.Totals totals) {

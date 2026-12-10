@@ -35,7 +35,8 @@ public record LibraryKolVO(
     String workbookTier,
     String workbookAge,
     String workbookCategories,
-    String workbookOutreach) {
+    String workbookOutreach,
+    String sampleStatus) {
 
   public static LibraryKolVO from(LibraryKolDTO dto) {
     return new LibraryKolVO(
@@ -68,6 +69,7 @@ public record LibraryKolVO(
         dto.workbookTier(),
         dto.workbookAge(),
         dto.workbookCategories(),
-        dto.workbookOutreach());
+        dto.workbookOutreach(),
+        dto.sampleStatus());
   }
 }

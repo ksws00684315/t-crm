@@ -75,7 +75,8 @@ watch(
       followUpRemark: props.detail.followUpRemark
     });
     formRef.value?.clearValidate();
-  }
+  },
+  { immediate: true }
 );
 
 function close(): void {

@@ -93,6 +93,7 @@ export interface LibraryKolVO {
   workbookAge?: string | null;
   workbookCategories?: string | null;
   workbookOutreach?: string | null;
+  sampleStatus?: LibrarySampleStatus | null;
 }
 
 /** Creator totals of the detail page (requirement 1.2.6 ③); `roi` is null when cost is 0. */

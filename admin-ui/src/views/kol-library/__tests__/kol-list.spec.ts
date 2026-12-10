@@ -14,11 +14,6 @@ import LibraryKolListPage from "../kol-list/index.vue";
 
 vi.mock("@/api/kol-library/kol");
 
-/**
- * Creator list of the library (requirement 1.2.5 ② as revised on 2026-11-10/11): the eight
- * columns, the six filters, and the detail action.
- */
-
 const row: LibraryKolVO = {
   id: "11",
   platform: "TIKTOK",
@@ -29,6 +24,8 @@ const row: LibraryKolVO = {
   categories: ["BEAUTY_PERSONAL_CARE", "HOME_DAILY"],
   grade: "A",
   outreachStatus: "REPLIED",
+  sampleStatus: "SHIPPED",
+  engagementRate: "8.40",
   followUpOwner: "Amy BD"
 };
 
@@ -101,34 +98,17 @@ describe("creator library list", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows all client workbook headings in order", async () => {
+  it("shows the compact overview columns in order", async () => {
     const { wrapper } = await mountPage();
     expect(headers(wrapper)).toEqual([
-      "达人ID",
-      "达人昵称",
-      "所属平台",
-      "粉丝量",
-      "国家站点",
-      "主页链接",
-      "Wahtsapp",
-      "Gmail",
-      "达人层级",
-      "内容垂类",
-      "平均播放量",
-      "视频数量",
+      "达人信息",
+      "平台 / 站点",
+      "粉丝数",
       "互动率",
-      "国家/地区",
-      "年龄段",
-      "受众年龄占比",
-      "受众性别",
-      "粉丝性别占比",
-      "建联状态",
+      "内容类目",
+      "建联与寄样状态",
+      "分级",
       "负责人",
-      "建联whatsapp",
-      "合作条件备注",
-      "BD商务备注",
-      "CODE码（视频内容CODE）",
-      "合作跟进记录",
       "操作"
     ]);
     const text = wrapper.text();
@@ -137,6 +117,10 @@ describe("creator library list", () => {
     expect(text).toContain("1,234,567");
     expect(text).toContain("美妆个护");
     expect(text).toContain("已回复");
+    expect(text).toContain("已寄出");
+    expect(text).toContain("8.40%");
+    expect(wrapper.get(".creator-avatar").text()).toBe("BB");
+    expect(wrapper.get(".engagement-value").text()).toBe("8.40%");
     expect(text).toContain("Amy BD");
     expect(text).not.toContain("更新时间");
     wrapper.unmount();
@@ -151,7 +135,7 @@ describe("creator library list", () => {
     });
     const { wrapper } = await mountPage();
     const cells = wrapper.findAll(".el-table__body tr:first-child td").map(cell => cell.text());
-    expect(cells[8]).toBe("—");
+    expect(cells[6]).toBe("—");
     wrapper.unmount();
   });
 
@@ -208,14 +192,14 @@ describe("creator library list", () => {
     wrapper.unmount();
   });
 
-  it("lists only View details and opens the detail tab once", async () => {
+  it("lists both actions and opens the detail tab once", async () => {
     const { wrapper, router } = await mountPage();
     const tabs = useTabsStore();
     const actions = wrapper
       .find(".el-table__body tr:first-child")
       .findAll('[data-test^="library-"]')
       .map(button => button.text());
-    expect(actions).toEqual(["查看明细"]);
+    expect(actions).toEqual(["跟进", "查看明细"]);
     expect(wrapper.find('[data-test="library-delete-11"]').exists()).toBe(false);
 
     await wrapper.find('[data-test="library-view-11"]').trigger("click");
@@ -234,8 +218,8 @@ describe("creator library list", () => {
 
   it("requests a new first page for each server sort and clears the sort on the third click", async () => {
     const { wrapper } = await mountPage();
-    const followers = wrapper.get(".el-table__header th:nth-child(4) .caret-wrapper");
-    const grade = wrapper.get(".el-table__header th:nth-child(9) .caret-wrapper");
+    const followers = wrapper.get(".el-table__header th:nth-child(3) .caret-wrapper");
+    const grade = wrapper.get(".el-table__header th:nth-child(7) .caret-wrapper");
 
     await followers.trigger("click");
     expect(libraryApi.listLibraryKols).toHaveBeenLastCalledWith(
@@ -267,10 +251,40 @@ describe("creator library list", () => {
     wrapper.unmount();
   });
 
-  it("shows only View details in the row even with the edit permission", async () => {
+  it("loads the current follow-up values and reloads results after saving", async () => {
+    const detail = {
+      ...row,
+      sampleStatus: "SHIPPED",
+      trackingNo: "SHIP-123",
+      followUpRemark: "沟通中"
+    } as libraryApi.LibraryKolDetailVO;
+    vi.mocked(libraryApi.getLibraryKol).mockResolvedValue(detail);
+    vi.mocked(libraryApi.updateLibraryFollowUp).mockResolvedValue(detail);
+    const { wrapper } = await mountPage();
+    await wrapper.get('[data-test="library-follow-up-11"]').trigger("click");
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-test="follow-up-tracking-no"]').exists()).toBe(true)
+    );
+    expect(libraryApi.getLibraryKol).toHaveBeenCalledWith("11");
+    await wrapper.get('[data-test="follow-up-save"]').trigger("click");
+    await vi.waitFor(() =>
+      expect(libraryApi.updateLibraryFollowUp).toHaveBeenCalledWith(
+        "11",
+        expect.objectContaining({
+          outreachStatus: "REPLIED",
+          sampleStatus: "SHIPPED",
+          trackingNo: "SHIP-123"
+        })
+      )
+    );
+    await vi.waitFor(() => expect(libraryApi.listLibraryKols).toHaveBeenCalledTimes(2));
+    wrapper.unmount();
+  });
+
+  it("allows follow-up for staff with edit permission", async () => {
     staffPermissions = ["kol-library:view", "kol-library:edit"];
     const { wrapper } = await mountPage("KOL_LIBRARY", "STAFF");
-    expect(wrapper.find('[data-test="library-edit-11"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="library-follow-up-11"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="library-view-11"]').exists()).toBe(true);
     wrapper.unmount();
   });
@@ -278,7 +292,7 @@ describe("creator library list", () => {
   it("shows only View to a view-only sub-account", async () => {
     const { wrapper } = await mountPage("KOL_LIBRARY", "STAFF");
     expect(wrapper.find('[data-test="library-create"]').exists()).toBe(false);
-    expect(wrapper.find('[data-test="library-edit-11"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="library-follow-up-11"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="library-view-11"]').exists()).toBe(true);
     wrapper.unmount();
   });

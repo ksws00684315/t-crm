@@ -1227,6 +1227,7 @@ class KolLibraryIT {
         .andExpect(jsonPath("$.data.items[0].grade").value("A"))
         .andExpect(jsonPath("$.data.items[0].categories.length()").value(2))
         .andExpect(jsonPath("$.data.items[0].outreachStatus").value("REPLIED"))
+        .andExpect(jsonPath("$.data.items[0].sampleStatus").exists())
         .andExpect(jsonPath("$.data.items[0].followUpOwner").value("Amy BD"))
         .andExpect(jsonPath("$.data.items[0].cooperationStage").doesNotExist())
         .andExpect(jsonPath("$.data.items[0].updateTime").doesNotExist());

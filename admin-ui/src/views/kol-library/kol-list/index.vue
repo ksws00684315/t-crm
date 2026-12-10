@@ -3,9 +3,11 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import {
+  getLibraryKol,
   listLibraryKols,
   type LibraryCategory,
   type LibraryCountry,
+  type LibraryKolDetailVO,
   type LibraryKolQuery,
   type LibraryKolVO,
   type LibraryOutreachStatus,
@@ -28,10 +30,11 @@ import {
 import { notifyError } from "@/utils/notify";
 import { libraryAbilities } from "@/utils/permission";
 import { readPageSize } from "@/utils/table-prefs";
+import LibraryFollowUpDialog from "../kol-detail/LibraryFollowUpDialog.vue";
 
 defineOptions({ name: "LibraryKolListPage" });
 
-const gradeTagTypes = { S: "warning", A: "primary", B: "success", C: "info" } as const;
+const tableId = "library-kols-overview";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -40,6 +43,9 @@ const tabs = useTabsStore();
 const abilities = computed(() => libraryAbilities(me.user));
 
 const loading = ref(false);
+const followUpPending = ref(false);
+const followUpVisible = ref(false);
+const followUpDetail = ref<LibraryKolDetailVO | null>(null);
 const loadFailed = ref(false);
 const rows = ref<LibraryKolVO[]>([]);
 const total = ref(0);
@@ -56,7 +62,7 @@ const query = reactive<{
   followUpOwner: string;
 }>({
   page: 1,
-  size: readPageSize("library-kols", 20),
+  size: readPageSize(tableId, 20),
   keyword: "",
   followUpOwner: ""
 });
@@ -75,139 +81,46 @@ function percentage(value: string | null | undefined): string {
   return value == null || value === "" ? "—" : `${value}%`;
 }
 
-function profileLink(value: string | null | undefined): string | undefined {
-  return value && /^https?:\/\//i.test(value) ? value : undefined;
+function creatorInitials(row: LibraryKolVO): string {
+  const words = (row.displayName || row.kolUsername).trim().split(/\s+/);
+  const letters =
+    words.length > 1
+      ? words.slice(0, 2).map(word => Array.from(word)[0])
+      : Array.from(words[0]).slice(0, 2);
+  return letters.join("").toUpperCase();
+}
+
+function avatarTone(username: string): number {
+  const sum = Array.from(username).reduce((value, char) => value + (char.codePointAt(0) ?? 0), 0);
+  return sum % 4;
 }
 
 const columns = computed<DataColumn[]>(() => [
   {
-    key: "kolUsername",
-    prop: "kolUsername",
-    label: t("library.profileColumn.kolUsername"),
-    align: "left",
-    minWidth: 160,
-    interactive: true
-  },
-  {
-    key: "displayName",
-    prop: "displayName",
-    label: t("library.profileColumn.displayName"),
-    align: "left",
-    minWidth: 168
-  },
-  { key: "platform", prop: "platform", label: t("library.profileColumn.platform") },
-  {
-    key: "followers",
-    prop: "followers",
-    label: t("library.profileColumn.followers"),
-    sortable: true,
-    amount: true
-  },
-  { key: "countryCode", prop: "countryCode", label: t("library.profileColumn.countryCode") },
-  {
-    key: "profileUrl",
-    prop: "profileUrl",
-    label: t("library.profileColumn.profileUrl"),
+    key: "creator",
+    label: t("library.overviewColumns.creator"),
     align: "left",
     minWidth: 220,
     interactive: true
   },
-  { key: "whatsapp", prop: "whatsapp", label: t("library.profileColumn.whatsapp"), align: "left" },
-  { key: "gmail", prop: "gmail", label: t("library.profileColumn.gmail"), align: "left" },
-  { key: "grade", prop: "grade", label: t("library.profileColumn.grade"), sortable: true },
+  {
+    key: "platformSite",
+    label: t("library.overviewColumns.platformSite"),
+    align: "left",
+    minWidth: 132
+  },
+  { key: "followers", label: t("library.overviewColumns.followers"), amount: true, sortable: true },
+  { key: "engagementRate", label: t("library.overviewColumns.engagementRate"), amount: true },
   {
     key: "categories",
-    prop: "categories",
-    label: t("library.profileColumn.categories"),
+    label: t("library.overviewColumns.categories"),
     align: "left",
-    interactive: true
+    minWidth: 140
   },
-  { key: "avgViews", prop: "avgViews", label: t("library.profileColumn.avgViews"), amount: true },
-  {
-    key: "videoCount",
-    prop: "videoCount",
-    label: t("library.profileColumn.videoCount"),
-    amount: true
-  },
-  {
-    key: "engagementRate",
-    prop: "engagementRate",
-    label: t("library.profileColumn.engagementRate"),
-    amount: true
-  },
-  {
-    key: "audienceCountry",
-    prop: "audienceCountry",
-    label: t("library.profileColumn.audienceCountry")
-  },
-  {
-    key: "audienceAgeRange",
-    prop: "audienceAgeRange",
-    label: t("library.profileColumn.audienceAgeRange")
-  },
-  {
-    key: "audienceAgeShare",
-    prop: "audienceAgeShare",
-    label: t("library.profileColumn.audienceAgeShare"),
-    amount: true
-  },
-  {
-    key: "audienceGender",
-    prop: "audienceGender",
-    label: t("library.profileColumn.audienceGender")
-  },
-  {
-    key: "audienceGenderShare",
-    prop: "audienceGenderShare",
-    label: t("library.profileColumn.audienceGenderShare"),
-    amount: true
-  },
-  {
-    key: "outreachStatus",
-    prop: "outreachStatus",
-    label: t("library.profileColumn.outreachStatus")
-  },
-  {
-    key: "followUpOwner",
-    prop: "followUpOwner",
-    label: t("library.profileColumn.followUpOwner"),
-    align: "left"
-  },
-  {
-    key: "outreachWhatsapp",
-    prop: "outreachWhatsapp",
-    label: t("library.profileColumn.outreachWhatsapp"),
-    align: "left"
-  },
-  {
-    key: "cooperationTerms",
-    prop: "cooperationTerms",
-    label: t("library.profileColumn.cooperationTerms"),
-    align: "left",
-    minWidth: 180
-  },
-  {
-    key: "remark",
-    prop: "remark",
-    label: t("library.profileColumn.remark"),
-    align: "left",
-    minWidth: 180
-  },
-  {
-    key: "contentCode",
-    prop: "contentCode",
-    label: t("library.profileColumn.contentCode"),
-    align: "left",
-    minWidth: 180
-  },
-  {
-    key: "followUpRemark",
-    prop: "followUpRemark",
-    label: t("library.profileColumn.followUpRemark"),
-    align: "left",
-    minWidth: 180
-  },
-  { key: "actions", label: t("common.actions") }
+  { key: "status", label: t("library.overviewColumns.status"), align: "left", minWidth: 210 },
+  { key: "grade", label: t("library.overviewColumns.grade"), sortable: true },
+  { key: "followUpOwner", label: t("library.column.followUpOwner"), align: "left" },
+  { key: "actions", label: t("common.actions"), minWidth: 160 }
 ]);
 
 const applied = ref({
@@ -375,8 +288,36 @@ function openCreate(): void {
   void router.push("/kol-library/kols/new");
 }
 
+async function openFollowUp(row: LibraryKolVO): Promise<void> {
+  if (followUpPending.value || followUpVisible.value) return;
+  followUpPending.value = true;
+  try {
+    followUpDetail.value = await getLibraryKol(row.id);
+    followUpVisible.value = true;
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    followUpPending.value = false;
+  }
+}
+
+function onFollowUpSaved(): void {
+  if (followUpDetail.value) {
+    tabs.refresh(`/kol-library/kols/${followUpDetail.value.id}`);
+  }
+  void load();
+}
+
 function rowActions(row: LibraryKolVO): RowAction[] {
   return [
+    {
+      key: "follow-up",
+      label: t("library.followUpAction"),
+      testId: `library-follow-up-${row.id}`,
+      hidden: !abilities.value.canEdit,
+      disabled: followUpPending.value,
+      onClick: () => void openFollowUp(row)
+    },
     {
       key: "view",
       label: t("library.viewDetails"),
@@ -493,7 +434,7 @@ onMounted(load);
     </ListSearch>
 
     <DataTable
-      table-id="library-kols"
+      :table-id="tableId"
       class="library-kol-table"
       fill-available-height
       :rows="rows"
@@ -511,64 +452,64 @@ onMounted(load);
       @retry="load"
       @clear-filters="reset"
     >
-      <template #cell-kolUsername="{ row }">
-        <CopyText :value="`@${asKol(row).kolUsername}`" />
+      <template #cell-creator="{ row }">
+        <div class="creator-cell">
+          <el-avatar
+            :size="36"
+            :class="`creator-avatar--${avatarTone(asKol(row).kolUsername)}`"
+            class="creator-avatar"
+            aria-hidden="true"
+          >
+            {{ creatorInitials(asKol(row)) }}
+          </el-avatar>
+          <div class="creator-cell__identity">
+            <span class="kol-name" :title="asKol(row).displayName" data-test="kol-name">
+              {{ asKol(row).displayName }}
+            </span>
+            <CopyText class="creator-cell__handle" :value="`@${asKol(row).kolUsername}`" />
+          </div>
+        </div>
       </template>
-      <template #cell-displayName="{ row }">
-        <span class="kol-name" data-test="kol-name">{{ asKol(row).displayName }}</span>
+      <template #cell-platformSite="{ row }">
+        <div class="platform-cell">
+          <span class="platform-cell__name">
+            <span
+              class="platform-dot"
+              :class="`platform-dot--${asKol(row).platform.toLowerCase()}`"
+              aria-hidden="true"
+            />
+            {{ libraryOptionLabel("platform", asKol(row).platform) }}
+          </span>
+          <span class="platform-cell__site">{{
+            libraryOptionLabel("country", asKol(row).countryCode)
+          }}</span>
+        </div>
       </template>
-      <template #cell-profileUrl="{ row }">
-        <a
-          v-if="profileLink(asKol(row).profileUrl)"
-          :href="profileLink(asKol(row).profileUrl)"
-          class="profile-link"
-          target="_blank"
-          rel="noopener noreferrer"
-          :title="asKol(row).profileUrl ?? undefined"
-          >{{ asKol(row).profileUrl }}</a
-        >
-        <span v-else>{{ asKol(row).profileUrl || "—" }}</span>
+      <template #cell-followers="{ row }">
+        <span class="followers-value">{{ followers(asKol(row).followers) }}</span>
       </template>
-      <template #cell-avgViews="{ row }">{{ followers(asKol(row).avgViews) }}</template>
-      <template #cell-videoCount="{ row }">{{ followers(asKol(row).videoCount) }}</template>
-      <template #cell-engagementRate="{ row }">{{
-        percentage(asKol(row).engagementRate)
-      }}</template>
-      <template #cell-audienceAgeRange="{ row }">
-        {{
-          asKol(row).workbookAge ||
-          libraryOptionLabel("audienceAge", asKol(row).audienceAgeRange ?? null)
-        }}
-      </template>
-      <template #cell-audienceAgeShare="{ row }">{{
-        percentage(asKol(row).audienceAgeShare)
-      }}</template>
-      <template #cell-audienceGender="{ row }">
-        {{ libraryOptionLabel("audienceGender", asKol(row).audienceGender ?? null) }}
-      </template>
-      <template #cell-audienceGenderShare="{ row }">{{
-        percentage(asKol(row).audienceGenderShare)
-      }}</template>
-      <template #cell-platform="{ row }">
-        {{ libraryOptionLabel("platform", asKol(row).platform) }}
-      </template>
-      <template #cell-followers="{ row }">{{ followers(asKol(row).followers) }}</template>
-      <template #cell-countryCode="{ row }">
-        {{ libraryOptionLabel("country", asKol(row).countryCode) }}
+      <template #cell-engagementRate="{ row }">
+        <span :class="{ 'engagement-value': asKol(row).engagementRate != null }">
+          {{ percentage(asKol(row).engagementRate) }}
+        </span>
       </template>
       <template #cell-categories="{ row }">
-        <span
+        <el-tag
           v-if="asKol(row).workbookCategories"
+          class="category-tag"
+          size="small"
+          type="info"
           :title="asKol(row).workbookCategories ?? undefined"
         >
           {{ asKol(row).workbookCategories }}
-        </span>
+        </el-tag>
         <div v-else-if="asKol(row).categories.length" class="category-cell">
           <el-tag
             v-for="category in asKol(row).categories"
             :key="category"
             size="small"
             type="info"
+            class="category-tag"
             data-test="kol-category"
           >
             {{ libraryOptionLabel("category", category) }}
@@ -576,20 +517,50 @@ onMounted(load);
         </div>
         <span v-else>—</span>
       </template>
-      <template #cell-outreachStatus="{ row }">
-        <el-tag size="small" :type="outreachTagType(asKol(row).outreachStatus)">
-          {{
-            asKol(row).workbookOutreach ||
-            libraryOptionLabel("outreachStatus", asKol(row).outreachStatus)
-          }}
-        </el-tag>
+      <template #cell-status="{ row }">
+        <div class="status-cell">
+          <el-tag
+            round
+            size="small"
+            class="outreach-tag"
+            :class="{
+              'tag-purple':
+                !asKol(row).workbookOutreach && asKol(row).outreachStatus === 'COOPERATING'
+            }"
+            :type="
+              asKol(row).workbookOutreach ? 'info' : outreachTagType(asKol(row).outreachStatus)
+            "
+          >
+            {{
+              asKol(row).workbookOutreach ||
+              libraryOptionLabel("outreachStatus", asKol(row).outreachStatus)
+            }}
+          </el-tag>
+          <el-tag
+            v-if="asKol(row).sampleStatus"
+            round
+            size="small"
+            :type="
+              asKol(row).sampleStatus === 'RECEIVED'
+                ? 'success'
+                : asKol(row).sampleStatus === 'SHIPPED'
+                  ? 'warning'
+                  : 'info'
+            "
+          >
+            {{ libraryOptionLabel("sampleStatus", asKol(row).sampleStatus ?? null) }}
+          </el-tag>
+        </div>
       </template>
       <template #cell-grade="{ row }">
         <el-tag
           v-if="asKol(row).grade"
           class="kol-grade"
+          :class="{ 'tag-purple': asKol(row).grade === 'A' }"
           size="small"
-          :type="gradeTagTypes[asKol(row).grade ?? 'C']"
+          :type="
+            asKol(row).grade === 'S' ? 'warning' : asKol(row).grade === 'B' ? 'success' : 'info'
+          "
         >
           {{ libraryOptionLabel("grade", asKol(row).grade) }}
         </el-tag>
@@ -599,6 +570,12 @@ onMounted(load);
         <RowActions :actions="rowActions(asKol(row))" />
       </template>
     </DataTable>
+    <LibraryFollowUpDialog
+      v-if="followUpDetail"
+      v-model="followUpVisible"
+      :detail="followUpDetail"
+      @saved="onFollowUpSaved"
+    />
   </div>
 </template>
 
@@ -614,22 +591,105 @@ onMounted(load);
 .library-kol-table :deep(.el-table__body tr:hover > td.el-table__cell) {
   background-color: var(--tcrm-color-muted);
 }
-.kol-name {
+.creator-cell,
+.platform-cell__name {
+  display: flex;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.creator-cell__identity,
+.platform-cell {
+  display: grid;
+  min-width: 0;
+}
+.creator-avatar {
+  flex: none;
+  background: var(--tcrm-color-primary);
+  color: var(--tcrm-color-card);
   font-weight: 600;
 }
-.profile-link {
-  display: block;
+.creator-avatar--1 {
+  background: var(--tcrm-color-warning);
+}
+.creator-avatar--2 {
+  background: var(--tcrm-color-success);
+}
+.creator-avatar--3 {
+  background: #7839c6;
+}
+.kol-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--tcrm-color-primary);
+  font-weight: 600;
 }
-.category-cell {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.creator-cell__handle,
+.platform-cell__site {
+  color: var(--tcrm-color-text-secondary);
+  font-size: var(--tcrm-font-size-help);
+  line-height: var(--tcrm-line-height-help);
 }
+.platform-cell__site {
+  margin-inline-start: calc(8px + var(--tcrm-space-2));
+}
+.platform-dot,
+.outreach-tag :deep(.el-tag__content)::before {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.platform-dot--instagram {
+  color: #c62c79;
+}
+.platform-dot--youtube {
+  color: var(--tcrm-color-danger);
+}
+.followers-value,
+.engagement-value,
 .kol-grade {
   font-weight: 600;
+}
+.engagement-value {
+  color: var(--tcrm-color-success);
+}
+.category-cell,
+.status-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tcrm-space-1);
+}
+.category-tag {
+  max-width: 100%;
+}
+.category-tag :deep(.el-tag__content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.outreach-tag :deep(.el-tag__content)::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-inline-end: var(--tcrm-space-1);
+  vertical-align: 0.1em;
+}
+.tag-purple {
+  --el-tag-text-color: #7839c6;
+  --el-tag-bg-color: color-mix(in srgb, var(--el-tag-text-color) 8%, var(--tcrm-color-card));
+  --el-tag-border-color: color-mix(in srgb, var(--el-tag-text-color) 19%, var(--tcrm-color-card));
+}
+.library-kol-table
+  :deep(
+    .actions-cell__wrap:first-child:not(:only-child)
+      .el-button:not(:hover):not(:focus-visible):not(:disabled)
+  ) {
+  color: var(--tcrm-color-text-secondary);
+}
+.library-kol-table :deep(.actions-cell__wrap + .actions-cell__wrap) {
+  border-inline-start: 1px solid var(--tcrm-color-border);
+  padding-inline-start: var(--tcrm-space-2);
 }
 </style>

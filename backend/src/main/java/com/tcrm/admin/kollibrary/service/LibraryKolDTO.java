@@ -36,7 +36,8 @@ public record LibraryKolDTO(
     String workbookTier,
     String workbookAge,
     String workbookCategories,
-    String workbookOutreach) {
+    String workbookOutreach,
+    String sampleStatus) {
 
   /** Creator totals of the detail page (requirement 1.2.6 ③). */
   public record Totals(
