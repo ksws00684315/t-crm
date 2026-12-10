@@ -437,6 +437,7 @@ onMounted(load);
     <DataTable
       :table-id="tableId"
       class="library-kol-table"
+      border
       fill-available-height
       :rows="rows"
       :columns="columns"
@@ -576,6 +577,26 @@ onMounted(load);
 .library-kol-table :deep(.el-table) {
   --el-table-row-hover-bg-color: var(--tcrm-color-card);
 }
+/* Border arms the header resize gutter. Keep that gutter, and drop the body grid plus the
+   outer frame so the list does not gain a second card outline. */
+.library-kol-table :deep(.el-table--border::before),
+.library-kol-table :deep(.el-table--border::after),
+.library-kol-table :deep(.el-table--border .el-table__inner-wrapper::after),
+.library-kol-table :deep(.el-table__border-left-patch) {
+  display: none;
+}
+.library-kol-table :deep(.el-table--border td.el-table__cell) {
+  border-right: none;
+}
+.library-kol-table :deep(.el-table--border th.el-table__cell) {
+  border-right: 1px solid var(--tcrm-color-table-border);
+}
+.library-kol-table :deep(.el-table--border th.el-table__cell > .cell) {
+  overflow: hidden;
+}
+.library-kol-table :deep(.el-table td.el-table__cell > .cell) {
+  overflow: hidden;
+}
 .library-kol-table :deep(.el-table__body td.el-table__cell) {
   transition: none;
 }
@@ -586,6 +607,9 @@ onMounted(load);
 .platform-cell__name {
   display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   gap: var(--tcrm-space-2);
 }
 .creator-cell__identity,

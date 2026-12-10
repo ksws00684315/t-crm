@@ -115,7 +115,7 @@ watch(
   min-width: 0;
   padding: var(--tcrm-space-5);
   border-inline-start: 1px solid var(--tcrm-color-border);
-  background: var(--tcrm-color-page);
+  background: var(--tcrm-color-card);
 }
 .timeline-heading,
 .timeline-meta,

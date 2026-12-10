@@ -119,6 +119,7 @@ describe("creator library list", () => {
     expect(text).toContain("已回复");
     expect(text).toContain("已寄出");
     expect(text).toContain("8.40%");
+    expect(wrapper.get(".el-table").classes()).toContain("el-table--border");
     expect(wrapper.get(".creator-avatar").text()).toBe("BB");
     expect(wrapper.get(".engagement-value").text()).toBe("8.40%");
     expect(text).toContain("Amy BD");

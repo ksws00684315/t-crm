@@ -834,16 +834,25 @@ onMounted(() => {
 
 <style scoped>
 /* Block layout, like the list and form pages: the route host is a scrolling flex container, and a
-   column flex page there is squeezed to its own content height (the header collapsed to 2px). The
-   gaps between sections are margins for the same reason. */
+   column flex page there is squeezed to its own content height (the header collapsed to 2px).
+   Modules share this white sheet and meet on a light border instead of a gray gap. */
 .detail-page {
   min-width: 0;
+  overflow: hidden;
+  background: var(--tcrm-color-card);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
 }
 .detail-page > * + * {
-  margin-top: var(--tcrm-space-4);
+  margin-top: 0;
 }
-.detail-page__header-card {
+.detail-page__header-card.el-card {
   container: library-overview / inline-size;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--tcrm-color-border);
+  background: var(--tcrm-color-card);
+  box-shadow: none;
 }
 .header-card__heading {
   display: flex;
@@ -950,8 +959,8 @@ onMounted(() => {
 }
 .detail-page__tabs {
   container: library-detail / inline-size;
-  border: 1px solid var(--tcrm-color-border);
-  border-radius: var(--tcrm-radius-card);
+  border: none;
+  border-radius: 0;
   background: var(--tcrm-color-card);
   overflow: hidden;
 }
@@ -990,7 +999,7 @@ onMounted(() => {
   padding: var(--tcrm-space-3) var(--tcrm-space-4);
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-card);
-  background: var(--tcrm-color-page);
+  background: var(--tcrm-color-card);
 }
 .profile-group--quality .profile-group__fields {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1031,11 +1040,12 @@ onMounted(() => {
   grid-template-columns: minmax(88px, min(18%, 160px)) minmax(0, 1fr);
 }
 .profile-field--note {
-  margin-top: var(--tcrm-space-2);
-  padding: var(--tcrm-space-2) var(--tcrm-space-3);
+  margin-top: 0;
+  padding: var(--tcrm-space-2) 0;
   border: 0;
-  border-radius: var(--tcrm-radius-control);
-  background: var(--tcrm-color-card);
+  border-top: 1px solid var(--tcrm-color-border);
+  border-radius: 0;
+  background: transparent;
 }
 .profile-field--note dd {
   white-space: pre-wrap;
