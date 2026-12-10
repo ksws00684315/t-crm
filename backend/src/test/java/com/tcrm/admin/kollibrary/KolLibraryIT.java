@@ -367,8 +367,7 @@ class KolLibraryIT {
       assertThat(headers.getLastCellNum()).isEqualTo((short) 25);
       assertThat(sheet.getDataValidations()).isEmpty();
       assertThat(book.getSheet("_options")).isNull();
-      assertThat(book.getSheet("填写示例").getRow(2).getCell(16).getStringCellValue())
-          .isEqualTo("女性");
+      assertThat(book.getSheet("填写示例").getRow(2).getCell(16).getStringCellValue()).isEqualTo("女性");
       assertThat(book.getSheet("填写说明").getRow(0).getCell(0).getStringCellValue())
           .contains("必填项")
           .doesNotContain("更新");
@@ -1128,6 +1127,14 @@ class KolLibraryIT {
                     "{\"outreachStatus\":\"COOPERATING\",\"sampleStatus\":\"SHIPPED\","
                         + "\"trackingNo\":\"SF1\"}"))
         .andExpect(status().isOk());
+    mvc.perform(get(LIB + "/" + id + "/follow-up-events").header(TOKEN, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value(1))
+        .andExpect(jsonPath("$.data.items[0].outreachStatus").value("COOPERATING"))
+        .andExpect(jsonPath("$.data.items[0].sampleStatus").value("SHIPPED"))
+        .andExpect(jsonPath("$.data.items[0].recordedAt").exists());
+    mvc.perform(get(LIB + "/" + id + "/follow-up-events").header(TOKEN, other.token()))
+        .andExpect(status().isNotFound());
     Awaitility.await()
         .atMost(Duration.ofSeconds(5))
         .untilAsserted(

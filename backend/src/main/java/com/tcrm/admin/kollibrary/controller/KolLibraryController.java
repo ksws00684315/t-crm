@@ -2,6 +2,7 @@ package com.tcrm.admin.kollibrary.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.dev33.satoken.annotation.SaCheckRole;
+import com.tcrm.admin.kollibrary.model.LibraryFollowUpEvent;
 import com.tcrm.admin.kollibrary.service.LibraryKolService;
 import com.tcrm.admin.kollibrary.service.LibraryKolWorkbook;
 import com.tcrm.admin.security.api.Edition;
@@ -13,6 +14,7 @@ import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.R;
 import com.tcrm.admin.task.api.ImportTaskApi;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -112,6 +114,15 @@ public class KolLibraryController {
   public R<LibraryKolDetailVO> update(
       @PathVariable @Min(1) Long id, @Valid @RequestBody LibraryKolRequest r) {
     return R.ok(LibraryKolDetailVO.from(kols.update(id, r.toCommand())));
+  }
+
+  @GetMapping("/{id}/follow-up-events")
+  @SaCheckPermission("kol-library:view")
+  public R<PageResult<LibraryFollowUpEvent>> followUpEvents(
+      @PathVariable @Min(1) Long id,
+      @RequestParam(defaultValue = "1") @Min(1) @Max(PageResult.MAX_PAGE) int page,
+      @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+    return R.ok(kols.followUpEvents(id, page, size));
   }
 
   @PutMapping("/{id}/follow-up")

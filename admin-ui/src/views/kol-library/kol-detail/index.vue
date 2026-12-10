@@ -23,6 +23,7 @@ import { libraryAbilities } from "@/utils/permission";
 import LibraryWeeklyDrawer from "./LibraryWeeklyDrawer.vue";
 import LibraryContentDialog from "./LibraryContentDialog.vue";
 import LibraryFollowUpDialog from "./LibraryFollowUpDialog.vue";
+import LibraryFollowUpTimeline from "./LibraryFollowUpTimeline.vue";
 
 defineOptions({ name: "LibraryKolDetailPage" });
 
@@ -147,6 +148,7 @@ interface ProfileField {
   tagType?: ReturnType<typeof outreachTagType>;
   wide?: boolean;
   note?: boolean;
+  level?: string | null;
 }
 
 interface ProfileGroup {
@@ -161,7 +163,7 @@ const profileGroups = computed<ProfileGroup[]>(() => {
   const groups: ProfileGroup[] = [
     {
       key: "basic",
-      title: t("library.group.basic"),
+      title: t("library.detailLayout.profileContact"),
       fields: [
         { label: t("library.field.kolUsername"), value: `@${row.kolUsername}` },
         { label: t("library.field.displayName"), value: row.displayName },
@@ -185,12 +187,38 @@ const profileGroups = computed<ProfileGroup[]>(() => {
         },
         { label: t("library.field.contact"), value: show(row.contact) },
         {
+          label: t("library.field.libraryEntryDate"),
+          value: formatLibraryEntryDate(row.createTime)
+        },
+        { label: t("library.field.lastContactDate"), value: show(row.lastContactDate) },
+        {
           label: t("library.field.tags"),
           tags: row.tags,
           tagType: "info",
           wide: true
         },
         { label: t("library.field.remark"), value: show(row.remark), note: true }
+      ]
+    },
+    {
+      key: "quality",
+      title: t("library.detailLayout.qualityAssessment"),
+      fields: [
+        {
+          label: t("library.field.contentQuality"),
+          value: option("level", row.contentQuality),
+          level: row.contentQuality
+        },
+        {
+          label: t("library.field.salesPotential"),
+          value: option("level", row.salesPotential),
+          level: row.salesPotential
+        },
+        {
+          label: t("library.field.cooperationAttitude"),
+          value: option("level", row.cooperationAttitude),
+          level: row.cooperationAttitude
+        }
       ]
     },
     {
@@ -219,28 +247,29 @@ const profileGroups = computed<ProfileGroup[]>(() => {
       title: t("library.group.followUp"),
       fields: [
         {
-          label: t("library.field.libraryEntryDate"),
-          value: formatLibraryEntryDate(row.createTime)
-        },
-        {
           label: t("library.field.outreachStatus"),
           tags: [option("outreachStatus", row.outreachStatus)],
           tagType: outreachTagType(row.outreachStatus)
         },
         { label: t("library.field.followUpOwner"), value: row.followUpOwner },
-        { label: t("library.field.lastContactDate"), value: show(row.lastContactDate) },
         {
           label: t("library.field.sampleStatus"),
           tags: [option("sampleStatus", row.sampleStatus)],
           tagType: sampleTagType(row.sampleStatus)
         },
+        { label: t("library.field.followUpRemark"), value: show(row.followUpRemark), note: true }
+      ]
+    },
+    {
+      key: "shipping",
+      title: t("library.detailLayout.shipping"),
+      fields: [
         {
           label: t("library.field.sampleType"),
           value: option("sampleType", row.sampleType ?? null)
         },
         { label: t("library.field.trackingNo"), value: show(row.trackingNo) },
-        { label: t("library.field.sampleDate"), value: show(row.sampleDate) },
-        { label: t("library.field.followUpRemark"), value: show(row.followUpRemark), note: true }
+        { label: t("library.field.sampleDate"), value: show(row.sampleDate) }
       ]
     }
   ];
@@ -496,9 +525,35 @@ onMounted(() => {
                 {{ initials }}
               </el-avatar>
               <div>
-                <h1 class="header-card__name" data-test="detail-name">{{ detail.displayName }}</h1>
-                <CopyText :value="`@${detail.kolUsername}`" />
+                <div class="header-card__title-line">
+                  <h1 class="header-card__name" data-test="detail-name">
+                    {{ detail.displayName }}
+                  </h1>
+                  <el-tag
+                    v-if="detail.grade"
+                    size="small"
+                    :type="
+                      detail.grade === 'S' ? 'warning' : detail.grade === 'B' ? 'success' : 'info'
+                    "
+                    :class="{ 'summary-grade--a': detail.grade === 'A' }"
+                    class="summary-grade"
+                  >
+                    {{
+                      t("library.detailLayout.gradeBadge", { grade: option("grade", detail.grade) })
+                    }}
+                  </el-tag>
+                  <el-tag
+                    v-if="detail.outreachStatus"
+                    round
+                    size="small"
+                    class="summary-outreach"
+                    :type="outreachTagType(detail.outreachStatus)"
+                  >
+                    {{ option("outreachStatus", detail.outreachStatus) }}
+                  </el-tag>
+                </div>
                 <div class="header-card__meta">
+                  <CopyText :value="`@${detail.kolUsername}`" />
                   <el-tag size="small" type="info">{{
                     option("platform", detail.platform)
                   }}</el-tag>
@@ -513,24 +568,26 @@ onMounted(() => {
                   >
                     {{ libraryOptionLabel("category", category) }}
                   </el-tag>
+                  <a
+                    v-if="detail.profileUrl"
+                    :href="detail.profileUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >{{ t("library.field.profileUrl") }}</a
+                  >
                 </div>
               </div>
             </div>
             <div v-if="abilities.canEdit || abilities.canDelete" class="header-card__actions">
               <el-button
                 v-if="abilities.canEdit"
+                type="primary"
                 data-test="detail-follow-up"
                 @click="openFollowUp"
               >
                 {{ t("library.updateFollowUp") }}
               </el-button>
-              <el-button
-                v-if="abilities.canEdit"
-                type="primary"
-                plain
-                data-test="detail-edit"
-                @click="openEdit"
-              >
+              <el-button v-if="abilities.canEdit" data-test="detail-edit" @click="openEdit">
                 {{ t("library.editProfile") }}
               </el-button>
               <el-button
@@ -545,165 +602,128 @@ onMounted(() => {
               </el-button>
             </div>
           </div>
-          <div class="header-card__summary">
-            <section class="header-card__panel">
-              <h2>{{ t("library.overview.account") }}</h2>
-              <dl class="header-card__rows">
-                <div>
-                  <dt>{{ t("library.field.followers") }}</dt>
-                  <dd class="header-card__followers">{{ formatCount(detail.followers) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.field.avgViews") }}</dt>
-                  <dd>{{ formatCount(detail.avgViews) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.overview.engagementRate") }}</dt>
-                  <dd>{{ detail.engagementRate ? `${detail.engagementRate}%` : "—" }}</dd>
-                </div>
-              </dl>
-            </section>
-            <section class="header-card__panel">
-              <h2>{{ t("library.overview.quality") }}</h2>
-              <dl class="header-card__quality" data-test="detail-quality">
-                <div>
-                  <dt>{{ t("library.field.contentQuality") }}</dt>
-                  <dd>{{ option("level", detail.contentQuality) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.field.salesPotential") }}</dt>
-                  <dd>{{ option("level", detail.salesPotential) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.field.cooperationAttitude") }}</dt>
-                  <dd>{{ option("level", detail.cooperationAttitude) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.field.grade") }}</dt>
-                  <dd>
-                    <el-tag v-if="detail.grade" size="small">{{
-                      option("grade", detail.grade)
-                    }}</el-tag>
-                    <span v-else>—</span>
-                  </dd>
-                </div>
-              </dl>
-            </section>
-            <section class="header-card__panel">
-              <h2>{{ t("library.overview.audience") }}</h2>
-              <dl class="header-card__rows">
-                <div>
-                  <dt>{{ t("library.field.audienceCountry") }}</dt>
-                  <dd>{{ option("country", detail.audienceCountry) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.field.audienceAgeRange") }}</dt>
-                  <dd>
-                    {{
-                      audienceValue(
-                        option("audienceAge", detail.audienceAgeRange),
-                        detail.audienceAgeShare
-                      )
-                    }}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.field.audienceGender") }}</dt>
-                  <dd>
-                    {{
-                      audienceValue(
-                        option("audienceGender", detail.audienceGender),
-                        detail.audienceGenderShare
-                      )
-                    }}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-            <section class="header-card__panel">
-              <h2>{{ t("library.overview.status") }}</h2>
-              <dl class="header-card__rows">
-                <div>
-                  <dt>{{ t("library.field.outreachStatus") }}</dt>
-                  <dd>
-                    <el-tag size="small" :type="outreachTagType(detail.outreachStatus)">
-                      {{ option("outreachStatus", detail.outreachStatus) }}
-                    </el-tag>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.field.followUpOwner") }}</dt>
-                  <dd>{{ show(detail.followUpOwner) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ t("library.field.sampleStatus") }}</dt>
-                  <dd>
-                    <el-tag size="small" :type="sampleTagType(detail.sampleStatus)">
-                      {{ option("sampleStatus", detail.sampleStatus) }}
-                    </el-tag>
-                  </dd>
-                </div>
-              </dl>
-            </section>
-          </div>
+          <dl class="header-card__summary">
+            <div>
+              <dt>{{ t("library.field.followers") }}</dt>
+              <dd class="summary-number">{{ formatCount(detail.followers) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t("library.field.avgViews") }}</dt>
+              <dd class="summary-number">{{ formatCount(detail.avgViews) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t("library.overview.engagementRate") }}</dt>
+              <dd class="summary-number summary-engagement">
+                {{ detail.engagementRate ? `${detail.engagementRate}%` : "—" }}
+              </dd>
+            </div>
+            <div>
+              <dt>{{ t("library.detailLayout.audience") }}</dt>
+              <dd class="summary-values">
+                <span>{{
+                  audienceValue(
+                    option("audienceGender", detail.audienceGender),
+                    detail.audienceGenderShare
+                  )
+                }}</span>
+                <span>{{
+                  audienceValue(
+                    option("audienceAge", detail.audienceAgeRange),
+                    detail.audienceAgeShare
+                  )
+                }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>{{ t("library.detailLayout.ownerSample") }}</dt>
+              <dd class="summary-values">
+                <span>{{ show(detail.followUpOwner) }}</span>
+                <el-tag size="small" :type="sampleTagType(detail.sampleStatus)">
+                  {{ option("sampleStatus", detail.sampleStatus) }}
+                </el-tag>
+              </dd>
+            </div>
+          </dl>
         </template>
       </el-card>
 
       <el-tabs v-model="activeTab" class="detail-page__tabs">
         <el-tab-pane :label="t('library.tab.profile')" name="profile">
-          <div v-if="profileGroups.length" class="profile-groups">
-            <section
-              v-for="group in profileGroups"
-              :key="group.key"
-              class="profile-group"
-              :class="`profile-group--${group.key}`"
-              :data-test="`group-${group.key}`"
-            >
-              <h2 class="profile-group__title">{{ group.title }}</h2>
-              <dl class="profile-group__fields">
-                <div
-                  v-for="field in group.fields"
-                  :key="field.label"
-                  class="profile-field"
-                  :class="{
-                    'profile-field--wide': field.wide || field.note,
-                    'profile-field--note': field.note
-                  }"
+          <div v-if="detail" class="profile-layout">
+            <div class="profile-groups">
+              <section
+                v-for="group in profileGroups"
+                :key="group.key"
+                class="profile-group"
+                :class="`profile-group--${group.key}`"
+                :data-test="`group-${group.key}`"
+              >
+                <h2 class="profile-group__title">{{ group.title }}</h2>
+                <dl
+                  class="profile-group__fields"
+                  :data-test="group.key === 'quality' ? 'detail-quality' : undefined"
                 >
-                  <dt>{{ field.label }}</dt>
-                  <dd>
-                    <a
-                      v-if="field.link"
-                      :href="field.link"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-test="profile-link"
-                      >{{ field.value }}</a
-                    >
-                    <div v-else-if="field.tags?.length" class="profile-field__tags">
-                      <el-tag
-                        v-for="tag in field.tags"
-                        :key="tag"
-                        size="small"
-                        :type="field.tagType"
+                  <div
+                    v-for="field in group.fields"
+                    :key="field.label"
+                    class="profile-field"
+                    :class="{
+                      'profile-field--wide': field.wide || field.note,
+                      'profile-field--note': field.note
+                    }"
+                  >
+                    <dt>{{ field.label }}</dt>
+                    <dd>
+                      <a
+                        v-if="field.link"
+                        :href="field.link"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-test="profile-link"
+                        >{{ field.value }}</a
                       >
-                        {{ tag }}
-                      </el-tag>
-                    </div>
-                    <span
-                      v-else
-                      :class="{ 'profile-field__empty': !field.value || field.value === '—' }"
-                    >
-                      {{ field.value ?? "—" }}
-                    </span>
-                  </dd>
-                </div>
-              </dl>
-            </section>
+                      <div v-else-if="field.tags?.length" class="profile-field__tags">
+                        <el-tag
+                          v-for="tag in field.tags"
+                          :key="tag"
+                          size="small"
+                          :type="field.tagType"
+                        >
+                          {{ tag }}
+                        </el-tag>
+                      </div>
+                      <span
+                        v-else
+                        :class="{
+                          'profile-field__empty': !field.value || field.value === '—',
+                          'profile-field__level--high': field.level === 'HIGH',
+                          'profile-field__level--low': field.level === 'LOW'
+                        }"
+                      >
+                        {{ field.value ?? "—" }}
+                      </span>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            </div>
+            <LibraryFollowUpTimeline
+              :detail="detail"
+              :can-edit="abilities.canEdit"
+              @add="openFollowUp"
+            />
           </div>
         </el-tab-pane>
 
         <el-tab-pane :label="t('library.tab.contents')" name="contents" class="contents-pane">
+          <template #label>
+            <span class="contents-tab-label">
+              {{ t("library.tab.contents") }}
+              <el-tag v-if="detail?.totals.contentCount" size="small" type="primary" round>
+                {{ formatCount(detail.totals.contentCount) }}
+              </el-tag>
+            </span>
+          </template>
           <div class="metrics" data-test="library-metrics">
             <div v-for="metric in metrics" :key="metric.key" class="metric-card">
               <span class="metric-card__label">{{ metric.label }}</span>
@@ -845,95 +865,85 @@ onMounted(() => {
   color: var(--tcrm-color-primary-text);
   font-size: var(--tcrm-font-size-section);
   font-weight: 600;
+  border-radius: var(--tcrm-radius-card);
 }
 .header-card__name {
-  margin: 0 0 var(--tcrm-space-1);
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.header-card__meta {
+.header-card__title-line,
+.header-card__meta,
+.summary-values,
+.contents-tab-label {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--tcrm-space-2);
-  margin-top: var(--tcrm-space-2);
+}
+.header-card__meta {
+  margin-top: var(--tcrm-space-1);
+}
+.summary-grade {
+  font-weight: 600;
+}
+.summary-grade--a {
+  --el-tag-text-color: #7839c6;
+  --el-tag-bg-color: color-mix(in srgb, var(--el-tag-text-color) 8%, var(--tcrm-color-card));
+  --el-tag-border-color: color-mix(in srgb, var(--el-tag-text-color) 19%, var(--tcrm-color-card));
+}
+.summary-outreach :deep(.el-tag__content)::before {
+  content: "";
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-end: var(--tcrm-space-1);
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.1em;
 }
 .header-card__summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--tcrm-space-3);
-  margin-top: var(--tcrm-space-5);
-}
-.header-card__panel {
-  min-width: 0;
-  padding: var(--tcrm-space-4);
-  border-radius: var(--tcrm-radius-card);
-  background: var(--tcrm-color-page);
-  border: 1px solid var(--tcrm-color-border);
-}
-.header-card__panel h2 {
-  margin: 0 0 var(--tcrm-space-2);
-  font-size: var(--tcrm-font-size-section);
-  line-height: var(--tcrm-line-height-section);
-  font-weight: 600;
-}
-.header-card__panel dl {
-  margin: 0;
-}
-.header-card__rows > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--tcrm-space-2);
-  padding-block: var(--tcrm-space-2);
-}
-.header-card__rows > div + div {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--tcrm-space-4);
+  margin: var(--tcrm-space-5) 0 0;
+  padding-top: var(--tcrm-space-4);
   border-top: 1px solid var(--tcrm-color-border);
 }
-.header-card__rows dd {
-  min-width: 0;
-  text-align: end;
-}
-.header-card__rows :deep(.el-tag) {
-  height: auto;
-  min-height: 24px;
-  max-width: 100%;
-  white-space: normal;
-}
-.header-card__followers {
-  font-size: var(--tcrm-font-size-brand);
-  line-height: var(--tcrm-line-height-brand);
-}
-.header-card__quality {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--tcrm-space-2) var(--tcrm-space-3);
-  padding-top: var(--tcrm-space-2);
-}
-@container library-overview (max-width: 1040px) {
-  .header-card__summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container library-overview (max-width: 530px) {
-  .header-card__summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.header-card__panel dt,
+.header-card__summary dt,
 .profile-field dt {
   color: var(--tcrm-color-text-secondary);
   font-size: var(--tcrm-font-size-body);
 }
-.header-card__panel dd,
+.header-card__summary dd,
 .profile-field dd {
   margin: 0;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
-.header-card__panel dd {
+.header-card__summary dd {
+  margin-top: var(--tcrm-space-1);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.header-card__panel .header-card__quality dd {
-  margin-top: var(--tcrm-space-1);
+.summary-number {
+  font-size: var(--tcrm-font-size-brand);
+  line-height: var(--tcrm-line-height-brand);
+}
+.summary-engagement,
+.profile-field__level--high {
+  color: var(--tcrm-color-success);
+}
+.profile-field__level--low {
+  color: var(--tcrm-color-warning);
+}
+@container library-overview (max-width: 920px) {
+  .header-card__summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container library-overview (max-width: 580px) {
+  .header-card__summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .header-card__actions {
   display: flex;
@@ -943,34 +953,72 @@ onMounted(() => {
 .header-card__actions :deep(.el-button + .el-button) {
   margin-left: 0;
 }
-.profile-groups {
-  container: library-profile / inline-size;
-  display: grid;
-  gap: var(--tcrm-space-4);
-}
-.profile-group {
-  min-width: 0;
-  padding: var(--tcrm-space-4) var(--tcrm-space-5);
+.detail-page__tabs {
+  container: library-detail / inline-size;
   border: 1px solid var(--tcrm-color-border);
   border-radius: var(--tcrm-radius-card);
   background: var(--tcrm-color-card);
+  overflow: hidden;
+}
+.detail-page__tabs :deep(.el-tabs__header) {
+  margin: 0;
+  padding-inline: var(--tcrm-space-5);
+}
+.profile-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  align-items: stretch;
+}
+.profile-groups {
+  container: library-profile / inline-size;
+  display: grid;
+  gap: var(--tcrm-space-5);
+  min-width: 0;
+  padding: var(--tcrm-space-5);
+}
+.profile-group {
+  min-width: 0;
 }
 .profile-group__title {
-  margin: 0 0 var(--tcrm-space-2);
-  padding-bottom: var(--tcrm-space-2);
-  border-bottom: 1px solid var(--tcrm-color-border);
+  margin: 0 0 var(--tcrm-space-3);
+  padding-inline-start: var(--tcrm-space-2);
+  border-inline-start: 3px solid var(--tcrm-color-primary);
   font-size: var(--tcrm-font-size-section);
   line-height: var(--tcrm-line-height-section);
   font-weight: 600;
 }
 .profile-group__fields {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: var(--tcrm-space-6);
-  margin: 0;
-}
-.profile-group--basic .profile-group__fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--tcrm-space-5);
+  margin: 0;
+  padding: var(--tcrm-space-3) var(--tcrm-space-4);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-page);
+}
+.profile-group--quality .profile-group__fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tcrm-space-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.profile-group--shipping .profile-group__fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.profile-group--shipping .profile-field {
+  grid-template-columns: minmax(0, 1fr);
+  border-bottom: 0;
+}
+.profile-group--quality .profile-field {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--tcrm-space-3) var(--tcrm-space-4);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+}
+.profile-group--quality dd {
+  font-weight: 600;
 }
 .profile-field {
   display: grid;
@@ -992,7 +1040,7 @@ onMounted(() => {
   padding: var(--tcrm-space-2) var(--tcrm-space-3);
   border: 0;
   border-radius: var(--tcrm-radius-control);
-  background: var(--tcrm-color-page);
+  background: var(--tcrm-color-card);
 }
 .profile-field--note dd {
   white-space: pre-wrap;
@@ -1033,15 +1081,35 @@ onMounted(() => {
     padding-inline: var(--tcrm-space-3);
   }
   .profile-group__fields,
-  .profile-group--basic .profile-group__fields {
+  .profile-group--quality .profile-group__fields,
+  .profile-group--shipping .profile-group__fields {
     grid-template-columns: minmax(0, 1fr);
   }
   .profile-field--wide {
     grid-template-columns: minmax(0, 45%) minmax(0, 1fr);
   }
 }
+@container library-detail (max-width: 850px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .profile-layout :deep(.follow-up-timeline) {
+    border-inline-start: 0;
+    border-top: 1px solid var(--tcrm-color-border);
+  }
+}
+@container library-detail (max-width: 520px) {
+  .profile-groups,
+  .detail-page__tabs :deep(.el-tabs__header) {
+    padding-inline: var(--tcrm-space-3);
+  }
+}
+.contents-tab-label {
+  flex-wrap: nowrap;
+}
 .contents-pane {
   container: library-sales / inline-size;
+  padding: var(--tcrm-space-4);
 }
 .metrics {
   display: grid;

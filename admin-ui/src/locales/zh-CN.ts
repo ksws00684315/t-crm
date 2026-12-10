@@ -1267,6 +1267,19 @@ const zhCN = {
       status: "当前状态",
       engagementRate: "互动率"
     },
+    detailLayout: {
+      shipping: "寄样物流信息",
+      gradeBadge: "{grade} 级达人",
+      profileContact: "基础与联络信息",
+      qualityAssessment: "内容质量与合作评估",
+      audience: "主力受众画像",
+      ownerSample: "当前负责人 / 寄样状态",
+      title: "跟进动态记录",
+      add: "新增跟进",
+      created: "创建达人档案并入库",
+      legacy: "已有跟进记录",
+      more: "加载更多"
+    },
     updateFollowUp: "更新跟进",
     view: "查看",
     viewDetails: "查看明细",

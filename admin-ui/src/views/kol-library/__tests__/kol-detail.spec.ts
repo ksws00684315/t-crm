@@ -116,11 +116,32 @@ describe("library creator detail", () => {
     vi.clearAllMocks();
     vi.mocked(libraryApi.getLibraryKol).mockResolvedValue(profile);
     vi.mocked(libraryApi.listLibraryContents).mockResolvedValue([content]);
+    vi.mocked(libraryApi.listLibraryFollowUpEvents).mockResolvedValue({
+      items: [
+        {
+          id: "1",
+          recordedAt: "2026-12-10T09:00:00Z",
+          contactDate: null,
+          actor: "Amy",
+          outreachStatus: "REPLIED",
+          sampleStatus: "SHIPPED",
+          remark: "已确认地址"
+        }
+      ],
+      total: "1",
+      page: 1,
+      size: 20
+    });
   });
 
   it("loads the contents after the profile, so the table is filled on a fresh page", async () => {
     const { wrapper } = await mountDetail();
     expect(libraryApi.getLibraryKol).toHaveBeenCalledWith("11");
+    expect(libraryApi.listLibraryFollowUpEvents).toHaveBeenCalledWith("11", 1);
+    expect(wrapper.get(".follow-up-timeline").text()).toContain("已确认地址");
+    expect(wrapper.get('[data-test="group-shipping"]').text()).toContain("寄样单号");
+    expect(wrapper.get('[data-test="detail-quality"]').text()).toContain("内容质量");
+
     // Without waiting for the profile the contents were skipped and never asked for again.
     expect(libraryApi.listLibraryContents).toHaveBeenCalledWith("11");
     wrapper.unmount();

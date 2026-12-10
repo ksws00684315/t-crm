@@ -1351,6 +1351,19 @@ const enUS: MessageSchema = {
       status: "Current status",
       engagementRate: "Engagement rate"
     },
+    detailLayout: {
+      shipping: "Sample delivery",
+      gradeBadge: "Grade {grade}",
+      profileContact: "Profile and contact",
+      qualityAssessment: "Content quality and cooperation",
+      audience: "Audience profile",
+      ownerSample: "Owner / sample status",
+      title: "Follow-up activity",
+      add: "Add follow-up",
+      created: "Creator profile created",
+      legacy: "Previous follow-up",
+      more: "Load more"
+    },
     updateFollowUp: "Update follow-up",
     view: "View",
     viewDetails: "View details",

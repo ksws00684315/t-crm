@@ -217,6 +217,24 @@ export function listLibraryKols(query: LibraryKolQuery): Promise<PageResult<Libr
   });
 }
 
+export interface LibraryFollowUpEvent {
+  id: string;
+  recordedAt: string | null;
+  contactDate: string | null;
+  actor: string | null;
+  outreachStatus: LibraryOutreachStatus | null;
+  sampleStatus: LibrarySampleStatus | null;
+  remark: string | null;
+}
+
+export function listLibraryFollowUpEvents(id: string, page: number) {
+  return http.request<PageResult<LibraryFollowUpEvent>>({
+    method: "get",
+    url: `/kol-library/kols/${id}/follow-up-events`,
+    params: { page, size: 20 }
+  });
+}
+
 export function getLibraryKol(id: string): Promise<LibraryKolDetailVO> {
   return http.request<LibraryKolDetailVO>({ method: "get", url: `/kol-library/kols/${id}` });
 }

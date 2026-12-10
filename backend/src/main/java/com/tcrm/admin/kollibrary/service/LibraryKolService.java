@@ -10,6 +10,7 @@ import com.tcrm.admin.kollibrary.model.LibraryAudienceAge;
 import com.tcrm.admin.kollibrary.model.LibraryAudienceGender;
 import com.tcrm.admin.kollibrary.model.LibraryCategory;
 import com.tcrm.admin.kollibrary.model.LibraryCountry;
+import com.tcrm.admin.kollibrary.model.LibraryFollowUpEvent;
 import com.tcrm.admin.kollibrary.model.LibraryGrade;
 import com.tcrm.admin.kollibrary.model.LibraryKolContentDO;
 import com.tcrm.admin.kollibrary.model.LibraryKolDO;
@@ -228,6 +229,9 @@ public class LibraryKolService {
     LibrarySampleStatus sample =
         required(
             LibrarySampleStatus.class, command.sampleStatus(), ErrorCode.COMMON_VALIDATION_FAILED);
+    var actor = current.user();
+    Instant now = Instant.now();
+    String remark = text(command.followUpRemark(), 1000);
     kols.update(
         null,
         new LambdaUpdateWrapper<LibraryKolDO>()
@@ -241,10 +245,25 @@ public class LibraryKolService {
                 optional(LibrarySampleType.class, command.sampleType()))
             .set(LibraryKolDO::getTrackingNo, strip(command.trackingNo()))
             .set(LibraryKolDO::getSampleDate, command.sampleDate())
-            .set(LibraryKolDO::getFollowUpRemark, text(command.followUpRemark(), 1000))
-            .set(LibraryKolDO::getUpdateBy, current.id())
-            .set(LibraryKolDO::getUpdateTime, Instant.now()));
+            .set(LibraryKolDO::getFollowUpRemark, remark)
+            .set(LibraryKolDO::getUpdateBy, actor.id())
+            .set(LibraryKolDO::getUpdateTime, now));
+    kols.addFollowUpEvent(
+        row.getTenantId(),
+        id,
+        now,
+        command.lastContactDate(),
+        actor.nickname(),
+        outreach.name(),
+        sample.name(),
+        remark);
     return get(id);
+  }
+
+  public PageResult<LibraryFollowUpEvent> followUpEvents(Long id, int page, int size) {
+    LibraryKolDO row = require(id);
+    var events = kols.followUpEvents(new Page<>(page, size), row.getTenantId(), id);
+    return new PageResult<>(events.getRecords(), events.getTotal(), page, size);
   }
 
   /** Soft-deletes the creator and all of its content records. Super administrators only. */
