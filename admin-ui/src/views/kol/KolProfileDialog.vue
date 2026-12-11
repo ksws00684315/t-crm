@@ -233,7 +233,7 @@ async function submit() {
     :model-value="modelValue"
     :title="title"
     class="kol-profile-dialog creator-config-dialog"
-    width="min(640px, calc(100vw - 32px))"
+    width="min(880px, calc(100vw - 32px))"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <template #header>
@@ -267,47 +267,58 @@ async function submit() {
       @submit.prevent
     >
       <section class="creator-config-section profile-section profile-section--identity">
-        <h2 class="profile-section__title creator-config-section-title">
-          {{ t("kol.tabProfile") }}
-          <el-tag v-if="form.platform" size="small" effect="plain">{{ form.platform }}</el-tag>
-        </h2>
-        <el-form-item :label="t('kol.kolName')" prop="name">
-          <el-input
-            v-if="profileEditable"
-            v-model="form.name"
-            data-test="profile-name"
-            maxlength="64"
-          />
-          <span v-else class="profile-value" data-test="profile-view-name">{{
-            text(form.name)
-          }}</span>
-        </el-form-item>
-        <el-form-item :label="t('order.kolCode')">
-          <div class="profile-value creator-config-code" data-test="profile-code">
-            <CopyText v-if="kol?.kolCode" :value="kol.kolCode" hide-tooltip />
-            <span v-else>—</span>
+        <div class="profile-avatar" aria-hidden="true">
+          {{ (form.name.trim() || "?").slice(0, 2).toUpperCase() }}
+        </div>
+        <div class="profile-identity-fields">
+          <el-form-item :label="t('kol.kolName')" prop="name">
+            <el-input
+              v-if="profileEditable"
+              v-model="form.name"
+              data-test="profile-name"
+              maxlength="64"
+            />
+            <span v-else class="profile-value" data-test="profile-view-name">{{
+              text(form.name)
+            }}</span>
+          </el-form-item>
+          <el-form-item :label="t('order.kolCode')">
+            <div class="profile-value creator-config-code" data-test="profile-code">
+              <CopyText v-if="kol?.kolCode" :value="kol.kolCode" hide-tooltip />
+              <span v-else>—</span>
+            </div>
+          </el-form-item>
+          <div class="profile-social-panel">
+            <el-form-item :label="t('kol.platformLabel')">
+              <el-input
+                v-if="profileEditable"
+                v-model="form.platform"
+                data-test="profile-platform"
+                maxlength="32"
+                :placeholder="t('kol.platformPlaceholder')"
+              />
+              <div v-else class="profile-value">
+                <el-tag v-if="form.platform" effect="dark" class="profile-platform-tag">{{
+                  form.platform
+                }}</el-tag>
+                <span v-else>—</span>
+              </div>
+            </el-form-item>
+            <el-form-item :label="t('kol.handleLabel')">
+              <el-input
+                v-if="profileEditable"
+                v-model="form.handle"
+                data-test="profile-handle"
+                maxlength="128"
+                :placeholder="t('kol.handlePlaceholder')"
+              />
+              <div v-else class="profile-value">
+                <CopyText v-if="form.handle" :value="form.handle" hide-tooltip />
+                <span v-else>—</span>
+              </div>
+            </el-form-item>
           </div>
-        </el-form-item>
-        <el-form-item :label="t('kol.platformLabel')">
-          <el-input
-            v-if="profileEditable"
-            v-model="form.platform"
-            data-test="profile-platform"
-            maxlength="32"
-            :placeholder="t('kol.platformPlaceholder')"
-          />
-          <span v-else class="profile-value">{{ text(form.platform) }}</span>
-        </el-form-item>
-        <el-form-item :label="t('kol.handleLabel')">
-          <el-input
-            v-if="profileEditable"
-            v-model="form.handle"
-            data-test="profile-handle"
-            maxlength="128"
-            :placeholder="t('kol.handlePlaceholder')"
-          />
-          <span v-else class="profile-value">{{ text(form.handle) }}</span>
-        </el-form-item>
+        </div>
       </section>
 
       <section class="creator-config-section profile-section profile-section--contact">
@@ -370,10 +381,12 @@ async function submit() {
         </h2>
         <el-form-item :label="t('kol.inviter')">
           <div class="profile-value">
-            <div data-test="profile-inviter">{{ kol?.bdUserName || "—" }}</div>
+            <div data-test="profile-inviter">
+              {{ kol?.bdUserName || t("kol.profileNoInviter") }}
+            </div>
           </div>
         </el-form-item>
-        <el-form-item :label="t('kol.bdDiscord')">
+        <el-form-item :label="t('kol.profileBusinessDiscord')">
           <el-input
             v-if="inviterEditable"
             v-model="form.bdDiscord"
@@ -386,7 +399,7 @@ async function submit() {
             <span v-else>—</span>
           </div>
         </el-form-item>
-        <el-form-item :label="t('kol.bdWhatsapp')">
+        <el-form-item :label="t('kol.profileBusinessWhatsapp')">
           <el-input
             v-if="inviterEditable"
             v-model="form.bdWhatsapp"
@@ -443,7 +456,73 @@ async function submit() {
 
 <style scoped>
 .profile-layout {
-  align-items: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+.profile-section--identity {
+  grid-column: 1 / -1;
+}
+@media (max-width: 700px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.profile-section--identity {
+  display: flex;
+  gap: var(--tcrm-space-4);
+}
+.profile-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 52px;
+  height: 52px;
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-primary);
+  color: var(--tcrm-color-on-primary);
+  font-size: var(--tcrm-font-size-brand);
+  font-weight: 600;
+}
+.profile-identity-fields {
+  flex: 1;
+  min-width: 0;
+}
+.profile-social-panel {
+  margin-top: var(--tcrm-space-3);
+  padding: var(--tcrm-space-3);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-control);
+  background: var(--tcrm-color-page);
+}
+.profile-platform-tag {
+  --el-tag-bg-color: var(--tcrm-color-text);
+  --el-tag-border-color: var(--tcrm-color-text);
+}
+.profile-section :deep(.el-form-item__label) {
+  color: var(--tcrm-color-text-secondary);
+}
+.kol-profile-dialog .profile-section :deep(.el-form-item) {
+  margin-bottom: var(--tcrm-space-3);
+}
+.kol-profile-dialog .profile-section :deep(.el-form-item__label) {
+  margin-bottom: var(--tcrm-space-1);
+}
+.profile-section :deep(.el-form-item:last-child) {
+  margin-bottom: 0;
+}
+@media (max-width: 480px) {
+  .profile-section--identity {
+    gap: var(--tcrm-space-2);
+  }
+  .profile-avatar {
+    flex-basis: 36px;
+    height: 36px;
+    font-size: var(--tcrm-font-size-section);
+  }
+}
+.profile-section--inviter .profile-section__title::before {
+  background: var(--tcrm-color-text-secondary);
 }
 .profile-section__title {
   margin: 0 0 var(--tcrm-space-4);

@@ -1758,6 +1758,9 @@ const enUS: MessageSchema = {
     inviterHint: "Taken from the creator's current business owner and read-only",
     inviterAccountsHint:
       "Both accounts are recorded per creator and not taken from the inviter; the same business owner may use different accounts for different creators",
+    profileBusinessDiscord: "Business Discord",
+    profileBusinessWhatsapp: "Business WhatsApp",
+    profileNoInviter: "No inviter assigned",
     readOnlyPreview: "Read-only preview",
     creatorDiscord: "Creator Discord account",
     creatorDiscordPlaceholder: "Enter the creator Discord account",
