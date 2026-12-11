@@ -1761,6 +1761,8 @@ const enUS: MessageSchema = {
     profileBusinessDiscord: "Business Discord",
     profileBusinessWhatsapp: "Business WhatsApp",
     profileNoInviter: "No inviter assigned",
+    socialHomepage: "Social homepage",
+    socialUrlInvalid: "Enter a valid https:// URL",
     readOnlyPreview: "Read-only preview",
     creatorDiscord: "Creator Discord account",
     creatorDiscordPlaceholder: "Enter the creator Discord account",

@@ -52,6 +52,7 @@ const form = reactive({
   phone: "",
   platform: "",
   handle: "",
+  socialUrl: "",
   bdDiscord: "",
   bdWhatsapp: ""
 });
@@ -80,7 +81,10 @@ const canResetPassword = computed(
 const rules: FormRules = {
   name: [rule(validateKolName)],
   whatsapp: [rule(validateWhatsapp)],
-  phone: [rule(validateWhatsapp)]
+  phone: [rule(validateWhatsapp)],
+  socialUrl: [
+    { type: "url", pattern: /^https:\/\/\S+$/, message: t("kol.socialUrlInvalid"), trigger: "blur" }
+  ]
 };
 
 function primaryAccount(kol: KolVO | null) {
@@ -103,6 +107,7 @@ watch(
     form.phone = kol?.phone ?? "";
     form.platform = primary?.platform ?? "";
     form.handle = primary?.handle ?? "";
+    form.socialUrl = primary?.url ?? "";
     form.bdDiscord = kol?.bdDiscord ?? "";
     form.bdWhatsapp = kol?.bdWhatsapp ?? "";
     editing.value = Boolean(props.review);
@@ -162,12 +167,12 @@ function socialAccountsForEdit() {
       followers: account.followers,
       primary: false
     }));
-  if (!form.platform.trim() && !form.handle.trim()) return rest;
+  if (!form.platform.trim() && !form.handle.trim() && !form.socialUrl.trim()) return rest;
   return [
     {
       platform: form.platform.trim(),
       handle: form.handle.trim(),
-      url: primaryAccount(kol)?.url ?? null,
+      url: form.socialUrl.trim() || null,
       followers: primaryAccount(kol)?.followers ?? null,
       primary: true
     },
@@ -317,6 +322,28 @@ async function submit() {
                 <span v-else>—</span>
               </div>
             </el-form-item>
+            <el-form-item :label="t('kol.socialHomepage')" prop="socialUrl">
+              <el-input
+                v-if="profileEditable"
+                v-model="form.socialUrl"
+                maxlength="512"
+                data-test="profile-social-url"
+                placeholder="https://"
+              />
+              <div
+                v-else
+                class="profile-value profile-homepage"
+                data-test="profile-social-url-view"
+              >
+                <template v-if="form.socialUrl">
+                  <a :href="form.socialUrl" target="_blank" rel="noopener noreferrer">{{
+                    form.socialUrl
+                  }}</a>
+                  <CopyText :value="form.socialUrl" hide-tooltip class="profile-url-copy" />
+                </template>
+                <span v-else>—</span>
+              </div>
+            </el-form-item>
           </div>
         </div>
       </section>
@@ -459,6 +486,37 @@ async function submit() {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: stretch;
+}
+.profile-section--identity :deep(.el-form-item) {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--tcrm-space-3);
+}
+.profile-section--identity :deep(.el-form-item__label) {
+  flex: 0 0 120px;
+  margin: 0;
+  height: auto;
+}
+.profile-section--identity :deep(.el-form-item__content) {
+  flex: 1;
+  min-width: 0;
+}
+.profile-homepage {
+  display: flex;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.profile-homepage a {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.profile-url-copy :deep(.copy-text__value) {
+  display: none;
+}
+@media (max-width: 480px) {
+  .profile-section--identity :deep(.el-form-item__label) {
+    flex-basis: 76px;
+  }
 }
 .profile-section--identity {
   grid-column: 1 / -1;

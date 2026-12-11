@@ -1675,6 +1675,8 @@ const zhCN = {
     profileBusinessDiscord: "商务 Discord",
     profileBusinessWhatsapp: "商务 WhatsApp",
     profileNoInviter: "未绑定邀请人",
+    socialHomepage: "达人社媒主页链接",
+    socialUrlInvalid: "请输入有效的 https:// 链接",
     readOnlyPreview: "只读预览",
     creatorDiscord: "达人 Discord 账号",
     creatorDiscordPlaceholder: "请输入达人 Discord 账号",
