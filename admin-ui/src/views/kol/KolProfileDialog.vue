@@ -568,8 +568,8 @@ async function submit() {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--tcrm-space-2) var(--tcrm-space-4);
-  padding-top: var(--tcrm-space-3);
-  border-top: 1px solid var(--tcrm-color-border);
+  padding-top: 0;
+  border-top: 0;
 }
 
 .profile-actions__main {
