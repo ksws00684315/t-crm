@@ -1672,6 +1672,7 @@ const zhCN = {
     tabInviter: "邀请人资料",
     inviterHint: "邀请人由达人所属商务自动带出，不可修改",
     inviterAccountsHint: "两个账号按达人单独记录，不随邀请人带出；同一商务对不同达人可使用不同账号",
+    readOnlyPreview: "只读预览",
     creatorDiscord: "达人 Discord 账号",
     creatorDiscordPlaceholder: "请输入达人 Discord 账号",
     bdDiscord: "Discord 账号",

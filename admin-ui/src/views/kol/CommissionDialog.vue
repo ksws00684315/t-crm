@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "./creator-config-dialog.css";
 import { ElMessage } from "element-plus";
 import type { FormInstance, FormRules } from "element-plus";
 import { computed, reactive, ref, watch } from "vue";
@@ -308,9 +309,17 @@ function onRecordsSize(size: number): void {
   <el-dialog
     :model-value="modelValue"
     :title="title"
-    width="760px"
+    class="creator-config-dialog commission-dialog"
+    width="min(760px, calc(100vw - 32px))"
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header>
+      <div class="creator-config-heading">
+        <span class="el-dialog__title">{{ t("promotion.configTitle") }}</span>
+        <el-tag v-if="kol?.kolCode" effect="plain" size="small">{{ kol.kolCode }}</el-tag>
+        <span class="creator-config-heading-name">{{ kol?.name }}</span>
+      </div>
+    </template>
     <div v-loading="loading">
       <el-tabs v-model="activeTab">
         <el-tab-pane :label="t('promotion.configTab')" name="config">
@@ -324,6 +333,7 @@ function onRecordsSize(size: number): void {
           />
           <el-form
             :data-test="editing ? undefined : 'commission-view'"
+            class="creator-config-stack"
             :class="{ 'commission-form--view': !editing }"
             ref="formRef"
             :model="form"
@@ -331,81 +341,92 @@ function onRecordsSize(size: number): void {
             label-position="top"
             @submit.prevent
           >
-            <el-form-item :label="t('promotion.field.defaultRate')" prop="percent">
-              <el-input
-                v-if="editing"
-                v-model="form.percent"
-                data-test="rate-input"
-                :placeholder="t('kol.ratePlaceholder')"
-                style="width: 200px"
-              >
-                <template #append>%</template>
-              </el-input>
-              <span v-else data-test="rate-view">{{
-                form.percent ? `${form.percent}%` : "-"
-              }}</span>
-            </el-form-item>
-            <el-form-item :label="t('promotion.platforms')" data-test="platform-select">
-              <el-select
-                v-if="editing"
-                :model-value="form.platformIds"
-                multiple
-                filterable
-                :placeholder="t('promotion.platformPlaceholder')"
-                style="width: 100%"
-                @update:model-value="syncPlatforms($event as string[])"
-              >
-                <el-option
-                  v-for="item in templateOptions"
-                  :key="item.id"
-                  :label="item.label"
-                  :value="item.id"
+            <section class="creator-config-section commission-rate-section">
+              <el-form-item :label="t('promotion.field.defaultRate')" prop="percent">
+                <el-input
+                  v-if="editing"
+                  v-model="form.percent"
+                  data-test="rate-input"
+                  :placeholder="t('kol.ratePlaceholder')"
+                  style="width: 200px"
+                >
+                  <template #append>%</template>
+                </el-input>
+                <span v-else class="commission-rate-value" data-test="rate-view">{{
+                  form.percent ? `${form.percent}%` : "-"
+                }}</span>
+              </el-form-item>
+            </section>
+            <section class="creator-config-section">
+              <el-form-item :label="t('promotion.platforms')" data-test="platform-select">
+                <el-select
+                  v-if="editing"
+                  :model-value="form.platformIds"
+                  multiple
+                  filterable
+                  :placeholder="t('promotion.platformPlaceholder')"
+                  style="width: 100%"
+                  @update:model-value="syncPlatforms($event as string[])"
+                >
+                  <el-option
+                    v-for="item in templateOptions"
+                    :key="item.id"
+                    :label="item.label"
+                    :value="item.id"
+                  />
+                </el-select>
+                <div v-else data-test="platforms-view">
+                  <template v-if="form.platforms.length">
+                    <el-tag
+                      v-for="platform in form.platforms"
+                      :key="platform.templateId"
+                      effect="plain"
+                      class="commission-platform-tag"
+                    >
+                      {{ templateName(platform.templateId) }}
+                    </el-tag>
+                  </template>
+                  <span v-else>-</span>
+                </div>
+              </el-form-item>
+              <el-form-item :label="t('promotion.field.sheetUrl')" prop="sheetUrl">
+                <el-input
+                  v-if="editing"
+                  v-model="form.sheetUrl"
+                  data-test="sheet-url"
+                  maxlength="512"
+                  :placeholder="t('kol.sheetUrlPlaceholder')"
                 />
-              </el-select>
-              <div v-else data-test="platforms-view">
-                <template v-if="form.platforms.length">
-                  <div v-for="platform in form.platforms" :key="platform.templateId">
-                    {{ templateName(platform.templateId) }}
-                  </div>
-                </template>
-                <span v-else>-</span>
-              </div>
-            </el-form-item>
-            <el-form-item :label="t('promotion.field.sheetUrl')" prop="sheetUrl">
-              <el-input
-                v-if="editing"
-                v-model="form.sheetUrl"
-                data-test="sheet-url"
-                maxlength="512"
-                :placeholder="t('kol.sheetUrlPlaceholder')"
-              />
-              <span v-else class="commission-value" data-test="sheet-url-view">
-                <template v-if="form.sheetUrl">
-                  <a :href="form.sheetUrl" target="_blank" rel="noopener noreferrer">{{
-                    form.sheetUrl
-                  }}</a>
-                  <CopyText class="link-copy" :value="form.sheetUrl" />
-                </template>
-                <template v-else>-</template>
-              </span>
-            </el-form-item>
-            <el-form-item :label="t('promotion.noteLabel')" prop="note">
-              <el-input
-                v-if="editing"
-                v-model="form.note"
-                type="textarea"
-                :rows="2"
-                maxlength="255"
-                :placeholder="t('promotion.notePlaceholder')"
-                data-test="commission-note"
-              />
-              <span
-                v-else
-                class="commission-value commission-note"
-                data-test="commission-note-view"
-                >{{ form.note || "-" }}</span
-              >
-            </el-form-item>
+                <span v-else class="commission-value" data-test="sheet-url-view">
+                  <template v-if="form.sheetUrl">
+                    <a :href="form.sheetUrl" target="_blank" rel="noopener noreferrer">{{
+                      form.sheetUrl
+                    }}</a>
+                    <CopyText class="link-copy" :value="form.sheetUrl" />
+                  </template>
+                  <template v-else>-</template>
+                </span>
+              </el-form-item>
+            </section>
+            <section class="creator-config-section">
+              <el-form-item :label="t('promotion.noteLabel')" prop="note">
+                <el-input
+                  v-if="editing"
+                  v-model="form.note"
+                  type="textarea"
+                  :rows="2"
+                  maxlength="255"
+                  :placeholder="t('promotion.notePlaceholder')"
+                  data-test="commission-note"
+                />
+                <span
+                  v-else
+                  class="commission-value commission-note"
+                  data-test="commission-note-view"
+                  >{{ form.note || "-" }}</span
+                >
+              </el-form-item>
+            </section>
           </el-form>
         </el-tab-pane>
         <el-tab-pane :label="t('promotion.recordsTab')" name="records" lazy>
@@ -455,6 +476,24 @@ function onRecordsSize(size: number): void {
 </template>
 
 <style scoped>
+.commission-rate-value {
+  color: var(--tcrm-color-primary-text);
+  font-size: var(--tcrm-font-size-amount-detail);
+  line-height: var(--tcrm-line-height-amount-detail);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.commission-platform-tag {
+  margin-inline-end: var(--tcrm-space-2);
+}
+.commission-form--view .commission-value {
+  display: block;
+  width: 100%;
+  padding: var(--tcrm-space-3);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-control);
+  background: var(--tcrm-color-page);
+}
 .commission-value {
   min-width: 0;
   overflow-wrap: anywhere;

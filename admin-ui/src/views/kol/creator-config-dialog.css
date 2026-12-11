@@ -1,0 +1,75 @@
+.creator-config-dialog .el-dialog__header {
+  border-bottom: 1px solid var(--tcrm-color-border);
+  padding-bottom: var(--tcrm-space-4);
+}
+.creator-config-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tcrm-space-2);
+  padding-inline-end: var(--tcrm-space-4);
+}
+.creator-config-heading-name {
+  color: var(--tcrm-color-text-secondary);
+  font-size: var(--tcrm-font-size-body);
+  overflow-wrap: anywhere;
+}
+.creator-config-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tcrm-space-4);
+}
+.creator-config-section {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--tcrm-space-4);
+  border: 1px solid var(--tcrm-color-border);
+  border-radius: var(--tcrm-radius-card);
+  background: var(--tcrm-color-card);
+}
+.creator-config-section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+  padding-bottom: var(--tcrm-space-3);
+  border-bottom: 1px solid var(--tcrm-color-border);
+  color: var(--tcrm-color-text);
+  font-size: var(--tcrm-font-size-section);
+  line-height: var(--tcrm-line-height-section);
+  font-weight: 600;
+}
+.creator-config-section-title::before {
+  content: "";
+  width: 3px;
+  height: 16px;
+  border-radius: var(--tcrm-radius-control);
+  background: var(--tcrm-color-primary);
+  flex-shrink: 0;
+}
+.creator-config-dialog .creator-config-section .el-form-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: var(--tcrm-space-4);
+}
+.creator-config-dialog .creator-config-section .el-form-item:last-child {
+  margin-bottom: 0;
+}
+.creator-config-dialog .creator-config-section .el-form-item__label {
+  margin-bottom: var(--tcrm-space-2);
+}
+.creator-config-dialog .el-dialog__footer {
+  border-top: 1px solid var(--tcrm-color-border);
+  padding-top: var(--tcrm-space-4);
+}
+.creator-config-dialog .profile-actions {
+  padding-top: 0;
+  border-top: 0;
+}
+.creator-config-code .copy-text__value {
+  padding: 2px var(--tcrm-space-2);
+  border-radius: var(--tcrm-radius-control);
+  background: var(--tcrm-color-page);
+  font-variant-numeric: tabular-nums;
+}

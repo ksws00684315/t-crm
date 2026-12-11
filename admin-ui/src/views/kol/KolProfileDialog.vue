@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "./creator-config-dialog.css";
 import CopyText from "@/components/CopyText.vue";
 import PhoneNumberInput from "@/components/PhoneNumberInput.vue";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -231,10 +232,18 @@ async function submit() {
   <el-dialog
     :model-value="modelValue"
     :title="title"
-    class="kol-profile-dialog"
+    class="kol-profile-dialog creator-config-dialog"
     width="min(640px, calc(100vw - 32px))"
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header>
+      <div class="creator-config-heading">
+        <span class="el-dialog__title">{{ title }}</span>
+        <el-tag v-if="!profileEditable" type="info" effect="light" size="small">{{
+          t("kol.readOnlyPreview")
+        }}</el-tag>
+      </div>
+    </template>
     <div
       v-if="resetResult"
       ref="resetResultRef"
@@ -252,13 +261,16 @@ async function submit() {
       :rules="rules"
       :data-test="profileEditable ? undefined : 'profile-view'"
       :class="{ 'profile-layout--view': !profileEditable }"
-      class="profile-layout"
+      class="profile-layout creator-config-stack"
       label-position="top"
       scroll-to-error
       @submit.prevent
     >
-      <section class="profile-section profile-section--identity">
-        <h2 class="profile-section__title">{{ t("kol.tabProfile") }}</h2>
+      <section class="creator-config-section profile-section profile-section--identity">
+        <h2 class="profile-section__title creator-config-section-title">
+          {{ t("kol.tabProfile") }}
+          <el-tag v-if="form.platform" size="small" effect="plain">{{ form.platform }}</el-tag>
+        </h2>
         <el-form-item :label="t('kol.kolName')" prop="name">
           <el-input
             v-if="profileEditable"
@@ -271,12 +283,37 @@ async function submit() {
           }}</span>
         </el-form-item>
         <el-form-item :label="t('order.kolCode')">
-          <span class="profile-value" data-test="profile-code">{{ kol?.kolCode || "—" }}</span>
+          <div class="profile-value creator-config-code" data-test="profile-code">
+            <CopyText v-if="kol?.kolCode" :value="kol.kolCode" hide-tooltip />
+            <span v-else>—</span>
+          </div>
+        </el-form-item>
+        <el-form-item :label="t('kol.platformLabel')">
+          <el-input
+            v-if="profileEditable"
+            v-model="form.platform"
+            data-test="profile-platform"
+            maxlength="32"
+            :placeholder="t('kol.platformPlaceholder')"
+          />
+          <span v-else class="profile-value">{{ text(form.platform) }}</span>
+        </el-form-item>
+        <el-form-item :label="t('kol.handleLabel')">
+          <el-input
+            v-if="profileEditable"
+            v-model="form.handle"
+            data-test="profile-handle"
+            maxlength="128"
+            :placeholder="t('kol.handlePlaceholder')"
+          />
+          <span v-else class="profile-value">{{ text(form.handle) }}</span>
         </el-form-item>
       </section>
 
-      <section class="profile-section profile-section--contact">
-        <h2 class="profile-section__title">{{ t("kol.profileContact") }}</h2>
+      <section class="creator-config-section profile-section profile-section--contact">
+        <h2 class="profile-section__title creator-config-section-title">
+          {{ t("kol.profileContact") }}
+        </h2>
         <el-form-item :label="t('common.email')">
           <div class="profile-value" data-test="profile-email">
             <CopyText v-if="kol?.email" :value="kol.email" hide-tooltip />
@@ -322,33 +359,15 @@ async function submit() {
             <span v-else>—</span>
           </div>
         </el-form-item>
-        <el-form-item :label="t('kol.platformLabel')">
-          <el-input
-            v-if="profileEditable"
-            v-model="form.platform"
-            data-test="profile-platform"
-            maxlength="32"
-            :placeholder="t('kol.platformPlaceholder')"
-          />
-          <span v-else class="profile-value">{{ text(form.platform) }}</span>
-        </el-form-item>
-        <el-form-item :label="t('kol.handleLabel')">
-          <el-input
-            v-if="profileEditable"
-            v-model="form.handle"
-            data-test="profile-handle"
-            maxlength="128"
-            :placeholder="t('kol.handlePlaceholder')"
-          />
-          <span v-else class="profile-value">{{ text(form.handle) }}</span>
-        </el-form-item>
       </section>
 
       <section
-        class="profile-section profile-section--inviter"
+        class="creator-config-section profile-section profile-section--inviter"
         :data-test="inviterEditable ? undefined : 'inviter-view'"
       >
-        <h2 class="profile-section__title">{{ t("kol.tabInviter") }}</h2>
+        <h2 class="profile-section__title creator-config-section-title">
+          {{ t("kol.tabInviter") }}
+        </h2>
         <el-form-item :label="t('kol.inviter')">
           <div class="profile-value">
             <div data-test="profile-inviter">{{ kol?.bdUserName || "—" }}</div>
@@ -424,60 +443,14 @@ async function submit() {
 
 <style scoped>
 .profile-layout {
-  display: grid;
-  gap: var(--tcrm-space-4);
   align-items: start;
 }
-
-.profile-section {
-  min-width: 0;
-  padding: var(--tcrm-space-3);
-  border: 1px solid var(--tcrm-color-border);
-  border-radius: var(--tcrm-radius-card);
-  background: var(--tcrm-color-card);
-}
-
-.profile-layout:not(.profile-layout--view) .profile-section--identity {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--tcrm-space-4);
-}
-
-.profile-section--identity .profile-section__title {
-  grid-column: 1 / -1;
-}
-
-.profile-layout:not(.profile-layout--view) .profile-section--identity :deep(.el-form-item) {
-  margin-bottom: 0;
-}
-
 .profile-section__title {
-  margin: 0 0 var(--tcrm-space-3);
-  color: var(--tcrm-color-text);
+  margin: 0 0 var(--tcrm-space-4);
+}
+.profile-section--identity [data-test="profile-view-name"] {
   font-size: var(--tcrm-font-size-section);
-  line-height: var(--tcrm-line-height-section);
   font-weight: 600;
-}
-
-.profile-section :deep(.el-form-item:last-child) {
-  margin-bottom: 0;
-}
-
-.profile-layout--view :deep(.el-form-item) {
-  margin-bottom: var(--tcrm-space-2);
-}
-
-.profile-layout--view :deep(.el-form-item:last-child) {
-  margin-bottom: 0;
-}
-
-.profile-layout--view :deep(.el-form-item__label) {
-  margin-bottom: var(--tcrm-space-1);
-  color: var(--tcrm-color-text-secondary);
-}
-
-.profile-layout--view :deep(.el-form-item__content) {
-  line-height: var(--tcrm-line-height-body);
 }
 
 .profile-value {
@@ -489,27 +462,6 @@ async function submit() {
 .profile-value :deep(.copy-text__value) {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-@media (min-width: 601px) {
-  .profile-layout--view {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto 1fr;
-    grid-template-areas: "identity contact" "inviter contact";
-  }
-
-  .profile-layout--view .profile-section--identity {
-    grid-area: identity;
-  }
-
-  .profile-layout--view .profile-section--contact {
-    grid-area: contact;
-    align-self: stretch;
-  }
-
-  .profile-layout--view .profile-section--inviter {
-    grid-area: inviter;
-  }
 }
 
 .reset-hint {
