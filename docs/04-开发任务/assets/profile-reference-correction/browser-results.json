@@ -1,0 +1,1457 @@
+{
+  "source": "Actual shared preview APIs and persisted demo creator; no intercepted routes, no data writes",
+  "results": [
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 1440,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "商务 Discord",
+        "商务 WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 381,
+            "labelBottom": 185.5,
+            "contentX": 381,
+            "contentTop": 189.5
+          },
+          {
+            "label": "达人编号",
+            "labelX": 381,
+            "labelBottom": 255.5,
+            "contentX": 381,
+            "contentTop": 259.5
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 394,
+            "labelBottom": 342.5,
+            "contentX": 394,
+            "contentTop": 346.5
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 394,
+            "labelBottom": 412.5,
+            "contentX": 394,
+            "contentTop": 416.5
+          },
+          {
+            "label": "邮箱",
+            "labelX": 313,
+            "labelBottom": 586.5,
+            "contentX": 313,
+            "contentTop": 590.5
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 313,
+            "labelBottom": 656.5,
+            "contentX": 313,
+            "contentTop": 660.5
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 313,
+            "labelBottom": 726.5,
+            "contentX": 313,
+            "contentTop": 730.5
+          },
+          {
+            "label": "手机号",
+            "labelX": 313,
+            "labelBottom": 796.5,
+            "contentX": 313,
+            "contentTop": 800.5
+          },
+          {
+            "label": "邀请人",
+            "labelX": 791.21875,
+            "labelBottom": 586.5,
+            "contentX": 791.21875,
+            "contentTop": 590.5
+          },
+          {
+            "label": "商务 Discord",
+            "labelX": 791.21875,
+            "labelBottom": 656.5,
+            "contentX": 791.21875,
+            "contentTop": 660.5
+          },
+          {
+            "label": "商务 WhatsApp",
+            "labelX": 791.21875,
+            "labelBottom": 726.5,
+            "contentX": 791.21875,
+            "contentTop": 730.5
+          }
+        ],
+        "groups": [
+          {
+            "x": 296,
+            "width": 848,
+            "top": 146.5,
+            "bottom": 478.5
+          },
+          {
+            "x": 296,
+            "width": 462.21875,
+            "top": 494.5,
+            "bottom": 849.5
+          },
+          {
+            "x": 774.21875,
+            "width": 369.78125,
+            "top": 494.5,
+            "bottom": 849.5
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 1280,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "商务 Discord",
+        "商务 WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 301,
+            "labelBottom": 185.5,
+            "contentX": 301,
+            "contentTop": 189.5
+          },
+          {
+            "label": "达人编号",
+            "labelX": 301,
+            "labelBottom": 255.5,
+            "contentX": 301,
+            "contentTop": 259.5
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 314,
+            "labelBottom": 342.5,
+            "contentX": 314,
+            "contentTop": 346.5
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 314,
+            "labelBottom": 412.5,
+            "contentX": 314,
+            "contentTop": 416.5
+          },
+          {
+            "label": "邮箱",
+            "labelX": 233,
+            "labelBottom": 586.5,
+            "contentX": 233,
+            "contentTop": 590.5
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 233,
+            "labelBottom": 656.5,
+            "contentX": 233,
+            "contentTop": 660.5
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 233,
+            "labelBottom": 726.5,
+            "contentX": 233,
+            "contentTop": 730.5
+          },
+          {
+            "label": "手机号",
+            "labelX": 233,
+            "labelBottom": 796.5,
+            "contentX": 233,
+            "contentTop": 800.5
+          },
+          {
+            "label": "邀请人",
+            "labelX": 711.21875,
+            "labelBottom": 586.5,
+            "contentX": 711.21875,
+            "contentTop": 590.5
+          },
+          {
+            "label": "商务 Discord",
+            "labelX": 711.21875,
+            "labelBottom": 656.5,
+            "contentX": 711.21875,
+            "contentTop": 660.5
+          },
+          {
+            "label": "商务 WhatsApp",
+            "labelX": 711.21875,
+            "labelBottom": 726.5,
+            "contentX": 711.21875,
+            "contentTop": 730.5
+          }
+        ],
+        "groups": [
+          {
+            "x": 216,
+            "width": 848,
+            "top": 146.5,
+            "bottom": 478.5
+          },
+          {
+            "x": 216,
+            "width": 462.21875,
+            "top": 494.5,
+            "bottom": 849.5
+          },
+          {
+            "x": 694.21875,
+            "width": 369.78125,
+            "top": 494.5,
+            "bottom": 849.5
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 390,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "商务 Discord",
+        "商务 WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 93,
+            "labelBottom": 132,
+            "contentX": 93,
+            "contentTop": 136
+          },
+          {
+            "label": "达人编号",
+            "labelX": 93,
+            "labelBottom": 202,
+            "contentX": 93,
+            "contentTop": 206
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 106,
+            "labelBottom": 297,
+            "contentX": 106,
+            "contentTop": 301
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 106,
+            "labelBottom": 367,
+            "contentX": 106,
+            "contentTop": 371
+          },
+          {
+            "label": "邮箱",
+            "labelX": 49,
+            "labelBottom": 553,
+            "contentX": 49,
+            "contentTop": 557
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 49,
+            "labelBottom": 635,
+            "contentX": 49,
+            "contentTop": 639
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 49,
+            "labelBottom": 717,
+            "contentX": 49,
+            "contentTop": 721
+          },
+          {
+            "label": "手机号",
+            "labelX": 49,
+            "labelBottom": 799,
+            "contentX": 49,
+            "contentTop": 803
+          },
+          {
+            "label": "邀请人",
+            "labelX": 49,
+            "labelBottom": 972,
+            "contentX": 49,
+            "contentTop": 976
+          },
+          {
+            "label": "商务 Discord",
+            "labelX": 49,
+            "labelBottom": 1042,
+            "contentX": 49,
+            "contentTop": 1046
+          },
+          {
+            "label": "商务 WhatsApp",
+            "labelX": 49,
+            "labelBottom": 1112,
+            "contentX": 49,
+            "contentTop": 1116
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 93,
+            "bottom": 445
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 461,
+            "bottom": 864
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 880,
+            "bottom": 1165
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 1440,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "商务 Discord",
+        "商务 WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 381,
+            "labelBottom": 183.5,
+            "contentX": 381,
+            "contentTop": 187.5
+          },
+          {
+            "label": "达人编号",
+            "labelX": 381,
+            "labelBottom": 253.5,
+            "contentX": 381,
+            "contentTop": 257.5
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 394,
+            "labelBottom": 340.5,
+            "contentX": 394,
+            "contentTop": 344.5
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 394,
+            "labelBottom": 410.5,
+            "contentX": 394,
+            "contentTop": 414.5
+          },
+          {
+            "label": "邮箱",
+            "labelX": 313,
+            "labelBottom": 584.5,
+            "contentX": 313,
+            "contentTop": 588.5
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 313,
+            "labelBottom": 654.5,
+            "contentX": 313,
+            "contentTop": 658.5
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 313,
+            "labelBottom": 724.5,
+            "contentX": 313,
+            "contentTop": 728.5
+          },
+          {
+            "label": "手机号",
+            "labelX": 313,
+            "labelBottom": 794.5,
+            "contentX": 313,
+            "contentTop": 798.5
+          },
+          {
+            "label": "邀请人",
+            "labelX": 791.21875,
+            "labelBottom": 584.5,
+            "contentX": 791.21875,
+            "contentTop": 588.5
+          },
+          {
+            "label": "商务 Discord",
+            "labelX": 791.21875,
+            "labelBottom": 654.5,
+            "contentX": 791.21875,
+            "contentTop": 658.5
+          },
+          {
+            "label": "商务 WhatsApp",
+            "labelX": 791.21875,
+            "labelBottom": 724.5,
+            "contentX": 791.21875,
+            "contentTop": 728.5
+          }
+        ],
+        "groups": [
+          {
+            "x": 296,
+            "width": 848,
+            "top": 144.5,
+            "bottom": 476.5
+          },
+          {
+            "x": 296,
+            "width": 462.21875,
+            "top": 492.5,
+            "bottom": 847.5
+          },
+          {
+            "x": 774.21875,
+            "width": 369.78125,
+            "top": 492.5,
+            "bottom": 847.5
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 1280,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "商务 Discord",
+        "商务 WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 301,
+            "labelBottom": 183.5,
+            "contentX": 301,
+            "contentTop": 187.5
+          },
+          {
+            "label": "达人编号",
+            "labelX": 301,
+            "labelBottom": 253.5,
+            "contentX": 301,
+            "contentTop": 257.5
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 314,
+            "labelBottom": 340.5,
+            "contentX": 314,
+            "contentTop": 344.5
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 314,
+            "labelBottom": 410.5,
+            "contentX": 314,
+            "contentTop": 414.5
+          },
+          {
+            "label": "邮箱",
+            "labelX": 233,
+            "labelBottom": 584.5,
+            "contentX": 233,
+            "contentTop": 588.5
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 233,
+            "labelBottom": 654.5,
+            "contentX": 233,
+            "contentTop": 658.5
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 233,
+            "labelBottom": 724.5,
+            "contentX": 233,
+            "contentTop": 728.5
+          },
+          {
+            "label": "手机号",
+            "labelX": 233,
+            "labelBottom": 794.5,
+            "contentX": 233,
+            "contentTop": 798.5
+          },
+          {
+            "label": "邀请人",
+            "labelX": 711.21875,
+            "labelBottom": 584.5,
+            "contentX": 711.21875,
+            "contentTop": 588.5
+          },
+          {
+            "label": "商务 Discord",
+            "labelX": 711.21875,
+            "labelBottom": 654.5,
+            "contentX": 711.21875,
+            "contentTop": 658.5
+          },
+          {
+            "label": "商务 WhatsApp",
+            "labelX": 711.21875,
+            "labelBottom": 724.5,
+            "contentX": 711.21875,
+            "contentTop": 728.5
+          }
+        ],
+        "groups": [
+          {
+            "x": 216,
+            "width": 848,
+            "top": 144.5,
+            "bottom": 476.5
+          },
+          {
+            "x": 216,
+            "width": 462.21875,
+            "top": 492.5,
+            "bottom": 847.5
+          },
+          {
+            "x": 694.21875,
+            "width": 369.78125,
+            "top": 492.5,
+            "bottom": 847.5
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 390,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "商务 Discord",
+        "商务 WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 93,
+            "labelBottom": 128,
+            "contentX": 93,
+            "contentTop": 132
+          },
+          {
+            "label": "达人编号",
+            "labelX": 93,
+            "labelBottom": 210,
+            "contentX": 93,
+            "contentTop": 214
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 106,
+            "labelBottom": 305,
+            "contentX": 106,
+            "contentTop": 309
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 106,
+            "labelBottom": 387,
+            "contentX": 106,
+            "contentTop": 391
+          },
+          {
+            "label": "邮箱",
+            "labelX": 49,
+            "labelBottom": 573,
+            "contentX": 49,
+            "contentTop": 577
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 49,
+            "labelBottom": 655,
+            "contentX": 49,
+            "contentTop": 659
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 49,
+            "labelBottom": 737,
+            "contentX": 49,
+            "contentTop": 741
+          },
+          {
+            "label": "手机号",
+            "labelX": 49,
+            "labelBottom": 819,
+            "contentX": 49,
+            "contentTop": 823
+          },
+          {
+            "label": "邀请人",
+            "labelX": 49,
+            "labelBottom": 992,
+            "contentX": 49,
+            "contentTop": 996
+          },
+          {
+            "label": "商务 Discord",
+            "labelX": 49,
+            "labelBottom": 1062,
+            "contentX": 49,
+            "contentTop": 1066
+          },
+          {
+            "label": "商务 WhatsApp",
+            "labelX": 49,
+            "labelBottom": 1144,
+            "contentX": 49,
+            "contentTop": 1148
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 89,
+            "bottom": 465
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 481,
+            "bottom": 884
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 900,
+            "bottom": 1209
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "en-US",
+      "width": 1440,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Business Discord",
+        "Business WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 381,
+            "labelBottom": 185.5,
+            "contentX": 381,
+            "contentTop": 189.5
+          },
+          {
+            "label": "Creator code",
+            "labelX": 381,
+            "labelBottom": 255.5,
+            "contentX": 381,
+            "contentTop": 259.5
+          },
+          {
+            "label": "Main platform",
+            "labelX": 394,
+            "labelBottom": 342.5,
+            "contentX": 394,
+            "contentTop": 346.5
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 394,
+            "labelBottom": 412.5,
+            "contentX": 394,
+            "contentTop": 416.5
+          },
+          {
+            "label": "Email",
+            "labelX": 313,
+            "labelBottom": 586.5,
+            "contentX": 313,
+            "contentTop": 590.5
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 313,
+            "labelBottom": 656.5,
+            "contentX": 313,
+            "contentTop": 660.5
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 313,
+            "labelBottom": 726.5,
+            "contentX": 313,
+            "contentTop": 730.5
+          },
+          {
+            "label": "Phone",
+            "labelX": 313,
+            "labelBottom": 796.5,
+            "contentX": 313,
+            "contentTop": 800.5
+          },
+          {
+            "label": "Invited by",
+            "labelX": 791.21875,
+            "labelBottom": 586.5,
+            "contentX": 791.21875,
+            "contentTop": 590.5
+          },
+          {
+            "label": "Business Discord",
+            "labelX": 791.21875,
+            "labelBottom": 656.5,
+            "contentX": 791.21875,
+            "contentTop": 660.5
+          },
+          {
+            "label": "Business WhatsApp",
+            "labelX": 791.21875,
+            "labelBottom": 726.5,
+            "contentX": 791.21875,
+            "contentTop": 730.5
+          }
+        ],
+        "groups": [
+          {
+            "x": 296,
+            "width": 848,
+            "top": 146.5,
+            "bottom": 478.5
+          },
+          {
+            "x": 296,
+            "width": 462.21875,
+            "top": 494.5,
+            "bottom": 849.5
+          },
+          {
+            "x": 774.21875,
+            "width": 369.78125,
+            "top": 494.5,
+            "bottom": 849.5
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "en-US",
+      "width": 1280,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Business Discord",
+        "Business WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 301,
+            "labelBottom": 185.5,
+            "contentX": 301,
+            "contentTop": 189.5
+          },
+          {
+            "label": "Creator code",
+            "labelX": 301,
+            "labelBottom": 255.5,
+            "contentX": 301,
+            "contentTop": 259.5
+          },
+          {
+            "label": "Main platform",
+            "labelX": 314,
+            "labelBottom": 342.5,
+            "contentX": 314,
+            "contentTop": 346.5
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 314,
+            "labelBottom": 412.5,
+            "contentX": 314,
+            "contentTop": 416.5
+          },
+          {
+            "label": "Email",
+            "labelX": 233,
+            "labelBottom": 586.5,
+            "contentX": 233,
+            "contentTop": 590.5
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 233,
+            "labelBottom": 656.5,
+            "contentX": 233,
+            "contentTop": 660.5
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 233,
+            "labelBottom": 726.5,
+            "contentX": 233,
+            "contentTop": 730.5
+          },
+          {
+            "label": "Phone",
+            "labelX": 233,
+            "labelBottom": 796.5,
+            "contentX": 233,
+            "contentTop": 800.5
+          },
+          {
+            "label": "Invited by",
+            "labelX": 711.21875,
+            "labelBottom": 586.5,
+            "contentX": 711.21875,
+            "contentTop": 590.5
+          },
+          {
+            "label": "Business Discord",
+            "labelX": 711.21875,
+            "labelBottom": 656.5,
+            "contentX": 711.21875,
+            "contentTop": 660.5
+          },
+          {
+            "label": "Business WhatsApp",
+            "labelX": 711.21875,
+            "labelBottom": 726.5,
+            "contentX": 711.21875,
+            "contentTop": 730.5
+          }
+        ],
+        "groups": [
+          {
+            "x": 216,
+            "width": 848,
+            "top": 146.5,
+            "bottom": 478.5
+          },
+          {
+            "x": 216,
+            "width": 462.21875,
+            "top": 494.5,
+            "bottom": 849.5
+          },
+          {
+            "x": 694.21875,
+            "width": 369.78125,
+            "top": 494.5,
+            "bottom": 849.5
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "en-US",
+      "width": 390,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Business Discord",
+        "Business WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 93,
+            "labelBottom": 132,
+            "contentX": 93,
+            "contentTop": 136
+          },
+          {
+            "label": "Creator code",
+            "labelX": 93,
+            "labelBottom": 202,
+            "contentX": 93,
+            "contentTop": 206
+          },
+          {
+            "label": "Main platform",
+            "labelX": 106,
+            "labelBottom": 297,
+            "contentX": 106,
+            "contentTop": 301
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 106,
+            "labelBottom": 367,
+            "contentX": 106,
+            "contentTop": 371
+          },
+          {
+            "label": "Email",
+            "labelX": 49,
+            "labelBottom": 553,
+            "contentX": 49,
+            "contentTop": 557
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 49,
+            "labelBottom": 635,
+            "contentX": 49,
+            "contentTop": 639
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 49,
+            "labelBottom": 717,
+            "contentX": 49,
+            "contentTop": 721
+          },
+          {
+            "label": "Phone",
+            "labelX": 49,
+            "labelBottom": 799,
+            "contentX": 49,
+            "contentTop": 803
+          },
+          {
+            "label": "Invited by",
+            "labelX": 49,
+            "labelBottom": 972,
+            "contentX": 49,
+            "contentTop": 976
+          },
+          {
+            "label": "Business Discord",
+            "labelX": 49,
+            "labelBottom": 1042,
+            "contentX": 49,
+            "contentTop": 1046
+          },
+          {
+            "label": "Business WhatsApp",
+            "labelX": 49,
+            "labelBottom": 1112,
+            "contentX": 49,
+            "contentTop": 1116
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 93,
+            "bottom": 445
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 461,
+            "bottom": 864
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 880,
+            "bottom": 1165
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 1440,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Business Discord",
+        "Business WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 381,
+            "labelBottom": 183.5,
+            "contentX": 381,
+            "contentTop": 187.5
+          },
+          {
+            "label": "Creator code",
+            "labelX": 381,
+            "labelBottom": 253.5,
+            "contentX": 381,
+            "contentTop": 257.5
+          },
+          {
+            "label": "Main platform",
+            "labelX": 394,
+            "labelBottom": 340.5,
+            "contentX": 394,
+            "contentTop": 344.5
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 394,
+            "labelBottom": 410.5,
+            "contentX": 394,
+            "contentTop": 414.5
+          },
+          {
+            "label": "Email",
+            "labelX": 313,
+            "labelBottom": 584.5,
+            "contentX": 313,
+            "contentTop": 588.5
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 313,
+            "labelBottom": 654.5,
+            "contentX": 313,
+            "contentTop": 658.5
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 313,
+            "labelBottom": 724.5,
+            "contentX": 313,
+            "contentTop": 728.5
+          },
+          {
+            "label": "Phone",
+            "labelX": 313,
+            "labelBottom": 794.5,
+            "contentX": 313,
+            "contentTop": 798.5
+          },
+          {
+            "label": "Invited by",
+            "labelX": 791.21875,
+            "labelBottom": 584.5,
+            "contentX": 791.21875,
+            "contentTop": 588.5
+          },
+          {
+            "label": "Business Discord",
+            "labelX": 791.21875,
+            "labelBottom": 654.5,
+            "contentX": 791.21875,
+            "contentTop": 658.5
+          },
+          {
+            "label": "Business WhatsApp",
+            "labelX": 791.21875,
+            "labelBottom": 724.5,
+            "contentX": 791.21875,
+            "contentTop": 728.5
+          }
+        ],
+        "groups": [
+          {
+            "x": 296,
+            "width": 848,
+            "top": 144.5,
+            "bottom": 476.5
+          },
+          {
+            "x": 296,
+            "width": 462.21875,
+            "top": 492.5,
+            "bottom": 847.5
+          },
+          {
+            "x": 774.21875,
+            "width": 369.78125,
+            "top": 492.5,
+            "bottom": 847.5
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 1280,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Business Discord",
+        "Business WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 301,
+            "labelBottom": 183.5,
+            "contentX": 301,
+            "contentTop": 187.5
+          },
+          {
+            "label": "Creator code",
+            "labelX": 301,
+            "labelBottom": 253.5,
+            "contentX": 301,
+            "contentTop": 257.5
+          },
+          {
+            "label": "Main platform",
+            "labelX": 314,
+            "labelBottom": 340.5,
+            "contentX": 314,
+            "contentTop": 344.5
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 314,
+            "labelBottom": 410.5,
+            "contentX": 314,
+            "contentTop": 414.5
+          },
+          {
+            "label": "Email",
+            "labelX": 233,
+            "labelBottom": 584.5,
+            "contentX": 233,
+            "contentTop": 588.5
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 233,
+            "labelBottom": 654.5,
+            "contentX": 233,
+            "contentTop": 658.5
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 233,
+            "labelBottom": 724.5,
+            "contentX": 233,
+            "contentTop": 728.5
+          },
+          {
+            "label": "Phone",
+            "labelX": 233,
+            "labelBottom": 794.5,
+            "contentX": 233,
+            "contentTop": 798.5
+          },
+          {
+            "label": "Invited by",
+            "labelX": 711.21875,
+            "labelBottom": 584.5,
+            "contentX": 711.21875,
+            "contentTop": 588.5
+          },
+          {
+            "label": "Business Discord",
+            "labelX": 711.21875,
+            "labelBottom": 654.5,
+            "contentX": 711.21875,
+            "contentTop": 658.5
+          },
+          {
+            "label": "Business WhatsApp",
+            "labelX": 711.21875,
+            "labelBottom": 724.5,
+            "contentX": 711.21875,
+            "contentTop": 728.5
+          }
+        ],
+        "groups": [
+          {
+            "x": 216,
+            "width": 848,
+            "top": 144.5,
+            "bottom": 476.5
+          },
+          {
+            "x": 216,
+            "width": 462.21875,
+            "top": 492.5,
+            "bottom": 847.5
+          },
+          {
+            "x": 694.21875,
+            "width": 369.78125,
+            "top": 492.5,
+            "bottom": 847.5
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 390,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Business Discord",
+        "Business WhatsApp"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 93,
+            "labelBottom": 128,
+            "contentX": 93,
+            "contentTop": 132
+          },
+          {
+            "label": "Creator code",
+            "labelX": 93,
+            "labelBottom": 210,
+            "contentX": 93,
+            "contentTop": 214
+          },
+          {
+            "label": "Main platform",
+            "labelX": 106,
+            "labelBottom": 305,
+            "contentX": 106,
+            "contentTop": 309
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 106,
+            "labelBottom": 387,
+            "contentX": 106,
+            "contentTop": 391
+          },
+          {
+            "label": "Email",
+            "labelX": 49,
+            "labelBottom": 573,
+            "contentX": 49,
+            "contentTop": 577
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 49,
+            "labelBottom": 655,
+            "contentX": 49,
+            "contentTop": 659
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 49,
+            "labelBottom": 737,
+            "contentX": 49,
+            "contentTop": 741
+          },
+          {
+            "label": "Phone",
+            "labelX": 49,
+            "labelBottom": 819,
+            "contentX": 49,
+            "contentTop": 823
+          },
+          {
+            "label": "Invited by",
+            "labelX": 49,
+            "labelBottom": 992,
+            "contentX": 49,
+            "contentTop": 996
+          },
+          {
+            "label": "Business Discord",
+            "labelX": 49,
+            "labelBottom": 1062,
+            "contentX": 49,
+            "contentTop": 1066
+          },
+          {
+            "label": "Business WhatsApp",
+            "labelX": 49,
+            "labelBottom": 1144,
+            "contentX": 49,
+            "contentTop": 1148
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 89,
+            "bottom": 465
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 481,
+            "bottom": 884
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 900,
+            "bottom": 1209
+          }
+        ]
+      }
+    }
+  ]
+}
