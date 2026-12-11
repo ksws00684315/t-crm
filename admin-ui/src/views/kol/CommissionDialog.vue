@@ -322,35 +322,9 @@ function onRecordsSize(size: number): void {
             :title="incompleteAlert"
             data-test="incomplete-alert"
           />
-          <el-descriptions v-if="!editing" :column="1" border data-test="commission-view">
-            <el-descriptions-item :label="t('promotion.field.defaultRate')">
-              <span data-test="rate-view">{{ form.percent ? `${form.percent}%` : "-" }}</span>
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('promotion.platforms')">
-              <div v-if="form.platforms.length" data-test="platforms-view">
-                <div v-for="platform in form.platforms" :key="platform.templateId">
-                  {{ templateName(platform.templateId) }}
-                </div>
-              </div>
-              <span v-else data-test="platforms-view">-</span>
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('promotion.field.sheetUrl')">
-              <span data-test="sheet-url-view">
-                <template v-if="form.sheetUrl">
-                  <a :href="form.sheetUrl" target="_blank" rel="noopener noreferrer">{{
-                    form.sheetUrl
-                  }}</a>
-                  <CopyText class="link-copy" :value="form.sheetUrl" />
-                </template>
-                <template v-else>-</template>
-              </span>
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('promotion.noteLabel')">
-              <span data-test="commission-note-view">{{ form.note || "-" }}</span>
-            </el-descriptions-item>
-          </el-descriptions>
           <el-form
-            v-else
+            :data-test="editing ? undefined : 'commission-view'"
+            :class="{ 'commission-form--view': !editing }"
             ref="formRef"
             :model="form"
             :rules="rules"
@@ -359,6 +333,7 @@ function onRecordsSize(size: number): void {
           >
             <el-form-item :label="t('promotion.field.defaultRate')" prop="percent">
               <el-input
+                v-if="editing"
                 v-model="form.percent"
                 data-test="rate-input"
                 :placeholder="t('kol.ratePlaceholder')"
@@ -366,9 +341,13 @@ function onRecordsSize(size: number): void {
               >
                 <template #append>%</template>
               </el-input>
+              <span v-else data-test="rate-view">{{
+                form.percent ? `${form.percent}%` : "-"
+              }}</span>
             </el-form-item>
             <el-form-item :label="t('promotion.platforms')" data-test="platform-select">
               <el-select
+                v-if="editing"
                 :model-value="form.platformIds"
                 multiple
                 filterable
@@ -383,17 +362,36 @@ function onRecordsSize(size: number): void {
                   :value="item.id"
                 />
               </el-select>
+              <div v-else data-test="platforms-view">
+                <template v-if="form.platforms.length">
+                  <div v-for="platform in form.platforms" :key="platform.templateId">
+                    {{ templateName(platform.templateId) }}
+                  </div>
+                </template>
+                <span v-else>-</span>
+              </div>
             </el-form-item>
             <el-form-item :label="t('promotion.field.sheetUrl')" prop="sheetUrl">
               <el-input
+                v-if="editing"
                 v-model="form.sheetUrl"
                 data-test="sheet-url"
                 maxlength="512"
                 :placeholder="t('kol.sheetUrlPlaceholder')"
               />
+              <span v-else class="commission-value" data-test="sheet-url-view">
+                <template v-if="form.sheetUrl">
+                  <a :href="form.sheetUrl" target="_blank" rel="noopener noreferrer">{{
+                    form.sheetUrl
+                  }}</a>
+                  <CopyText class="link-copy" :value="form.sheetUrl" />
+                </template>
+                <template v-else>-</template>
+              </span>
             </el-form-item>
             <el-form-item :label="t('promotion.noteLabel')" prop="note">
               <el-input
+                v-if="editing"
                 v-model="form.note"
                 type="textarea"
                 :rows="2"
@@ -401,6 +399,12 @@ function onRecordsSize(size: number): void {
                 :placeholder="t('promotion.notePlaceholder')"
                 data-test="commission-note"
               />
+              <span
+                v-else
+                class="commission-value commission-note"
+                data-test="commission-note-view"
+                >{{ form.note || "-" }}</span
+              >
             </el-form-item>
           </el-form>
         </el-tab-pane>
@@ -451,6 +455,16 @@ function onRecordsSize(size: number): void {
 </template>
 
 <style scoped>
+.commission-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.commission-note {
+  white-space: pre-wrap;
+}
+.commission-form--view :deep(.el-form-item.is-required > .el-form-item__label::before) {
+  display: none;
+}
 .incomplete {
   margin-bottom: 12px;
 }
