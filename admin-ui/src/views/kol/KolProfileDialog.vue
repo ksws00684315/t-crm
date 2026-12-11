@@ -57,6 +57,7 @@ const form = reactive({
   bdWhatsapp: ""
 });
 
+const socialHomepage = computed(() => form.socialUrl);
 const profileEditable = computed(() => Boolean(props.review) || editing.value);
 const inviterEditable = computed(() => !props.review && editing.value);
 const title = computed(() =>
@@ -83,7 +84,12 @@ const rules: FormRules = {
   whatsapp: [rule(validateWhatsapp)],
   phone: [rule(validateWhatsapp)],
   socialUrl: [
-    { type: "url", pattern: /^https:\/\/\S+$/, message: t("kol.socialUrlInvalid"), trigger: "blur" }
+    {
+      type: "url",
+      pattern: new RegExp("^https://\\S+$"),
+      message: t("kol.socialUrlInvalid"),
+      trigger: "blur"
+    }
   ]
 };
 
@@ -324,7 +330,7 @@ async function submit() {
             </el-form-item>
             <el-form-item :label="t('kol.socialHomepage')" prop="socialUrl">
               <el-input
-                v-if="profileEditable"
+                v-if="profileEditable && !review"
                 v-model="form.socialUrl"
                 maxlength="512"
                 data-test="profile-social-url"
@@ -335,11 +341,11 @@ async function submit() {
                 class="profile-value profile-homepage"
                 data-test="profile-social-url-view"
               >
-                <template v-if="form.socialUrl">
-                  <a :href="form.socialUrl" target="_blank" rel="noopener noreferrer">{{
-                    form.socialUrl
+                <template v-if="socialHomepage">
+                  <a :href="socialHomepage" target="_blank" rel="noopener noreferrer">{{
+                    socialHomepage
                   }}</a>
-                  <CopyText :value="form.socialUrl" hide-tooltip class="profile-url-copy" />
+                  <CopyText :value="socialHomepage" hide-tooltip class="profile-url-copy" />
                 </template>
                 <span v-else>—</span>
               </div>
