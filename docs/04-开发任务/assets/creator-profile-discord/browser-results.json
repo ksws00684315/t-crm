@@ -1,0 +1,156 @@
+[
+  {
+    "locale": "zh-CN",
+    "widths": [
+      {
+        "width": 1440,
+        "nameTop": 121,
+        "codeTop": 121,
+        "nameRight": 712,
+        "codeLeft": 728,
+        "dialogWidth": 640,
+        "viewport": 1440,
+        "overflow": false
+      },
+      {
+        "width": 1280,
+        "nameTop": 121,
+        "codeTop": 121,
+        "nameRight": 632,
+        "codeLeft": 648,
+        "dialogWidth": 640,
+        "viewport": 1280,
+        "overflow": false
+      },
+      {
+        "width": 390,
+        "nameTop": 121,
+        "codeTop": 121,
+        "nameRight": 187,
+        "codeLeft": 203,
+        "dialogWidth": 358,
+        "viewport": 390,
+        "overflow": false
+      }
+    ],
+    "saves": [
+      {
+        "name": "t333_creator",
+        "country": "CN",
+        "socialAccounts": [
+          {
+            "platform": "TikTok",
+            "handle": "@t333_creator",
+            "url": null,
+            "followers": null,
+            "primary": true
+          }
+        ],
+        "remark": null,
+        "whatsapp": "+8613800138000",
+        "discord": "t333.updated.creator",
+        "phone": "+8613900139000",
+        "bdDiscord": "t333.business",
+        "bdWhatsapp": "+8613800138000"
+      },
+      {
+        "name": "t333_creator",
+        "country": "CN",
+        "socialAccounts": [
+          {
+            "platform": "TikTok",
+            "handle": "@t333_creator",
+            "url": null,
+            "followers": null,
+            "primary": true
+          }
+        ],
+        "remark": null,
+        "whatsapp": "+8613800138000",
+        "discord": null,
+        "phone": "+8613900139000",
+        "bdDiscord": "t333.business",
+        "bdWhatsapp": "+8613800138000"
+      }
+    ],
+    "errors": [],
+    "source": "Shared preview build with browser-intercepted fixtures; no production writes"
+  },
+  {
+    "locale": "en-US",
+    "widths": [
+      {
+        "width": 1440,
+        "nameTop": 121,
+        "codeTop": 121,
+        "nameRight": 712,
+        "codeLeft": 728,
+        "dialogWidth": 640,
+        "viewport": 1440,
+        "overflow": false
+      },
+      {
+        "width": 1280,
+        "nameTop": 121,
+        "codeTop": 121,
+        "nameRight": 632,
+        "codeLeft": 648,
+        "dialogWidth": 640,
+        "viewport": 1280,
+        "overflow": false
+      },
+      {
+        "width": 390,
+        "nameTop": 121,
+        "codeTop": 121,
+        "nameRight": 187,
+        "codeLeft": 203,
+        "dialogWidth": 358,
+        "viewport": 390,
+        "overflow": false
+      }
+    ],
+    "saves": [
+      {
+        "name": "t333_creator",
+        "country": "CN",
+        "socialAccounts": [
+          {
+            "platform": "TikTok",
+            "handle": "@t333_creator",
+            "url": null,
+            "followers": null,
+            "primary": true
+          }
+        ],
+        "remark": null,
+        "whatsapp": "+8613800138000",
+        "discord": "t333.updated.creator",
+        "phone": "+8613900139000",
+        "bdDiscord": "t333.business",
+        "bdWhatsapp": "+8613800138000"
+      },
+      {
+        "name": "t333_creator",
+        "country": "CN",
+        "socialAccounts": [
+          {
+            "platform": "TikTok",
+            "handle": "@t333_creator",
+            "url": null,
+            "followers": null,
+            "primary": true
+          }
+        ],
+        "remark": null,
+        "whatsapp": "+8613800138000",
+        "discord": null,
+        "phone": "+8613900139000",
+        "bdDiscord": "t333.business",
+        "bdWhatsapp": "+8613800138000"
+      }
+    ],
+    "errors": [],
+    "source": "Shared preview build with browser-intercepted fixtures; no production writes"
+  }
+]
