@@ -23,7 +23,7 @@ defineOptions({ name: "KolProfileDialog" });
  * saves through the review endpoint, so the first save flips the status to approved.
  *
  * Task 156: the dialog opens as a read-only detail view once the profile has been filled in —
- * Edit switches the three groups to the form.value. The inviter comes from the current BD and stays
+ * Edit switches the three groups to the form. The inviter comes from the current BD and stays
  * read-only. Business Discord and WhatsApp accounts are recorded per creator and can only be
  * changed through the ordinary edit endpoint.
  */
@@ -79,8 +79,38 @@ const canResetPassword = computed(
   () => !props.review && accessOf(me.user).isSuperAdmin && props.kol?.accountStatus === 1
 );
 
-const rules: FormRules = {
-  name: [rule(validateKolName)],
+const reviewPlatforms = ["TikTok", "Instagram", "YouTube", "X", "Facebook", "Other"];
+const needsPlatform = computed(() =>
+  Boolean(form.value.handle.trim() || (!props.review && form.value.socialUrl.trim()))
+);
+const needsHandle = computed(() =>
+  Boolean(form.value.platform.trim() || (!props.review && form.value.socialUrl.trim()))
+);
+const rules = computed<FormRules>(() => ({
+  name: [{ required: profileEditable.value, ...rule(validateKolName) }],
+  platform: [
+    {
+      required: profileEditable.value && needsPlatform.value,
+      ...rule(value => {
+        if (!value.trim())
+          return needsPlatform.value ? t("validation.socialPlatformRequired") : null;
+        if (props.review && !reviewPlatforms.includes(value.trim()))
+          return t("kol.reviewPlatformInvalid");
+        return value.trim().length > 32 ? t("validation.socialPlatformTooLong") : null;
+      })
+    }
+  ],
+  handle: [
+    {
+      required: profileEditable.value && needsHandle.value,
+      ...rule(value => {
+        if (!value.trim()) return needsHandle.value ? t("validation.socialHandleRequired") : null;
+        return [...value.trim()].length > (props.review ? 64 : 128)
+          ? t("kol.profileHandleTooLong", { max: props.review ? 64 : 128 })
+          : null;
+      })
+    }
+  ],
   whatsapp: [rule(validateWhatsapp)],
   phone: [rule(validateWhatsapp)],
   socialUrl: [
@@ -91,7 +121,7 @@ const rules: FormRules = {
       trigger: "blur"
     }
   ]
-};
+}));
 
 function primaryAccount(kol: KolVO | null) {
   return kol?.socialAccounts.find(account => account.primary) ?? null;
@@ -173,11 +203,7 @@ function socialAccountsForEdit() {
       followers: account.followers,
       primary: false
     }));
-  if (
-    !form.value.platform.trim() &&
-    !form.value.handle.trim() &&
-    !form.value.socialUrl.trim()
-  )
+  if (!form.value.platform.trim() && !form.value.handle.trim() && !form.value.socialUrl.trim())
     return rest;
   return [
     {
@@ -283,9 +309,6 @@ async function submit() {
       @submit.prevent
     >
       <section class="creator-config-section profile-section profile-section--identity">
-        <div class="profile-avatar" aria-hidden="true">
-          {{ (form.name.trim() || "?").slice(0, 2).toUpperCase() }}
-        </div>
         <div class="profile-identity-fields">
           <el-form-item :label="t('kol.kolName')" prop="name">
             <el-input
@@ -305,27 +328,39 @@ async function submit() {
             </div>
           </el-form-item>
           <div class="profile-social-panel">
-            <el-form-item :label="t('kol.platformLabel')">
+            <el-form-item :label="t('kol.platformLabel')" prop="platform">
+              <el-select
+                v-if="profileEditable && review"
+                v-model="form.platform"
+                clearable
+                data-test="profile-platform"
+                :placeholder="t('kol.platformPlaceholder')"
+              >
+                <el-option
+                  v-for="platform in reviewPlatforms"
+                  :key="platform"
+                  :label="platform"
+                  :value="platform"
+                />
+              </el-select>
               <el-input
-                v-if="profileEditable"
+                v-else-if="profileEditable"
                 v-model="form.platform"
                 data-test="profile-platform"
                 maxlength="32"
                 :placeholder="t('kol.platformPlaceholder')"
               />
               <div v-else class="profile-value">
-                <el-tag v-if="form.platform" effect="dark" class="profile-platform-tag">{{
-                  form.platform
-                }}</el-tag>
+                <span v-if="form.platform">{{ form.platform }}</span>
                 <span v-else>—</span>
               </div>
             </el-form-item>
-            <el-form-item :label="t('kol.handleLabel')">
+            <el-form-item :label="t('kol.handleLabel')" prop="handle">
               <el-input
                 v-if="profileEditable"
                 v-model="form.handle"
                 data-test="profile-handle"
-                maxlength="128"
+                :maxlength="review ? 64 : 128"
                 :placeholder="t('kol.handlePlaceholder')"
               />
               <div v-else class="profile-value">
@@ -378,7 +413,7 @@ async function submit() {
             :placeholder="t('kol.creatorDiscordPlaceholder')"
           />
           <div v-else class="profile-value" data-test="profile-discord-view">
-            <CopyText v-if="form.discord" :value="form.discord" hide-tooltip />
+            <span v-if="form.discord">{{ form.discord }}</span>
             <span v-else>—</span>
           </div>
         </el-form-item>
@@ -391,7 +426,7 @@ async function submit() {
             show-region
           />
           <div v-else class="profile-value">
-            <CopyText v-if="form.whatsapp" :value="form.whatsapp" hide-tooltip />
+            <span v-if="form.whatsapp">{{ form.whatsapp }}</span>
             <span v-else>—</span>
           </div>
         </el-form-item>
@@ -404,7 +439,7 @@ async function submit() {
             show-region
           />
           <div v-else class="profile-value">
-            <CopyText v-if="form.phone" :value="form.phone" hide-tooltip />
+            <span v-if="form.phone">{{ form.phone }}</span>
             <span v-else>—</span>
           </div>
         </el-form-item>
@@ -541,21 +576,18 @@ async function submit() {
   display: flex;
   gap: var(--tcrm-space-4);
 }
-.profile-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 52px;
-  height: 52px;
-  border-radius: var(--tcrm-radius-card);
-  background: var(--tcrm-color-primary);
-  color: var(--tcrm-color-on-primary);
-  font-size: var(--tcrm-font-size-brand);
-  font-weight: 600;
-}
 .profile-identity-fields {
   flex: 1;
   min-width: 0;
+}
+.profile-section--identity .profile-identity-fields .profile-social-panel :deep(.el-form-item) {
+  margin-bottom: var(--tcrm-space-2);
+}
+.profile-section--identity
+  .profile-identity-fields
+  .profile-social-panel
+  :deep(.el-form-item:last-child) {
+  margin-bottom: 0;
 }
 .profile-social-panel {
   margin-top: var(--tcrm-space-3);
@@ -564,10 +596,7 @@ async function submit() {
   border-radius: var(--tcrm-radius-control);
   background: var(--tcrm-color-page);
 }
-.profile-platform-tag {
-  --el-tag-bg-color: var(--tcrm-color-text);
-  --el-tag-border-color: var(--tcrm-color-text);
-}
+
 .profile-section :deep(.el-form-item__label) {
   color: var(--tcrm-color-text-secondary);
 }
@@ -583,11 +612,6 @@ async function submit() {
 @media (max-width: 480px) {
   .profile-section--identity {
     gap: var(--tcrm-space-2);
-  }
-  .profile-avatar {
-    flex-basis: 36px;
-    height: 36px;
-    font-size: var(--tcrm-font-size-section);
   }
 }
 .profile-section--inviter .profile-section__title::before {
