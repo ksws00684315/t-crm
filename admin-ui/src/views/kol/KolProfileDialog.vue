@@ -47,6 +47,7 @@ const editing = ref(false);
 const form = reactive({
   name: "",
   whatsapp: "",
+  discord: "",
   phone: "",
   platform: "",
   handle: "",
@@ -97,6 +98,7 @@ watch(
     const primary = primaryAccount(kol);
     form.name = kol?.name ?? "";
     form.whatsapp = kol?.whatsapp ?? "";
+    form.discord = kol?.discord ?? "";
     form.phone = kol?.phone ?? "";
     form.platform = primary?.platform ?? "";
     form.handle = primary?.handle ?? "";
@@ -184,6 +186,7 @@ async function submit() {
         name: form.name.trim(),
         phone: form.phone.trim() || null,
         whatsapp: form.whatsapp.trim() || null,
+        discord: form.discord.trim() || null,
         primaryPlatform: form.platform.trim() || null,
         primaryHandle: form.handle.trim() || null,
         country: kol.country,
@@ -197,6 +200,7 @@ async function submit() {
         socialAccounts: socialAccountsForEdit(),
         remark: kol.remark,
         whatsapp: form.whatsapp.trim() || null,
+        discord: form.discord.trim() || null,
         phone: form.phone.trim() || null,
         bdDiscord: form.bdDiscord.trim() || null,
         bdWhatsapp: form.bdWhatsapp.trim() || null
@@ -279,12 +283,26 @@ async function submit() {
             <span v-else>—</span>
           </div>
         </el-form-item>
+        <el-form-item :label="t('kol.creatorDiscord')" prop="discord">
+          <el-input
+            v-if="profileEditable"
+            v-model="form.discord"
+            data-test="profile-discord"
+            maxlength="64"
+            :placeholder="t('kol.creatorDiscordPlaceholder')"
+          />
+          <div v-else class="profile-value" data-test="profile-discord-view">
+            <CopyText v-if="form.discord" :value="form.discord" hide-tooltip />
+            <span v-else>—</span>
+          </div>
+        </el-form-item>
         <el-form-item :label="t('kol.whatsapp')" prop="whatsapp">
           <PhoneNumberInput
             v-if="profileEditable"
             v-model="form.whatsapp"
             data-test="profile-whatsapp"
             :placeholder="t('kol.whatsappPlaceholder')"
+            show-region
           />
           <div v-else class="profile-value">
             <CopyText v-if="form.whatsapp" :value="form.whatsapp" hide-tooltip />
@@ -297,6 +315,7 @@ async function submit() {
             v-model="form.phone"
             data-test="profile-phone"
             :placeholder="t('kol.phonePlaceholder')"
+            show-region
           />
           <div v-else class="profile-value">
             <CopyText v-if="form.phone" :value="form.phone" hide-tooltip />
@@ -333,12 +352,8 @@ async function submit() {
         <el-form-item :label="t('kol.inviter')">
           <div class="profile-value">
             <div data-test="profile-inviter">{{ kol?.bdUserName || "—" }}</div>
-            <p v-if="inviterEditable" class="form-hint">{{ t("kol.inviterHint") }}</p>
           </div>
         </el-form-item>
-        <p v-if="inviterEditable" class="form-hint accounts-hint">
-          {{ t("kol.inviterAccountsHint") }}
-        </p>
         <el-form-item :label="t('kol.bdDiscord')">
           <el-input
             v-if="inviterEditable"
@@ -422,6 +437,20 @@ async function submit() {
   background: var(--tcrm-color-card);
 }
 
+.profile-layout:not(.profile-layout--view) .profile-section--identity {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--tcrm-space-4);
+}
+
+.profile-section--identity .profile-section__title {
+  grid-column: 1 / -1;
+}
+
+.profile-layout:not(.profile-layout--view) .profile-section--identity :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
 .profile-section__title {
   margin: 0 0 var(--tcrm-space-3);
   color: var(--tcrm-color-text);
@@ -483,16 +512,11 @@ async function submit() {
   }
 }
 
-.form-hint,
 .reset-hint {
   margin: var(--tcrm-space-1) 0 0;
   color: var(--tcrm-color-text-secondary);
   font-size: var(--tcrm-font-size-help);
   line-height: var(--tcrm-line-height-help);
-}
-
-.accounts-hint {
-  margin: 0 0 var(--tcrm-space-3);
 }
 
 .reset-result {

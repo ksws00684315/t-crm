@@ -393,7 +393,7 @@ class KolServiceTest {
 
   private static EditKolCommand edit() {
     return new EditKolCommand(
-        "Alice B", null, "gb", List.of(), "VIP", null, "bd5#0001", "+447700900123");
+        "Alice B", null, "gb", List.of(), "VIP", null, "bd5#0001", "+447700900123", "creator.name");
   }
 
   @Test
@@ -440,7 +440,8 @@ class KolServiceTest {
             "remark=",
             "whatsapp=",
             "bd_discord=",
-            "bd_whatsapp=")
+            "bd_whatsapp=",
+            "discord=")
         .doesNotContain("email=")
         .doesNotContain("default_rate=")
         .doesNotContain("link_template_id=")
@@ -452,7 +453,7 @@ class KolServiceTest {
             ((com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?>) update.getValue())
                 .getParamNameValuePairs()
                 .values())
-        .contains("Alice B", "GB", "VIP");
+        .contains("Alice B", "GB", "VIP", "creator.name");
     verify(kols, never()).selectCount(any());
   }
 
@@ -632,7 +633,7 @@ class KolServiceTest {
             ((com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?>) wrapper.getValue())
                 .getParamNameValuePairs()
                 .values())
-        .contains("Alice B", "GB", "VIP");
+        .contains("Alice B", "GB", "VIP", "creator.name");
   }
 
   @Test
@@ -710,7 +711,7 @@ class KolServiceTest {
     when(kols.update(isNull(), any())).thenReturn(1);
 
     service.update(
-        11L, new EditKolCommand("Alice B", null, null, List.of(), "VIP", null, null, null));
+        11L, new EditKolCommand("Alice B", null, null, List.of(), "VIP", null, null, null, null));
 
     var wrapper = ArgumentCaptor.forClass(Wrapper.class);
     verify(kols).update(isNull(), wrapper.capture());

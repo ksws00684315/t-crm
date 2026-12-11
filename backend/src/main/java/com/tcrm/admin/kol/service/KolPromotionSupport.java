@@ -74,6 +74,7 @@ final class KolPromotionSupport {
     map.put("phone", kol.getPhone());
     map.put("name", kol.getName());
     map.put("whatsapp", kol.getWhatsapp());
+    map.put("discord", kol.getDiscord());
     map.put("country", kol.getCountry());
     return map;
   }
@@ -84,6 +85,7 @@ final class KolPromotionSupport {
     map.put("name", kol.getName());
     map.put("phone", kol.getPhone());
     map.put("whatsapp", kol.getWhatsapp());
+    map.put("discord", kol.getDiscord());
     map.put("country", kol.getCountry());
     map.put("remark", kol.getRemark());
     map.put("socialAccounts", kol.getSocialAccounts());

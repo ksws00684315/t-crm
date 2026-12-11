@@ -311,6 +311,7 @@ public class KolService {
                           "typeHandler=com.tcrm.admin.kol.model.JsonbStringTypeHandler")
                       .set(KolDO::getRemark, blankToNull(c.remark()))
                       .set(KolDO::getWhatsapp, blankToNull(c.whatsapp()))
+                      .set(KolDO::getDiscord, blankToNull(c.discord()))
                       .set(KolDO::getBdDiscord, blankToNull(c.bdDiscord()))
                       .set(KolDO::getBdWhatsapp, blankToNull(c.bdWhatsapp()))
                       .set(KolDO::getUpdateBy, user.id())
@@ -585,7 +586,8 @@ public class KolService {
         kol.getRegisterSource(),
         kol.getAccountStatus() == null ? 0 : kol.getAccountStatus(),
         kol.getCreateTime(),
-        kol.getUpdateTime());
+        kol.getUpdateTime(),
+        kol.getDiscord());
   }
 
   private static String displayBdName(Map<Long, String> bdNames, Long bdId, BdUserDTO bd) {

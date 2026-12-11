@@ -36,6 +36,7 @@ public record KolDTO(
     Integer registerSource,
     Integer accountStatus,
     Instant createTime,
-    Instant updateTime) {
+    Instant updateTime,
+    String discord) {
   public record PlatformDTO(Long templateId, String templateName, String address) {}
 }

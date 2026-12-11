@@ -137,7 +137,8 @@ class KolPromotionServiceTest {
     when(kols.selectById(1L)).thenReturn(kol);
     assertThatThrownBy(
             () ->
-                service.review(1L, new ReviewCommand("Alice", null, null, null, null, null, null)))
+                service.review(
+                    1L, new ReviewCommand("Alice", null, null, null, null, null, null, null)))
         .isInstanceOf(BusinessException.class)
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.KOL_REVIEW_ALREADY_DONE);
