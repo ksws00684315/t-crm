@@ -73,3 +73,14 @@
   background: var(--tcrm-color-page);
   font-variant-numeric: tabular-nums;
 }
+.creator-config-dialog .el-dialog__body {
+  padding-top: var(--tcrm-space-4);
+  padding-bottom: var(--tcrm-space-4);
+}
+.creator-config-dialog a {
+  color: var(--tcrm-color-primary-text);
+  text-decoration: none;
+}
+.creator-config-dialog a:hover {
+  text-decoration: underline;
+}
