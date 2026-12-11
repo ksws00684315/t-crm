@@ -4,7 +4,7 @@ import CopyText from "@/components/CopyText.vue";
 import PhoneNumberInput from "@/components/PhoneNumberInput.vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import type { FormInstance, FormRules } from "element-plus";
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { editKol, resetKolPassword, reviewKol } from "@/api/kol/kol";
 import type { KolVO } from "@/api/types";
@@ -23,7 +23,7 @@ defineOptions({ name: "KolProfileDialog" });
  * saves through the review endpoint, so the first save flips the status to approved.
  *
  * Task 156: the dialog opens as a read-only detail view once the profile has been filled in —
- * Edit switches the three groups to the form. The inviter comes from the current BD and stays
+ * Edit switches the three groups to the form.value. The inviter comes from the current BD and stays
  * read-only. Business Discord and WhatsApp accounts are recorded per creator and can only be
  * changed through the ordinary edit endpoint.
  */
@@ -45,7 +45,7 @@ const formRef = ref<FormInstance>();
 const saving = ref(false);
 /** False = read-only view; the Edit button flips it for this opening only. */
 const editing = ref(false);
-const form = reactive({
+const form = ref({
   name: "",
   whatsapp: "",
   discord: "",
@@ -57,7 +57,7 @@ const form = reactive({
   bdWhatsapp: ""
 });
 
-const socialHomepage = computed(() => form.socialUrl);
+const socialHomepage = computed(() => form.value.socialUrl);
 const profileEditable = computed(() => Boolean(props.review) || editing.value);
 const inviterEditable = computed(() => !props.review && editing.value);
 const title = computed(() =>
@@ -107,15 +107,15 @@ watch(
     if (!open) return;
     const kol = props.kol;
     const primary = primaryAccount(kol);
-    form.name = kol?.name ?? "";
-    form.whatsapp = kol?.whatsapp ?? "";
-    form.discord = kol?.discord ?? "";
-    form.phone = kol?.phone ?? "";
-    form.platform = primary?.platform ?? "";
-    form.handle = primary?.handle ?? "";
-    form.socialUrl = primary?.url ?? "";
-    form.bdDiscord = kol?.bdDiscord ?? "";
-    form.bdWhatsapp = kol?.bdWhatsapp ?? "";
+    form.value.name = kol?.name ?? "";
+    form.value.whatsapp = kol?.whatsapp ?? "";
+    form.value.discord = kol?.discord ?? "";
+    form.value.phone = kol?.phone ?? "";
+    form.value.platform = primary?.platform ?? "";
+    form.value.handle = primary?.handle ?? "";
+    form.value.socialUrl = primary?.url ?? "";
+    form.value.bdDiscord = kol?.bdDiscord ?? "";
+    form.value.bdWhatsapp = kol?.bdWhatsapp ?? "";
     editing.value = Boolean(props.review);
     resetResult.value = null;
     formRef.value?.clearValidate();
@@ -173,12 +173,17 @@ function socialAccountsForEdit() {
       followers: account.followers,
       primary: false
     }));
-  if (!form.platform.trim() && !form.handle.trim() && !form.socialUrl.trim()) return rest;
+  if (
+    !form.value.platform.trim() &&
+    !form.value.handle.trim() &&
+    !form.value.socialUrl.trim()
+  )
+    return rest;
   return [
     {
-      platform: form.platform.trim(),
-      handle: form.handle.trim(),
-      url: form.socialUrl.trim() || null,
+      platform: form.value.platform.trim(),
+      handle: form.value.handle.trim(),
+      url: form.value.socialUrl.trim() || null,
       followers: primaryAccount(kol)?.followers ?? null,
       primary: true
     },
@@ -195,27 +200,27 @@ async function submit() {
   try {
     if (props.review) {
       await reviewKol(kol.id, {
-        name: form.name.trim(),
-        phone: form.phone.trim() || null,
-        whatsapp: form.whatsapp.trim() || null,
-        discord: form.discord.trim() || null,
-        primaryPlatform: form.platform.trim() || null,
-        primaryHandle: form.handle.trim() || null,
+        name: form.value.name.trim(),
+        phone: form.value.phone.trim() || null,
+        whatsapp: form.value.whatsapp.trim() || null,
+        discord: form.value.discord.trim() || null,
+        primaryPlatform: form.value.platform.trim() || null,
+        primaryHandle: form.value.handle.trim() || null,
         country: kol.country,
         remark: kol.remark
       });
       ElMessage.success(t("kol.reviewApproved"));
     } else {
       await editKol(kol.id, {
-        name: form.name.trim(),
+        name: form.value.name.trim(),
         country: kol.country,
         socialAccounts: socialAccountsForEdit(),
         remark: kol.remark,
-        whatsapp: form.whatsapp.trim() || null,
-        discord: form.discord.trim() || null,
-        phone: form.phone.trim() || null,
-        bdDiscord: form.bdDiscord.trim() || null,
-        bdWhatsapp: form.bdWhatsapp.trim() || null
+        whatsapp: form.value.whatsapp.trim() || null,
+        discord: form.value.discord.trim() || null,
+        phone: form.value.phone.trim() || null,
+        bdDiscord: form.value.bdDiscord.trim() || null,
+        bdWhatsapp: form.value.bdWhatsapp.trim() || null
       });
       ElMessage.success(t("kol.saved"));
     }
