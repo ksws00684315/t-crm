@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.tcrm.admin.product.model.ProductSyncTaskDO;
 import java.time.Instant;
 import java.util.List;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -37,4 +38,24 @@ public interface ProductSyncTaskMapper extends BaseMapper<ProductSyncTaskDO> {
       LIMIT #{limit}
       """)
   List<Long> listUnfinishedIds(@Param("limit") int limit);
+
+  /** Finished tasks older than the retention cutoff, oldest first, for the cleanup job. */
+  @Select(
+      """
+      SELECT id FROM crm_product_sync_task
+      WHERE finished_at IS NOT NULL AND finished_at < #{cutoff}
+      ORDER BY id
+      LIMIT #{limit}
+      """)
+  List<Long> listExpiredIds(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
+
+  /** Deletes the given tasks; their details are removed first by the caller. */
+  @Delete(
+      """
+      <script>
+      DELETE FROM crm_product_sync_task WHERE id IN
+      <foreach collection="taskIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+      </script>
+      """)
+  int deleteTasksByIds(@Param("taskIds") List<Long> taskIds);
 }

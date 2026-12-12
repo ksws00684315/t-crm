@@ -5,6 +5,7 @@ import com.tcrm.admin.product.model.ProductSyncItemLatest;
 import com.tcrm.admin.product.model.ProductSyncTaskItemDO;
 import java.util.Collection;
 import java.util.List;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -43,4 +44,14 @@ public interface ProductSyncTaskItemMapper extends BaseMapper<ProductSyncTaskIte
       </script>
       """)
   List<ProductSyncItemLatest> latestByKolItemIds(@Param("kolItemIds") Collection<Long> kolItemIds);
+
+  /** Deletes the details of these tasks before the tasks themselves are removed. */
+  @Delete(
+      """
+      <script>
+      DELETE FROM crm_product_sync_task_item WHERE task_id IN
+      <foreach collection="taskIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+      </script>
+      """)
+  int deleteByTaskIds(@Param("taskIds") List<Long> taskIds);
 }
