@@ -339,6 +339,69 @@ class ProductSyncWorkerTest {
   }
 
   @Test
+  void shouldNotReconcileCopyModels_whenTheReadHasNoSkuList() {
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(Optional.of(remoteWithSkus(4L, "7001", null)));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, never()).addSku(any(RemoteItem.class), any(SkuAddition.class));
+    verify(weidian, never()).deleteSku(anyLong(), anyString(), any());
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus()).isEmpty();
+    assertThat(itemUpdateValues())
+        .anySatisfy(v -> assertThat(v).contains(ProductSyncTasks.ITEM_SUCCESS));
+  }
+
+  @Test
+  void shouldUseTheLowestModelPriceAsTheSourceItemPrice() {
+    ProductSkuDO red = skuRow(11L, "颜色:红色", "9.00", 2);
+    ProductSkuDO blue = skuRow(12L, "颜色:蓝色", "7.50", 0);
+    when(skus.selectList(any())).thenReturn(List.of(red, blue));
+    when(states.selectOne(any()))
+        .thenReturn(
+            state(
+                "[{\"attrKey\":\"颜色:红色\",\"attrValues\":[{\"attrTitle\":\"颜色\","
+                    + "\"attrValue\":\"红色\"}],\"price\":\"9.00\",\"stock\":2},"
+                    + "{\"attrKey\":\"颜色:蓝色\",\"attrValues\":[{\"attrTitle\":\"颜色\","
+                    + "\"attrValue\":\"蓝色\"}],\"price\":\"7.50\",\"stock\":0}]"));
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(
+            Optional.of(
+                remoteWithSkus(
+                    SHOP_ID,
+                    "9001",
+                    List.of(
+                        new RemoteSku(
+                            9001L,
+                            List.of(101L),
+                            List.of(attr("颜色", "红色")),
+                            new BigDecimal("9.00"),
+                            2),
+                        new RemoteSku(
+                            9002L,
+                            List.of(102L),
+                            List.of(attr("颜色", "蓝色")),
+                            new BigDecimal("7.50"),
+                            0)))));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().price()).isEqualByComparingTo("7.50");
+  }
+
+  @Test
   void shouldDeleteTheModelThatTheSourceDoesNotHave() {
     when(tasks.selectById(TASK_ID)).thenReturn(task(false));
     when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));

@@ -573,7 +573,71 @@ class ProductSyncIT {
     assertThat(skuStocks(sourceItem)).containsExactly(9, 0);
     assertThat(skuPrices(copyItem)).containsExactly("18.00", "30.00");
     assertThat(skuStocks(copyItem)).containsExactly(9, 0);
+    // The item-level price follows the system's lowest model, not the read value.
+    assertThat(sourceItem.path("price").asText()).isEqualTo("18.00");
+    assertThat(copyItem.path("price").asText()).isEqualTo("18.00");
     assertThat(stateString(productId, "sync_status")).isEqualTo("SYNCED");
+  }
+
+  @Test
+  void shouldNotReconcileCopyModels_whenTheCopyReadHasNoSkuList() throws Exception {
+    long sourceShop = createShop("t170_缺型号源店", "170031");
+    authorize(sourceShop, "170031");
+    WEIDIAN.allowWrite("vdian.item.update", "vdian.item.sku.add", "vdian.item.sku.delete");
+    skuItem(
+        "174001",
+        "170031",
+        "t170_缺型号回查",
+        new long[] {101, 102},
+        new String[] {"红色", "蓝色"},
+        new long[] {201, 202},
+        new String[] {"S", "M"},
+        new String[] {"9001", "9002"},
+        new String[] {"101-201", "102-202"},
+        new String[] {"20.00", "25.00"},
+        new int[] {3, 4});
+    long productId = insertProduct(sourceShop, "174001", "t170_缺型号回查", "https://img.test/old.jpg");
+    JsonNode refreshed = refresh(productId);
+    long redId = refreshed.path("skus").get(0).path("id").asLong();
+    long blueId = refreshed.path("skus").get(1).path("id").asLong();
+
+    long copyShop = createShop("t170_缺型号副本店", "170032");
+    authorize(copyShop, "170032");
+    ObjectNode copyItem =
+        skuItem(
+            "7005",
+            "170032",
+            "t170_缺型号回查",
+            new long[] {301, 302},
+            new String[] {"红色", "蓝色"},
+            new long[] {401, 402},
+            new String[] {"S", "M"},
+            new String[] {"8001", "8002"},
+            new String[] {"301-401", "302-402"},
+            new String[] {"20.00", "25.00"},
+            new int[] {3, 4});
+    // A read that does not carry the SKU list: null, not an empty list.
+    copyItem.remove("skus");
+    insertCopy(productId, copyShop, "7005", 1700005L);
+
+    editSkuRequest(
+            productId,
+            refreshed.path("revision").asLong(),
+            "t170_缺型号回查",
+            List.of("https://wd-test.geilicdn.com/174001-a.jpg"),
+            "20.00",
+            List.of(skuEdit(redId, "18.00", 9), skuEdit(blueId, "30.00", 0)))
+        .andExpect(status().isOk());
+
+    long taskId = pendingTaskId(productId);
+    worker.processTask(taskId);
+
+    assertThat(taskStatus(taskId)).isEqualTo("completed");
+    assertThat(WEIDIAN.count("vdian.item.update")).isEqualTo(2);
+    assertThat(WEIDIAN.count("vdian.item.sku.add")).isZero();
+    assertThat(WEIDIAN.count("vdian.item.sku.delete")).isZero();
+    assertThat(copyItem.has("skus")).isFalse();
+    assertThat(taskItems(taskId).get(1).path("status").asText()).isEqualTo("success");
   }
 
   @Test

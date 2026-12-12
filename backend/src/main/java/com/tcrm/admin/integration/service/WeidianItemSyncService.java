@@ -68,6 +68,15 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   /** A SKU has no id, so the full SKU list required by an update cannot be built. */
   static final String SKU_ID_MISSING = "微店型号缺少 ID，无法更新商品";
 
+  /** A SKU read without attribute ids cannot be echoed safely into an update. */
+  static final String SKU_ATTRIBUTES_MISSING = "微店型号缺少 attrIds，无法更新商品";
+
+  /** A SKU attribute id that is not in the item's attrList cannot be trusted in an update. */
+  static final String SKU_ATTRIBUTES_UNKNOWN = "微店型号的 attrIds 不在目标商品 attrList 中，无法更新商品";
+
+  /** Without the item's attrList the SKU attribute ids cannot be validated. */
+  static final String ATTR_LIST_MISSING = "微店商品缺少 attrList，无法更新型号";
+
   /** The attribute value of a new SKU is not defined on the target item, so no id exists. */
   static final String ATTRIBUTE_MISSING = "目标商品没有该型号属性：";
 
@@ -338,10 +347,12 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     }
     List<UpdateItemSku> out = new ArrayList<>();
     Set<Long> currentIds = new LinkedHashSet<>();
+    Set<Long> attrListIds = knownAttributeIds(raw);
     for (ParsedSku sku : skuDetails(raw)) {
       if (sku.skuId() == null) {
         throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, SKU_ID_MISSING, null);
       }
+      requireSkuAttributes(sku, attrListIds);
       currentIds.add(sku.skuId());
       SkuValue value = desired.get(sku.skuId());
       out.add(
@@ -360,6 +371,37 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
       }
     }
     return out;
+  }
+
+  /**
+   * The update echoes each read SKU's {@code attrIds}, so they must be the target item's own ids: a
+   * missing attrList or an id that it does not define would send an unverifiable combination.
+   */
+  private static void requireSkuAttributes(ParsedSku sku, Set<Long> attrListIds) {
+    if (attrListIds.isEmpty()) {
+      throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, ATTR_LIST_MISSING, null);
+    }
+    List<Long> ids = sku.attributeIds();
+    if (ids == null || ids.isEmpty()) {
+      throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, SKU_ATTRIBUTES_MISSING, null);
+    }
+    for (Long id : ids) {
+      if (!attrListIds.contains(id)) {
+        throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, SKU_ATTRIBUTES_UNKNOWN, null);
+      }
+    }
+  }
+
+  private static Set<Long> knownAttributeIds(JsonNode raw) {
+    Set<Long> ids = new LinkedHashSet<>();
+    for (AttributeGroup group : attributes(raw)) {
+      for (AttributeValue value : group.values()) {
+        if (value.id() != null) {
+          ids.add(value.id());
+        }
+      }
+    }
+    return ids;
   }
 
   private static List<ItemImage> updateImages(List<String> urls, JsonNode raw) {

@@ -586,6 +586,85 @@ class WeidianItemSyncServiceTest {
     verify(weidian, never()).updateItem(anyLong(), any());
   }
 
+  @Test
+  void shouldRejectUpdate_whenAReadSkuHasNoAttrIds() throws Exception {
+    String raw =
+        """
+        {"itemid":"7007","item_name":"型号缺属性","seller_id":"shop-1","price":"20.00","stock":3,
+         "status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
+         "skus":[{"id":"9001","price":"20.00","stock":3}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7007").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新名称", List.of("https://img.example/a.jpg"), null, true, List.of())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage())
+                    .isEqualTo(WeidianItemSyncService.SKU_ATTRIBUTES_MISSING));
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldRejectUpdate_whenAReadSkuAttributeIsNotInTheAttrList() throws Exception {
+    String raw =
+        """
+        {"itemid":"7008","item_name":"型号属性不在列表","seller_id":"shop-1","price":"20.00",
+         "stock":3,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
+         "skus":[{"id":"9001","attr_ids":"999","price":"20.00","stock":3}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7008").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新名称", List.of("https://img.example/a.jpg"), null, true, List.of())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage())
+                    .isEqualTo(WeidianItemSyncService.SKU_ATTRIBUTES_UNKNOWN));
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldRejectUpdate_whenAReadSkuHasNoAttrList() throws Exception {
+    String raw =
+        """
+        {"itemid":"7009","item_name":"型号缺属性列表","seller_id":"shop-1","price":"20.00",
+         "stock":3,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7009").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新名称", List.of("https://img.example/a.jpg"), null, true, List.of())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage()).isEqualTo(WeidianItemSyncService.ATTR_LIST_MISSING));
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
   private static String minimalItemJson() {
     return """
         {"itemid":"7003","item_name":"旧名称","seller_id":"shop-1","price":"9.00","stock":4,

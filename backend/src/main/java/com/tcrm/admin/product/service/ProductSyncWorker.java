@@ -27,9 +27,11 @@ import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.TenantScope;
 import com.tcrm.admin.system.api.EnabledTenantApi;
 import jakarta.annotation.PreDestroy;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -373,7 +375,7 @@ public class ProductSyncWorker implements ApplicationRunner {
   private void pushSource(ProductDO product, RemoteItem remote) {
     List<ProductSkuDO> rows = skuRows(product.getId());
     List<SkuValue> skus = skuValues(rows, remote.skus());
-    weidian.update(remote, values(product, remote, !rows.isEmpty(), skus));
+    weidian.update(remote, values(product, rows, skus));
     if (rows.isEmpty()
         && remote.skus() != null
         && remote.skus().isEmpty()
@@ -391,8 +393,9 @@ public class ProductSyncWorker implements ApplicationRunner {
    */
   private String pushCopy(ProductDO product, RemoteItem remote) {
     List<ProductSkuDO> rows = skuRows(product.getId());
+    // A read without a model list is not "the copy has no models": reconcile nothing (task 168).
     SkuPlan plan = skuPlan(rows, remote.skus());
-    weidian.update(remote, values(product, remote, !rows.isEmpty(), plan.values()));
+    weidian.update(remote, values(product, rows, plan.values()));
     for (SkuAddition addition : plan.additions()) {
       changeSku(() -> weidian.addSku(remote, addition));
     }
@@ -408,8 +411,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     return plan.remark();
   }
 
-  private ItemValues values(
-      ProductDO product, RemoteItem remote, boolean skuProduct, List<SkuValue> skus) {
+  private ItemValues values(ProductDO product, List<ProductSkuDO> rows, List<SkuValue> skus) {
     List<String> images = ProductSyncSnapshots.images(product);
     if (images.isEmpty()) {
       throw new IllegalStateException(IMAGE_MISSING);
@@ -417,12 +419,18 @@ public class ProductSyncWorker implements ApplicationRunner {
     if (product.getName() == null || product.getName().isBlank()) {
       throw new IllegalStateException("商品名称为空，无法同步到微店");
     }
+    boolean skuProduct = !rows.isEmpty();
     return new ItemValues(
         product.getName(),
         images,
-        skuProduct ? remote.price() : product.getPrice(),
+        skuProduct ? lowestSkuPrice(rows) : product.getPrice(),
         product.getStatus() != null && product.getStatus() == 1,
         skus);
+  }
+
+  /** The item-level price of a product with models is the lowest model price (ADR-041 §1). */
+  private static BigDecimal lowestSkuPrice(List<ProductSkuDO> rows) {
+    return rows.stream().map(ProductSkuDO::getPrice).min(Comparator.naturalOrder()).orElseThrow();
   }
 
   /** System price and stock of every model that the read target also has, by composition. */
