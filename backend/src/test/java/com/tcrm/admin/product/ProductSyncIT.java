@@ -572,6 +572,69 @@ class ProductSyncIT {
   }
 
   @Test
+  void shouldRejectTheWeidianDecision_whenTheProductHasNoConflict() throws Exception {
+    long shopId = createShop("t169_无冲突店", "169007");
+    authorize(shopId, "169007");
+    WEIDIAN.simpleItem("9601", "169007", "t169_无冲突", "10.00", 1, true).putArray("skus");
+    long productId = insertProduct(shopId, "9601", "t169_无冲突", "https://img.test/a.jpg");
+    refresh(productId);
+    long probes = WEIDIAN.count("vdian.item.get");
+
+    mvc.perform(
+            post(BASE + "/" + productId + "/sync-conflict/resolutions")
+                .header(TOKEN, adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"WEIDIAN\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_SYNC_NOT_IN_CONFLICT"));
+
+    assertThat(WEIDIAN.count("vdian.item.get")).isEqualTo(probes);
+  }
+
+  @Test
+  void shouldRecordTheOldRevisionAndContinue_whenEditedDuringThePush() throws Exception {
+    long sourceShop = createShop("t169_推送编辑源店", "169008");
+    authorize(sourceShop, "169008");
+    WEIDIAN.allowWrite("vdian.item.update", "vdian.item.stock.update");
+    WEIDIAN.simpleItem("9701", "169008", "t169_推送编辑", "10.00", 1, true).putArray("skus");
+    long productId = insertProduct(sourceShop, "9701", "t169_推送编辑", "https://img.test/a.jpg");
+    long revision = refresh(productId).path("revision").asLong();
+    long copyShop = createShop("t169_推送编辑副本店", "169009");
+    authorize(copyShop, "169009");
+    WEIDIAN.simpleItem("7701", "169009", "t169_推送编辑", "10.00", 1, true).putArray("skus");
+    insertCopy(productId, copyShop, "7701", 1700001L);
+
+    editRequest(
+            productId, revision, "t169_推送编辑二", List.of("https://img.test/a.jpg"), "10.00", 1, null)
+        .andExpect(status().isOk());
+    long taskId = pendingTaskId(productId);
+    long editedRevision = stateLong(productId, "revision");
+
+    // The operator edits again while the source push is running: the revision moves on mid-push.
+    boolean[] bumped = {false};
+    WEIDIAN.onUpdate(
+        () -> {
+          if (!bumped[0]) {
+            bumped[0] = true;
+            jdbc.update(
+                "UPDATE crm_product_sync_state SET revision = revision + 1 WHERE product_id = ?",
+                productId);
+          }
+        });
+    worker.processTask(taskId);
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT pushed_revision FROM crm_product_sync_task_item"
+                    + " WHERE task_id = ? AND target_type = 'SOURCE'",
+                Long.class,
+                taskId))
+        .isEqualTo(editedRevision);
+    assertThat(stateLong(productId, "revision")).isEqualTo(editedRevision + 1);
+    assertThat(pendingTaskId(productId)).isPositive().isNotEqualTo(taskId);
+  }
+
+  @Test
   void shouldRejectEditsWithoutABaselineOrWithAStaleRevision() throws Exception {
     long shopId = createShop("t169_基线店", "169004");
     authorize(shopId, "169004");

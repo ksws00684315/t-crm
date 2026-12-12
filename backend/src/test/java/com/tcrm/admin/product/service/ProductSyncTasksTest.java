@@ -200,6 +200,8 @@ class ProductSyncTasksTest {
     assertThat(state.getSyncStatus()).isEqualTo(ProductSyncTasks.PARTIAL_FAILED);
     assertThat(capturedTaskUpdate().getParamNameValuePairs().values())
         .contains(ProductSyncTasks.TASK_PARTIAL_FAILED);
+    // Only a fully successful round continues automatically; the operator retries the rest.
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
   }
 
   @Test
@@ -237,6 +239,20 @@ class ProductSyncTasksTest {
     assertThat(inserted.getValue().getBasedOnRevision()).isEqualTo(6L);
     assertThat(inserted.getValue().getIncludeSource()).isTrue();
     assertThat(inserted.getValue().getTriggerType()).isEqualTo("SYSTEM_EDIT");
+  }
+
+  @Test
+  void shouldClearThePreviousErrorAndFailureCount_whenCreatingATask() {
+    ProductSyncStateDO state = state(5, 4, 5);
+    when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(3);
+
+    book.createForRevision(product(), state, 5, ProductSyncTasks.SYSTEM_EDIT);
+
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> update = ArgumentCaptor.forClass(Wrapper.class);
+    verify(states).update(isNull(), update.capture());
+    assertThat(((LambdaUpdateWrapper<?>) update.getValue()).getSqlSet()).contains("last_error");
+    assertThat(((LambdaUpdateWrapper<?>) update.getValue()).getParamNameValuePairs().values())
+        .contains(0);
   }
 
   @Test

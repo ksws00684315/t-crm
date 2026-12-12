@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -341,7 +342,8 @@ class ProductSyncServiceTest {
     verify(skus, never()).deleteById(anyLong());
     String snapshot = snapshotJson();
     assertThat(snapshot).doesNotContain("\"skus\"");
-    assertThat(snapshot).contains("\"stock\":null");
+    // A field Weidian did not return is not part of the baseline (ADR-041 §9 row 3).
+    assertThat(snapshot).doesNotContain("\"stock\"");
     assertThat(capturedProductUpdate().getSqlSet()).doesNotContain("stock=");
   }
 
@@ -396,7 +398,9 @@ class ProductSyncServiceTest {
     ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
     verify(states).insert(state.capture());
     assertThat(state.getValue().getRevision()).isEqualTo(1L);
-    assertThat(state.getValue().getRemoteSnapshot()).contains("\"name\":null");
+    String snapshot = state.getValue().getRemoteSnapshot();
+    assertThat(snapshot).contains("\"images\":[]");
+    assertThat(snapshot).doesNotContain("\"name\"", "\"price\"", "\"stock\"", "\"status\"");
   }
 
   @Test
@@ -582,6 +586,82 @@ class ProductSyncServiceTest {
         .isInstanceOf(BusinessException.class)
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
+  }
+
+  @Test
+  void shouldRejectTheWeidianDecision_whenTheProductIsNotInConflict() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(product());
+    when(states.selectOne(any())).thenReturn(syncState(3));
+
+    assertThatThrownBy(() -> sync.resolveConflict(PRODUCT_ID, "WEIDIAN"))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_SYNC_NOT_IN_CONFLICT);
+    verify(weidian, never()).probe(anyLong(), anyString());
+    verify(copies, never()).isShopAuthorized(anyLong());
+  }
+
+  @Test
+  void shouldRefuseTheRefresh_whenATaskAppearedWhileReadingWeidian() {
+    ProductSyncTaskDO active = new ProductSyncTaskDO();
+    active.setId(9L);
+    when(tasks.selectOne(any())).thenReturn(null, active);
+
+    assertThatThrownBy(() -> sync.refresh(PRODUCT_ID))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_SYNC_RUNNING);
+    verify(products, never()).update(isNull(), any());
+    verify(states, never()).insert(any(ProductSyncStateDO.class));
+  }
+
+  @Test
+  void shouldPublishNoStatusEvent_whenTheStatusDidNotChange() {
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+
+    sync.updateStatus(PRODUCT_ID, 1);
+
+    verify(events, never()).publishEvent(any());
+    verify(products, never()).update(isNull(), any());
+  }
+
+  @Test
+  void shouldDecideTheStatusChangeOnTheRowReadUnderTheLock() {
+    ProductDO stale = product();
+    stale.setStatus(0);
+    ProductDO fresh = product();
+    fresh.setStatus(1);
+    when(products.selectById(PRODUCT_ID)).thenReturn(stale, fresh);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+
+    sync.updateStatus(PRODUCT_ID, 1);
+
+    verify(states, never()).update(isNull(), any());
+    verify(events, never()).publishEvent(any());
+  }
+
+  @Test
+  void shouldDecideTheEditOnTheRowReadUnderTheLock() {
+    ProductDO stale = editableProduct();
+    stale.setName("t168_旧名称");
+    ProductDO fresh = editableProduct();
+    fresh.setName("t168_新名称");
+    when(products.selectById(PRODUCT_ID)).thenReturn(stale, fresh);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
+
+    sync.edit(
+        PRODUCT_ID, command("t168_新名称", List.of("https://img.test/old.jpg"), "10.00", 1, null, 3L));
+
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+    assertThat(stateGuardValues()).contains(3L);
+  }
+
+  @SuppressWarnings("unchecked")
+  private java.util.Collection<Object> stateGuardValues() {
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> captured = ArgumentCaptor.forClass(Wrapper.class);
+    verify(states).update(isNull(), captured.capture());
+    return ((LambdaUpdateWrapper<?>) captured.getValue()).getParamNameValuePairs().values();
   }
 
   private static EditProductCommand command(

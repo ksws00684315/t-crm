@@ -6,8 +6,10 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -40,11 +42,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * What the sync worker does with one task (ADR-041 §4 step 3): source first, copies only after it
@@ -69,6 +74,7 @@ class ProductSyncWorkerTest {
   private final WeidianItemSyncApi weidian = mock(WeidianItemSyncApi.class);
   private final EnabledTenantApi tenants = mock(EnabledTenantApi.class);
   private final ProductSyncTasks book = new ProductSyncTasks(tasks, items, states, kolItems);
+  private final TransactionTemplate tx = spy(TestTransactions.template());
   private ProductSyncWorker worker;
 
   @BeforeAll
@@ -96,7 +102,7 @@ class ProductSyncWorkerTest {
             copies,
             weidian,
             tenants,
-            TestTransactions.template(),
+            tx,
             Duration.ofMinutes(5),
             new DirectExecutor());
     when(tenants.enabledTenantIds()).thenReturn(List.of(TENANT_ID));
@@ -253,6 +259,89 @@ class ProductSyncWorkerTest {
     assertThat(ProductSyncWorker.backoff(3)).isEqualTo(Duration.ofMinutes(1));
     assertThat(ProductSyncWorker.backoff(4)).isEqualTo(Duration.ofMinutes(5));
     assertThat(ProductSyncWorker.backoff(9)).isEqualTo(Duration.ofMinutes(10));
+  }
+
+  @Test
+  void shouldNotClaimADetailBeforeItsNextAttempt() {
+    ProductSyncTaskItemDO waiting = source("pending", null);
+    waiting.setNextAttemptAt(Instant.now().plus(Duration.ofHours(1)));
+
+    worker.claimItem(waiting);
+
+    ArgumentCaptor<Wrapper<ProductSyncTaskItemDO>> claim = ArgumentCaptor.forClass(Wrapper.class);
+    verify(items).update(isNull(), claim.capture());
+    assertThat(((LambdaUpdateWrapper<?>) claim.getValue()).getSqlSegment())
+        .contains("next_attempt_at");
+  }
+
+  @Test
+  void shouldRecordTheRevisionReadBeforeThePush_whenAnEditHappensDuringIt() {
+    ProductSyncStateDO state = state();
+    when(states.selectOne(any())).thenReturn(state);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(state);
+    AtomicBoolean edited = new AtomicBoolean();
+    org.mockito.Mockito.doAnswer(
+            invocation -> {
+              if (edited.compareAndSet(false, true)) {
+                state.setRevision(6L);
+              }
+              return null;
+            })
+        .when(weidian)
+        .update(any(RemoteItem.class), any());
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null), copyItem("pending", null)))
+        .thenReturn(List.of(source("success", 5L), copyItem("success", 6L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    // The source push was based on revision 5; the edit made during it must stay unpushed.
+    assertThat(itemUpdateValues()).anySatisfy(values -> assertThat(values).contains(5L));
+    ArgumentCaptor<ProductSyncTaskDO> inserted = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
+    verify(tasks).insert(inserted.capture());
+    assertThat(inserted.getValue().getBasedOnRevision()).isEqualTo(6L);
+    assertThat(inserted.getValue().getIncludeSource()).isTrue();
+  }
+
+  @Test
+  void shouldLockTheStateBeforeWritingTheBaseline_whenTheSourceSucceeds() {
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null), copyItem("pending", null)))
+        .thenReturn(List.of(source("success", 5L), copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    InOrder order = inOrder(states);
+    order.verify(states).lockByProduct(PRODUCT_ID);
+    order.verify(states).update(isNull(), any());
+  }
+
+  @Test
+  void shouldRunTheWholeTaskFailureInOneTransaction() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(null);
+    when(items.listByTask(TASK_ID)).thenReturn(List.of(source("pending", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(tx, times(1)).execute(any());
+    assertThat(taskUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_FAILED));
+  }
+
+  @Test
+  void shouldNotTreatMissingReadFieldsAsAConflict() {
+    RemoteItem partial =
+        new RemoteItem(SHOP_ID, "9001", "t169_系统名", null, null, null, null, null, true, null);
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(partial));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian).update(any(RemoteItem.class), any());
+    assertThat(taskUpdateValues())
+        .noneSatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_CONFLICT));
   }
 
   @SuppressWarnings("unchecked")

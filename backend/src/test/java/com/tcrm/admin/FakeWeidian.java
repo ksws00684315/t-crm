@@ -63,6 +63,7 @@ public final class FakeWeidian {
   private final Set<String> allowedWrites = ConcurrentHashMap.newKeySet();
   private final Map<String, ObjectNode> items = new ConcurrentHashMap<>();
   private volatile String openid = "0";
+  private volatile Runnable updateHook;
 
   private FakeWeidian(HttpServer server, ExecutorService executor) {
     this.server = server;
@@ -105,7 +106,13 @@ public final class FakeWeidian {
     unexpected.clear();
     items.clear();
     allowedWrites.clear();
+    updateHook = null;
     openid = "0";
+  }
+
+  /** Runs once per allowed {@code vdian.item.update}, the way a concurrent edit would land. */
+  public void onUpdate(Runnable hook) {
+    updateHook = hook;
   }
 
   /**
@@ -346,6 +353,10 @@ public final class FakeWeidian {
   private String simulateWrite(String method, JsonNode param) {
     switch (method) {
       case "vdian.item.update" -> {
+        Runnable hook = updateHook;
+        if (hook != null) {
+          hook.run();
+        }
         ObjectNode item = items.get(param.path("itemId").asText());
         if (item != null) {
           if (param.hasNonNull("itemName")) {
