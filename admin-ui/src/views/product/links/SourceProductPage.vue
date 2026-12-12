@@ -57,6 +57,8 @@ const editable = computed(
   () => ready.value && canEdit.value && !saving.value && !uploadingImages.value
 );
 const refreshing = ref(false);
+const bulkPrice = ref("");
+const bulkStock = ref<number | null>(null);
 const variantCategories = computed(
   () => form.skus[0]?.attrValues.map(attr => attr.attrTitle) ?? []
 );
@@ -121,6 +123,8 @@ function openEdit(): void {
 
 function beginEdit(): void {
   if (!detail.value || !canEdit.value) return;
+  bulkPrice.value = "";
+  bulkStock.value = null;
   form.name = detail.value.name;
   form.images = [...(detail.value.images ?? [])];
   form.price = detail.value.price ?? "";
@@ -249,6 +253,32 @@ async function refreshBaseline(): Promise<void> {
   } finally {
     refreshing.value = false;
   }
+}
+
+function applyBulkPrice(value: string): void {
+  const price = value.trim();
+  if (!editable.value || !price) return;
+  if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(price)) {
+    ElMessage.error(t("productLinks.invalidPriceStock"));
+    return;
+  }
+  form.skus.forEach(sku => {
+    sku.price = price;
+  });
+}
+
+function applyBulkStock(value: number | null | undefined): void {
+  if (
+    !editable.value ||
+    value == null ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > 2147483647
+  )
+    return;
+  form.skus.forEach(sku => {
+    sku.stock = value;
+  });
 }
 
 async function save(): Promise<void> {
@@ -475,12 +505,41 @@ onMounted(loadDetail);
                 <span v-else>—</span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('productLinks.price')" min-width="130">
+            <el-table-column :label="t('productLinks.price')" min-width="160">
+              <template #header>
+                <div class="sku-bulk-field">
+                  <span>{{ t("productLinks.price") }}</span>
+                  <el-input
+                    v-model="bulkPrice"
+                    :placeholder="t('productLinks.bulkPrice')"
+                    :aria-label="t('productLinks.bulkPrice')"
+                    :disabled="!editable"
+                    inputmode="decimal"
+                    @change="applyBulkPrice"
+                  />
+                </div>
+              </template>
               <template #default="{ row }"
                 ><el-input v-model="row.price" inputmode="decimal" :disabled="!editable"
               /></template>
             </el-table-column>
-            <el-table-column :label="t('productLinks.stock')" min-width="140">
+            <el-table-column :label="t('productLinks.stock')" min-width="180">
+              <template #header>
+                <div class="sku-bulk-field">
+                  <span>{{ t("productLinks.stock") }}</span>
+                  <el-input-number
+                    v-model="bulkStock"
+                    :placeholder="t('productLinks.bulkStock')"
+                    :aria-label="t('productLinks.bulkStock')"
+                    :controls="false"
+                    :min="0"
+                    :max="2147483647"
+                    :precision="0"
+                    :disabled="!editable"
+                    @change="applyBulkStock"
+                  />
+                </div>
+              </template>
               <template #default="{ row }"
                 ><el-input-number
                   v-model="row.stock"
@@ -788,6 +847,13 @@ onMounted(loadDetail);
     opacity: 1;
     pointer-events: auto;
   }
+}
+.sku-bulk-field {
+  display: grid;
+  gap: 4px;
+}
+.sku-bulk-field :deep(.el-input-number) {
+  width: 100%;
 }
 .variant-image {
   width: 48px;

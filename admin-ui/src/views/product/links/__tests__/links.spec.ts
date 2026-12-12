@@ -197,9 +197,10 @@ describe("Link management", () => {
     await page.findAll(".source-gallery__remove")[12].trigger("click");
     expect(page.find(".source-gallery__add").exists()).toBe(true);
     const skuTable = page.get(".el-table");
-    await skuTable.get('input[inputmode="decimal"]').setValue("79.50");
-    await skuTable.get('input[role="spinbutton"]').setValue("100");
-    await skuTable.get('input[role="spinbutton"]').trigger("change");
+    await skuTable.get('thead input[inputmode="decimal"]').setValue("79.50");
+    await skuTable.get('thead input[inputmode="decimal"]').trigger("change");
+    await skuTable.get('thead input[role="spinbutton"]').setValue("100");
+    await skuTable.get('thead input[role="spinbutton"]').trigger("change");
     const save = page.findAll("button").find(button => button.text() === "保存");
     expect(save).toBeDefined();
     await save?.trigger("click");
