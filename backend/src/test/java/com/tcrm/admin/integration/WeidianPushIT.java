@@ -86,12 +86,12 @@ class WeidianPushIT {
             + " ON CONFLICT (id) DO NOTHING");
     jdbc.update(
         "INSERT INTO crm_shop(id,tenant_id,shop_code,shop_name,weidian_shop_id,status,"
-            + "create_time,update_time) VALUES(?,1,'SHOP-16701','t167 shop one',?,1,now(),now())",
+            + "create_time,update_time) VALUES(?,1,'SHOP-016701','t167 shop one',?,1,now(),now())",
         SHOP_ONE,
         SHOP_ONE_WEIDIAN_ID);
     jdbc.update(
         "INSERT INTO crm_shop(id,tenant_id,shop_code,shop_name,weidian_shop_id,status,"
-            + "create_time,update_time) VALUES(?,2,'SHOP-16702','t167 shop two',?,1,now(),now())",
+            + "create_time,update_time) VALUES(?,2,'SHOP-016702','t167 shop two',?,1,now(),now())",
         SHOP_TWO,
         SHOP_TWO_WEIDIAN_ID);
   }
