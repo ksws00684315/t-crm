@@ -130,20 +130,22 @@ public class WeidianPushWorker implements ApplicationRunner {
     executor.shutdownNow();
   }
 
-  void poll() {
+  /** One poll cycle; public so the integration tests can drive it instead of the scheduler. */
+  public void poll() {
+    // Filter in SQL, not after the batch: a disabled company's backlog must not fill the limit and
+    // starve an enabled company (review, task 171).
+    Set<Long> enabled = enabledTenants();
+    if (enabled.isEmpty()) {
+      return;
+    }
     Instant now = Instant.now();
     Instant leaseExpired = now.minus(claimLease);
     List<WeidianPushInboxDO> due =
         TenantScope.callSystem(
-            "find due Weidian push inbox rows", () -> inboxes.listDue(now, leaseExpired, POLL));
-    if (due.isEmpty()) {
-      return;
-    }
-    Set<Long> enabled = enabledTenants();
+            "find due Weidian push inbox rows",
+            () -> inboxes.listDue(now, leaseExpired, enabled, POLL));
     for (WeidianPushInboxDO row : due) {
-      if (enabled.contains(row.getTenantId())) {
-        submit(row.getId());
-      }
+      submit(row.getId());
     }
   }
 

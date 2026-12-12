@@ -99,6 +99,20 @@ class ProductSyncSnapshotsTest {
   }
 
   @Test
+  void shouldTreatNullAndEmptyArrayFieldsOfAnOlderSnapshotAsNotRead() {
+    // Task 168 stored null / [] for fields its read did not return. After the upgrade the first
+    // comparison must not report a change that would become a false conflict.
+    String legacy =
+        "{\"name\":null,\"images\":[],\"price\":null,\"stock\":null,\"status\":null,"
+            + "\"skus\":[]}";
+    RemoteItem current =
+        item("t171_名称", "20.00", List.of("https://img.test/a.jpg"), 4, false, List.of());
+
+    assertThat(ProductSyncSnapshots.matchesBaseline(legacy, current)).isTrue();
+    assertThat(ProductSyncSnapshots.matchesBaselineIgnoringStock(legacy, current)).isTrue();
+  }
+
+  @Test
   void shouldTreatAStockOnlyChangeAsUnchanged_whenComparingForTheWeidianFlow() {
     RemoteItem before = item("t169_名称", "20.00", null, 10, true, List.of());
     String baseline = ProductSyncSnapshots.of(before, List.of());

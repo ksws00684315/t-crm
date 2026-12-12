@@ -7,12 +7,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.tcrm.admin.CompanySessions;
 import com.tcrm.admin.FakeWeidian;
+import com.tcrm.admin.TestWait;
 import com.tcrm.admin.WeidianTestProperties;
+import com.tcrm.admin.integration.mapper.WeidianPushInboxMapper;
+import com.tcrm.admin.integration.model.WeidianPushInboxDO;
 import com.tcrm.admin.integration.service.WeidianPushInboxRetentionJob;
 import com.tcrm.admin.integration.service.WeidianPushWorker;
 import com.tcrm.admin.product.service.ProductSyncRetentionJob;
 import com.tcrm.admin.product.service.ProductSyncWorker;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,6 +91,7 @@ class WeidianPushProcessingIT {
   private final ProductSyncWorker productSyncWorker;
   private final ProductSyncRetentionJob taskRetention;
   private final WeidianPushInboxRetentionJob inboxRetention;
+  private final WeidianPushInboxMapper inboxes;
 
   @Autowired
   WeidianPushProcessingIT(
@@ -93,7 +101,8 @@ class WeidianPushProcessingIT {
       WeidianPushWorker worker,
       ProductSyncWorker productSyncWorker,
       ProductSyncRetentionJob taskRetention,
-      WeidianPushInboxRetentionJob inboxRetention) {
+      WeidianPushInboxRetentionJob inboxRetention,
+      WeidianPushInboxMapper inboxes) {
     this.mvc = mvc;
     this.jdbc = jdbc;
     this.json = json;
@@ -101,6 +110,7 @@ class WeidianPushProcessingIT {
     this.productSyncWorker = productSyncWorker;
     this.taskRetention = taskRetention;
     this.inboxRetention = inboxRetention;
+    this.inboxes = inboxes;
   }
 
   private String adminToken;
@@ -121,6 +131,7 @@ class WeidianPushProcessingIT {
     jdbc.update("DELETE FROM crm_shop");
     jdbc.update("DELETE FROM sys_user WHERE username <> 'bootstrap'");
     jdbc.update("DELETE FROM sys_user_tenant WHERE user_id NOT IN (SELECT id FROM sys_user)");
+    jdbc.update("DELETE FROM sys_tenant WHERE id = 1710002");
     WEIDIAN.reset();
     adminToken = CompanySessions.companyAdmin(mvc, json, PASSWORD);
   }
@@ -281,6 +292,68 @@ class WeidianPushProcessingIT {
   }
 
   @Test
+  void shouldNotLetADisabledCompanyBacklogFillTheBatch() throws Exception {
+    jdbc.update(
+        "INSERT INTO sys_tenant(id, tenant_code, name, status, edition, create_time, update_time)"
+            + " VALUES (1710002, 't171-disabled', 't171 停用公司', 0, 'DISTRIBUTION', now(), now())");
+    for (int i = 1; i <= 25; i++) {
+      insertInbox(
+          1719030000L + i,
+          "t171_off_" + i,
+          1710002L,
+          "1719900001",
+          "1710009" + i,
+          2,
+          "received",
+          -1);
+    }
+    long enabled =
+        insertInbox(1719030099L, "t171_on", 1L, "171001", "171000999", 3, "received", -1);
+    Instant now = Instant.now();
+    List<WeidianPushInboxDO> due = inboxes.listDue(now, now.minusSeconds(300), Set.of(1L), 20);
+
+    assertThat(due).extracting(WeidianPushInboxDO::getId).containsExactly(enabled);
+
+    worker.poll();
+    TestWait.until(
+        Duration.ofSeconds(10),
+        () -> "ignored".equals(inbox(enabled).get("status")),
+        "the enabled company's row was not processed");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_weidian_push_inbox"
+                    + " WHERE tenant_id = 1710002 AND status = 'received'",
+                Integer.class))
+        .isEqualTo(25);
+  }
+
+  @Test
+  void shouldSurfaceTheNewestMessageAfterOlderRowsAreRetired() {
+    for (int i = 1; i <= 25; i++) {
+      insertInbox(1719040000L + i, "t171_batch_" + i, 1L, "171001", "171000777", 2, "received", -1);
+    }
+    long newest =
+        insertInbox(1719040026L, "t171_batch_new", 1L, "171001", "171000777", 2, "received", -1);
+    Instant now = Instant.now();
+    Instant lease = now.minusSeconds(300);
+
+    List<WeidianPushInboxDO> first = inboxes.listDue(now, lease, Set.of(1L), 20);
+    assertThat(first).hasSize(20);
+    assertThat(first).extracting(WeidianPushInboxDO::getId).doesNotContain(newest);
+    // The worker retires each older message of the item as superseded when it claims it.
+    for (WeidianPushInboxDO row : first) {
+      jdbc.update(
+          "UPDATE crm_weidian_push_inbox SET status = 'ignored', result_reason = 'SUPERSEDED',"
+              + " processed_at = now(), update_time = now() WHERE id = ?",
+          row.getId());
+    }
+
+    List<WeidianPushInboxDO> second = inboxes.listDue(now, lease, Set.of(1L), 20);
+    assertThat(second).hasSize(6);
+    assertThat(second.getLast().getId()).isEqualTo(newest);
+  }
+
+  @Test
   void shouldDeleteOnlyRecordsOlderThanTheRetention() throws Exception {
     jdbc.update(
         "INSERT INTO crm_weidian_push_inbox(id, tenant_id, seq, source, msg_type, weidian_shop_id,"
@@ -391,16 +464,29 @@ class WeidianPushProcessingIT {
   }
 
   private long insertInbox(long id, String seq, int changeType, String status, int secondsFromNow) {
+    return insertInbox(id, seq, 1L, WEIDIAN_SHOP_ID, ITEM_ID, changeType, status, secondsFromNow);
+  }
+
+  private long insertInbox(
+      long id,
+      String seq,
+      long tenantId,
+      String weidianShopId,
+      String itemId,
+      int changeType,
+      String status,
+      int secondsFromNow) {
     jdbc.update(
         "INSERT INTO crm_weidian_push_inbox(id, tenant_id, seq, source, msg_type, weidian_shop_id,"
             + " item_id, change_type, payload, status, attempts, next_attempt_at, received_at,"
             + " create_time, update_time)"
-            + " VALUES (?, 1, ?, 'PUSH', 'weidian.item.change', ?, ?, ?, '{}', ?, 0,"
+            + " VALUES (?, ?, ?, 'PUSH', 'weidian.item.change', ?, ?, ?, '{}', ?, 0,"
             + " now() + (? * interval '1 second'), now(), now(), now())",
         id,
+        tenantId,
         seq,
-        WEIDIAN_SHOP_ID,
-        ITEM_ID,
+        weidianShopId,
+        itemId,
         changeType,
         status,
         secondsFromNow);

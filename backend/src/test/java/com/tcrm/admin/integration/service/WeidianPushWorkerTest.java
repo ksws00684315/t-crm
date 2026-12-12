@@ -2,6 +2,7 @@ package com.tcrm.admin.integration.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -95,6 +96,17 @@ class WeidianPushWorkerTest {
   }
 
   @Test
+  void shouldSkipARowOfADisabledCompanyEvenWhenTheListReturnedIt() {
+    when(inboxes.selectById(INBOX_ID)).thenReturn(row(0, 2L));
+    when(tenants.enabledTenantIds()).thenReturn(List.of(TENANT_ID));
+
+    worker.processRow(INBOX_ID);
+
+    verify(inboxes, never()).update(isNull(), any());
+    verify(changes, never()).handle(anyLong(), anyLong());
+  }
+
+  @Test
   void shouldDeferForThirtySeconds() {
     when(changes.handle(INBOX_ID, TENANT_ID)).thenReturn(ChangeResult.deferred());
     Instant before = Instant.now();
@@ -133,15 +145,28 @@ class WeidianPushWorkerTest {
   }
 
   @Test
-  void shouldPassTheExpiredLeaseWhenListingDueRows() {
-    when(inboxes.listDue(any(), any(), eq(WeidianPushWorker.POLL))).thenReturn(List.of());
+  void shouldPassTheExpiredLeaseAndEnabledCompaniesWhenListingDueRows() {
+    when(inboxes.listDue(any(), any(), any(), eq(WeidianPushWorker.POLL))).thenReturn(List.of());
 
     worker.poll();
 
     ArgumentCaptor<Instant> now = ArgumentCaptor.forClass(Instant.class);
     ArgumentCaptor<Instant> lease = ArgumentCaptor.forClass(Instant.class);
-    verify(inboxes).listDue(now.capture(), lease.capture(), eq(WeidianPushWorker.POLL));
+    ArgumentCaptor<java.util.Collection<Long>> companies =
+        ArgumentCaptor.forClass(java.util.Collection.class);
+    verify(inboxes)
+        .listDue(now.capture(), lease.capture(), companies.capture(), eq(WeidianPushWorker.POLL));
     assertThat(Duration.between(lease.getValue(), now.getValue())).isEqualTo(Duration.ofMinutes(5));
+    assertThat(companies.getValue()).containsExactly(TENANT_ID);
+  }
+
+  @Test
+  void shouldNotQueryAtAllWhenNoCompanyIsEnabled() {
+    when(tenants.enabledTenantIds()).thenReturn(List.of());
+
+    worker.poll();
+
+    verify(inboxes, never()).listDue(any(), any(), any(), anyInt());
   }
 
   @Test
@@ -169,9 +194,13 @@ class WeidianPushWorkerTest {
   }
 
   private static WeidianPushInboxDO row(int attempts) {
+    return row(attempts, TENANT_ID);
+  }
+
+  private static WeidianPushInboxDO row(int attempts, long tenantId) {
     WeidianPushInboxDO row = new WeidianPushInboxDO();
     row.setId(INBOX_ID);
-    row.setTenantId(TENANT_ID);
+    row.setTenantId(tenantId);
     row.setSeq("t171_1");
     row.setSource("PUSH");
     row.setMsgType("weidian.item.change");

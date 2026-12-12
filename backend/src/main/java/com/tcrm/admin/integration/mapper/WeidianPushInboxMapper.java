@@ -3,6 +3,7 @@ package com.tcrm.admin.integration.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.tcrm.admin.integration.model.WeidianPushInboxDO;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
@@ -18,21 +19,32 @@ public interface WeidianPushInboxMapper extends BaseMapper<WeidianPushInboxDO> {
           + " processed_at, create_time, update_time FROM crm_weidian_push_inbox ";
 
   /**
-   * Rows the worker may try now: due received/deferred rows, failed rows waiting for their backoff,
-   * and processing rows whose claim lease expired after a crash. Runs in system scope.
+   * Rows the worker may try now, limited to enabled companies: due received/deferred rows, failed
+   * rows waiting for their backoff, and processing rows whose claim lease expired after a crash.
+   * Disabled companies are filtered out in SQL so their backlog can never fill the batch and starve
+   * an enabled company. Order is FIFO; an older message of the same item is retired as superseded
+   * when claimed, so the newest one surfaces within {@code ceil(backlog / limit)} polls. Runs in
+   * system scope.
    */
   @Select(
-      SELECT_FROM
+      "<script>"
+          + SELECT_FROM
           + """
-      WHERE next_attempt_at <= #{now}
+      WHERE next_attempt_at &lt;= #{now}
         AND status IN ('received', 'deferred', 'processing', 'failed')
-        AND (status <> 'processing' OR update_time < #{leaseExpired})
+        AND (status &lt;&gt; 'processing' OR update_time &lt; #{leaseExpired})
+        AND tenant_id IN
+        <foreach collection="tenantIds" item="tenantId" open="(" separator="," close=")">
+          #{tenantId}
+        </foreach>
       ORDER BY next_attempt_at, id
       LIMIT #{limit}
+      </script>
       """)
   List<WeidianPushInboxDO> listDue(
       @Param("now") Instant now,
       @Param("leaseExpired") Instant leaseExpired,
+      @Param("tenantIds") Collection<Long> tenantIds,
       @Param("limit") int limit);
 
   /**

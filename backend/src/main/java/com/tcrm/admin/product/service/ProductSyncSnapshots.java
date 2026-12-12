@@ -196,40 +196,51 @@ final class ProductSyncSnapshots {
     }
     JsonNode baseline = JSON.readTree(baselineJson);
     // A field the read did not carry cannot prove a change, so it is skipped (ADR-041 §9 row 3).
+    // A null or an empty array is "not read" as well: snapshots written before task 169 stored
+    // those for fields the older read did not return, and treating them as values would report one
+    // false change (or conflict) on the first comparison after the upgrade.
     if (baseline.hasNonNull(NAME)
         && remote.name() != null
         && !baseline.get(NAME).asText().equals(remote.name())) {
       return false;
     }
-    if (baseline.has(IMAGES) && baseline.get(IMAGES).isArray() && remote.images() != null) {
+    JsonNode storedImages = baseline.get(IMAGES);
+    if (storedImages != null
+        && storedImages.isArray()
+        && !storedImages.isEmpty()
+        && remote.images() != null) {
       List<String> read = new ArrayList<>();
-      baseline.get(IMAGES).forEach(node -> read.add(node.asText()));
+      storedImages.forEach(node -> read.add(node.asText()));
       if (!read.equals(images(remote))) {
         return false;
       }
     }
+    JsonNode storedPrice = baseline.get(PRICE);
     BigDecimal price = effectivePrice(remote);
-    if (baseline.has(PRICE) && price != null) {
-      String stored = baseline.get(PRICE).isNull() ? null : baseline.get(PRICE).asText();
-      if (!java.util.Objects.equals(stored, ProductRules.priceText(price))) {
+    if (storedPrice != null && !storedPrice.isNull() && price != null) {
+      if (!java.util.Objects.equals(storedPrice.asText(), ProductRules.priceText(price))) {
         return false;
       }
     }
+    JsonNode storedStock = baseline.get(STOCK);
     Integer stock = effectiveStock(remote);
-    if (!ignoreStock && baseline.has(STOCK) && stock != null) {
-      JsonNode node = baseline.get(STOCK);
-      if (node.isNull() || node.asInt() != stock) {
+    if (!ignoreStock && storedStock != null && !storedStock.isNull() && stock != null) {
+      if (storedStock.asInt() != stock) {
         return false;
       }
     }
+    JsonNode storedStatus = baseline.get(STATUS);
     Integer status = status(remote);
-    if (baseline.has(STATUS) && status != null) {
-      JsonNode node = baseline.get(STATUS);
-      if (node.isNull() || node.asInt() != status) {
+    if (storedStatus != null && !storedStatus.isNull() && status != null) {
+      if (storedStatus.asInt() != status) {
         return false;
       }
     }
-    if (baseline.has(SKUS) && complete(remote.skus())) {
+    JsonNode storedSkus = baseline.get(SKUS);
+    if (storedSkus != null
+        && storedSkus.isArray()
+        && !storedSkus.isEmpty()
+        && complete(remote.skus())) {
       List<SkuSnapshot> read = skuSnapshots(remote.skus(), List.of());
       // An incomplete SKU read cannot prove a change; the model dimension stays out (ADR-041 §9 3).
       if (read != null && !sameSkus(baseline.get(SKUS), read, ignoreStock)) {
