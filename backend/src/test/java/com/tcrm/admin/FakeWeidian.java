@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.math.RoundingMode;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -443,7 +444,10 @@ public final class FakeWeidian {
         continue;
       }
       if (value.hasNonNull("price")) {
-        node.put("price", value.get("price").asText());
+        // Money is two decimals on both sides; a request number may have lost its trailing zeros.
+        node.put(
+            "price",
+            value.get("price").decimalValue().setScale(2, RoundingMode.HALF_UP).toPlainString());
       }
       if (value.hasNonNull("stock")) {
         node.put("stock", value.get("stock").asInt());

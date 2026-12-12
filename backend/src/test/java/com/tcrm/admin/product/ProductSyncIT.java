@@ -797,8 +797,10 @@ class ProductSyncIT {
     long productId = insertProduct(shopId, "175001", "t170_型号冲突", "https://img.test/old.jpg");
     JsonNode refreshed = refresh(productId);
     long redId = refreshed.path("skus").get(0).path("id").asLong();
+    long blueId = refreshed.path("skus").get(1).path("id").asLong();
 
-    // The operator deletes a model in Weidian after the system refresh.
+    // The operator deletes a model in Weidian after the system refresh; the system still has both,
+    // so the edit must submit both and the worker then sees the baseline mismatch.
     ((ArrayNode) item.get("skus")).remove(1);
     editSkuRequest(
             productId,
@@ -806,7 +808,7 @@ class ProductSyncIT {
             "t170_型号冲突",
             List.of("https://wd-test.geilicdn.com/175001-a.jpg"),
             "20.00",
-            List.of(skuEdit(redId, "18.00", 5)))
+            List.of(skuEdit(redId, "18.00", 5), skuEdit(blueId, "25.00", 4)))
         .andExpect(status().isOk());
 
     long taskId = pendingTaskId(productId);
@@ -891,7 +893,6 @@ class ProductSyncIT {
         .andExpect(status().isBadRequest());
 
     assertThat(detail(productId).path("revision").asLong()).isEqualTo(revision);
-    assertThat(pendingTaskId(productId)).isEqualTo(-1L);
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id IN (?, ?)",
