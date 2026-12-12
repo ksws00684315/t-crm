@@ -15,6 +15,7 @@ import com.tcrm.admin.integration.service.WeidianPushInboxRetentionJob;
 import com.tcrm.admin.integration.service.WeidianPushWorker;
 import com.tcrm.admin.product.service.ProductSyncRetentionJob;
 import com.tcrm.admin.product.service.ProductSyncWorker;
+import com.tcrm.admin.shared.TenantScope;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -310,7 +311,7 @@ class WeidianPushProcessingIT {
     long enabled =
         insertInbox(1719030099L, "t171_on", 1L, "171001", "171000999", 3, "received", -1);
     Instant now = Instant.now();
-    List<WeidianPushInboxDO> due = inboxes.listDue(now, now.minusSeconds(300), Set.of(1L), 20);
+    List<WeidianPushInboxDO> due = dueRows(now, now.minusSeconds(300), Set.of(1L));
 
     assertThat(due).extracting(WeidianPushInboxDO::getId).containsExactly(enabled);
 
@@ -337,7 +338,7 @@ class WeidianPushProcessingIT {
     Instant now = Instant.now();
     Instant lease = now.minusSeconds(300);
 
-    List<WeidianPushInboxDO> first = inboxes.listDue(now, lease, Set.of(1L), 20);
+    List<WeidianPushInboxDO> first = dueRows(now, lease, Set.of(1L));
     assertThat(first).hasSize(20);
     assertThat(first).extracting(WeidianPushInboxDO::getId).doesNotContain(newest);
     // The worker retires each older message of the item as superseded when it claims it.
@@ -348,7 +349,7 @@ class WeidianPushProcessingIT {
           row.getId());
     }
 
-    List<WeidianPushInboxDO> second = inboxes.listDue(now, lease, Set.of(1L), 20);
+    List<WeidianPushInboxDO> second = dueRows(now, lease, Set.of(1L));
     assertThat(second).hasSize(6);
     assertThat(second.getLast().getId()).isEqualTo(newest);
   }
@@ -461,6 +462,13 @@ class WeidianPushProcessingIT {
             post("/admin-api/product/products/" + id + "/remote-refreshes")
                 .header(TOKEN, adminToken))
         .andExpect(status().isOk());
+  }
+
+  /** {@code listDue} reads across companies, so it runs in the same system scope as the worker. */
+  private List<WeidianPushInboxDO> dueRows(Instant now, Instant leaseExpired, Set<Long> tenantIds) {
+    return TenantScope.callSystem(
+        "find due Weidian push inbox rows",
+        () -> inboxes.listDue(now, leaseExpired, tenantIds, 20));
   }
 
   private long insertInbox(long id, String seq, int changeType, String status, int secondsFromNow) {
