@@ -93,7 +93,8 @@ class KolControllerTest {
         1,
         0,
         Instant.parse("2026-10-05T00:00:00Z"),
-        Instant.parse("2026-10-05T00:00:01Z"));
+        Instant.parse("2026-10-05T00:00:01Z"),
+        null);
   }
 
   private String as(Role role, DataScope scope) {
@@ -344,7 +345,7 @@ class KolControllerTest {
                 .header(AdminMvcSupport.TOKEN_HEADER, as(Role.SUPER_ADMIN, DataScope.ALL)))
         .andExpect(status().isOk());
     verify(kols)
-        .update(11L, new EditKolCommand("A", null, null, List.of(), null, null, null, null));
+        .update(11L, new EditKolCommand("A", null, null, List.of(), null, null, null, null, null));
   }
 
   void shouldReportPathParameterName_whenIdIsBelowMinimum() throws Exception {
@@ -399,7 +400,7 @@ class KolControllerTest {
         .update(
             11L,
             new EditKolCommand(
-                "A", null, "gb", List.of(), null, null, "bd5#0001", "+447700900123"));
+                "A", null, "gb", List.of(), null, null, "bd5#0001", "+447700900123", null));
     mvc.perform(
             json(put(BASE + "/11/status"), "{\"status\":0}")
                 .header(AdminMvcSupport.TOKEN_HEADER, token))

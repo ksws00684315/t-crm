@@ -40,7 +40,8 @@ public record KolVO(
     Integer registerSource,
     Integer accountStatus,
     Instant createTime,
-    Instant updateTime) {
+    Instant updateTime,
+    String discord) {
   static KolVO from(KolDTO k) {
     return new KolVO(
         k.id(),
@@ -80,7 +81,8 @@ public record KolVO(
         k.registerSource(),
         k.accountStatus(),
         k.createTime(),
-        k.updateTime());
+        k.updateTime(),
+        k.discord());
   }
 
   public record PlatformVO(String templateId, String templateName, String address) {}

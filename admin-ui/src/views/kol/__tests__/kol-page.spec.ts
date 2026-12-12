@@ -488,7 +488,10 @@ describe("creator list page (task 32 §2.2)", () => {
     const wrapper = await mountPage();
     await element("action-commission").trigger("click");
     await flushPromises();
-    expect(document.body.textContent).toContain("推广信息 - KOL-ASD001");
+    const heading = document.body.querySelector(".commission-dialog .creator-config-heading");
+    expect(heading?.querySelector(".el-dialog__title")?.textContent).toBe("推广信息");
+    expect(heading?.querySelector(".el-tag")?.textContent).toBe(row.kolCode);
+    expect(heading?.querySelector(".creator-config-heading-name")?.textContent).toBe(row.name);
     wrapper.unmount();
   });
 

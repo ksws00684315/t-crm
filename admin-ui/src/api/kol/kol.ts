@@ -30,6 +30,7 @@ export interface SocialAccountRequest {
 
 /** Ordinary edit body (task 28): profile fields only; email is read-only in the UI. */
 export interface EditKolRequest {
+  discord?: string | null;
   name: string;
   /** Null clears the country. */
   country: string | null;
@@ -44,6 +45,7 @@ export interface EditKolRequest {
 }
 
 export interface ReviewKolRequest {
+  discord?: string | null;
   name: string;
   phone: string | null;
   whatsapp: string | null;

@@ -175,6 +175,8 @@ export interface KolVO {
   bdUserName: string | null;
   /** Company business Discord account managing the creator (task 156); null when unset. */
   bdDiscord: string | null;
+  /** Creator Discord account, independent from the business account. */
+  discord?: string | null;
   /** Company business WhatsApp account managing the creator (task 156); null when unset. */
   bdWhatsapp: string | null;
   defaultRate: string | null;

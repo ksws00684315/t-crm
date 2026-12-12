@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import "./creator-config-dialog.css";
 import CopyText from "@/components/CopyText.vue";
 import PhoneNumberInput from "@/components/PhoneNumberInput.vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import type { FormInstance, FormRules } from "element-plus";
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { editKol, resetKolPassword, reviewKol } from "@/api/kol/kol";
 import type { KolVO } from "@/api/types";
@@ -44,16 +45,19 @@ const formRef = ref<FormInstance>();
 const saving = ref(false);
 /** False = read-only view; the Edit button flips it for this opening only. */
 const editing = ref(false);
-const form = reactive({
+const form = ref({
   name: "",
   whatsapp: "",
+  discord: "",
   phone: "",
   platform: "",
   handle: "",
+  socialUrl: "",
   bdDiscord: "",
   bdWhatsapp: ""
 });
 
+const socialHomepage = computed(() => form.value.socialUrl);
 const profileEditable = computed(() => Boolean(props.review) || editing.value);
 const inviterEditable = computed(() => !props.review && editing.value);
 const title = computed(() =>
@@ -75,11 +79,49 @@ const canResetPassword = computed(
   () => !props.review && accessOf(me.user).isSuperAdmin && props.kol?.accountStatus === 1
 );
 
-const rules: FormRules = {
-  name: [rule(validateKolName)],
+const reviewPlatforms = ["TikTok", "Instagram", "YouTube", "X", "Facebook", "Other"];
+const needsPlatform = computed(() =>
+  Boolean(form.value.handle.trim() || (!props.review && form.value.socialUrl.trim()))
+);
+const needsHandle = computed(() =>
+  Boolean(form.value.platform.trim() || (!props.review && form.value.socialUrl.trim()))
+);
+const rules = computed<FormRules>(() => ({
+  name: [{ required: profileEditable.value, ...rule(validateKolName) }],
+  platform: [
+    {
+      required: profileEditable.value && needsPlatform.value,
+      ...rule(value => {
+        if (!value.trim())
+          return needsPlatform.value ? t("validation.socialPlatformRequired") : null;
+        if (props.review && !reviewPlatforms.includes(value.trim()))
+          return t("kol.reviewPlatformInvalid");
+        return value.trim().length > 32 ? t("validation.socialPlatformTooLong") : null;
+      })
+    }
+  ],
+  handle: [
+    {
+      required: profileEditable.value && needsHandle.value,
+      ...rule(value => {
+        if (!value.trim()) return needsHandle.value ? t("validation.socialHandleRequired") : null;
+        return [...value.trim()].length > (props.review ? 64 : 128)
+          ? t("kol.profileHandleTooLong", { max: props.review ? 64 : 128 })
+          : null;
+      })
+    }
+  ],
   whatsapp: [rule(validateWhatsapp)],
-  phone: [rule(validateWhatsapp)]
-};
+  phone: [rule(validateWhatsapp)],
+  socialUrl: [
+    {
+      type: "url",
+      pattern: new RegExp("^https://\\S+$"),
+      message: t("kol.socialUrlInvalid"),
+      trigger: "blur"
+    }
+  ]
+}));
 
 function primaryAccount(kol: KolVO | null) {
   return kol?.socialAccounts.find(account => account.primary) ?? null;
@@ -95,13 +137,15 @@ watch(
     if (!open) return;
     const kol = props.kol;
     const primary = primaryAccount(kol);
-    form.name = kol?.name ?? "";
-    form.whatsapp = kol?.whatsapp ?? "";
-    form.phone = kol?.phone ?? "";
-    form.platform = primary?.platform ?? "";
-    form.handle = primary?.handle ?? "";
-    form.bdDiscord = kol?.bdDiscord ?? "";
-    form.bdWhatsapp = kol?.bdWhatsapp ?? "";
+    form.value.name = kol?.name ?? "";
+    form.value.whatsapp = kol?.whatsapp ?? "";
+    form.value.discord = kol?.discord ?? "";
+    form.value.phone = kol?.phone ?? "";
+    form.value.platform = primary?.platform ?? "";
+    form.value.handle = primary?.handle ?? "";
+    form.value.socialUrl = primary?.url ?? "";
+    form.value.bdDiscord = kol?.bdDiscord ?? "";
+    form.value.bdWhatsapp = kol?.bdWhatsapp ?? "";
     editing.value = Boolean(props.review);
     resetResult.value = null;
     formRef.value?.clearValidate();
@@ -159,12 +203,13 @@ function socialAccountsForEdit() {
       followers: account.followers,
       primary: false
     }));
-  if (!form.platform.trim() && !form.handle.trim()) return rest;
+  if (!form.value.platform.trim() && !form.value.handle.trim() && !form.value.socialUrl.trim())
+    return rest;
   return [
     {
-      platform: form.platform.trim(),
-      handle: form.handle.trim(),
-      url: primaryAccount(kol)?.url ?? null,
+      platform: form.value.platform.trim(),
+      handle: form.value.handle.trim(),
+      url: form.value.socialUrl.trim() || null,
       followers: primaryAccount(kol)?.followers ?? null,
       primary: true
     },
@@ -181,25 +226,27 @@ async function submit() {
   try {
     if (props.review) {
       await reviewKol(kol.id, {
-        name: form.name.trim(),
-        phone: form.phone.trim() || null,
-        whatsapp: form.whatsapp.trim() || null,
-        primaryPlatform: form.platform.trim() || null,
-        primaryHandle: form.handle.trim() || null,
+        name: form.value.name.trim(),
+        phone: form.value.phone.trim() || null,
+        whatsapp: form.value.whatsapp.trim() || null,
+        discord: form.value.discord.trim() || null,
+        primaryPlatform: form.value.platform.trim() || null,
+        primaryHandle: form.value.handle.trim() || null,
         country: kol.country,
         remark: kol.remark
       });
       ElMessage.success(t("kol.reviewApproved"));
     } else {
       await editKol(kol.id, {
-        name: form.name.trim(),
+        name: form.value.name.trim(),
         country: kol.country,
         socialAccounts: socialAccountsForEdit(),
         remark: kol.remark,
-        whatsapp: form.whatsapp.trim() || null,
-        phone: form.phone.trim() || null,
-        bdDiscord: form.bdDiscord.trim() || null,
-        bdWhatsapp: form.bdWhatsapp.trim() || null
+        whatsapp: form.value.whatsapp.trim() || null,
+        discord: form.value.discord.trim() || null,
+        phone: form.value.phone.trim() || null,
+        bdDiscord: form.value.bdDiscord.trim() || null,
+        bdWhatsapp: form.value.bdWhatsapp.trim() || null
       });
       ElMessage.success(t("kol.saved"));
     }
@@ -227,10 +274,18 @@ async function submit() {
   <el-dialog
     :model-value="modelValue"
     :title="title"
-    class="kol-profile-dialog"
-    width="min(640px, calc(100vw - 32px))"
+    class="kol-profile-dialog creator-config-dialog"
+    width="min(880px, calc(100vw - 32px))"
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header>
+      <div class="creator-config-heading">
+        <span class="el-dialog__title">{{ title }}</span>
+        <el-tag v-if="!profileEditable" type="info" effect="light" size="small">{{
+          t("kol.readOnlyPreview")
+        }}</el-tag>
+      </div>
+    </template>
     <div
       v-if="resetResult"
       ref="resetResultRef"
@@ -248,34 +303,117 @@ async function submit() {
       :rules="rules"
       :data-test="profileEditable ? undefined : 'profile-view'"
       :class="{ 'profile-layout--view': !profileEditable }"
-      class="profile-layout"
+      class="profile-layout creator-config-stack"
       label-position="top"
       scroll-to-error
       @submit.prevent
     >
-      <section class="profile-section profile-section--identity">
-        <h2 class="profile-section__title">{{ t("kol.tabProfile") }}</h2>
-        <el-form-item :label="t('kol.kolName')" prop="name">
-          <el-input
-            v-if="profileEditable"
-            v-model="form.name"
-            data-test="profile-name"
-            maxlength="64"
-          />
-          <span v-else class="profile-value" data-test="profile-view-name">{{
-            text(form.name)
-          }}</span>
-        </el-form-item>
-        <el-form-item :label="t('order.kolCode')">
-          <span class="profile-value" data-test="profile-code">{{ kol?.kolCode || "—" }}</span>
-        </el-form-item>
+      <section class="creator-config-section profile-section profile-section--identity">
+        <div class="profile-identity-fields">
+          <el-form-item :label="t('kol.kolName')" prop="name">
+            <el-input
+              v-if="profileEditable"
+              v-model="form.name"
+              data-test="profile-name"
+              maxlength="64"
+            />
+            <span v-else class="profile-value" data-test="profile-view-name">{{
+              text(form.name)
+            }}</span>
+          </el-form-item>
+          <el-form-item :label="t('order.kolCode')">
+            <div class="profile-value creator-config-code" data-test="profile-code">
+              <CopyText v-if="kol?.kolCode" :value="kol.kolCode" hide-tooltip />
+              <span v-else>—</span>
+            </div>
+          </el-form-item>
+          <div class="profile-social-panel">
+            <el-form-item :label="t('kol.platformLabel')" prop="platform">
+              <el-select
+                v-if="profileEditable && review"
+                v-model="form.platform"
+                clearable
+                data-test="profile-platform"
+                :placeholder="t('kol.platformPlaceholder')"
+              >
+                <el-option
+                  v-for="platform in reviewPlatforms"
+                  :key="platform"
+                  :label="platform"
+                  :value="platform"
+                />
+              </el-select>
+              <el-input
+                v-else-if="profileEditable"
+                v-model="form.platform"
+                data-test="profile-platform"
+                maxlength="32"
+                :placeholder="t('kol.platformPlaceholder')"
+              />
+              <div v-else class="profile-value">
+                <span v-if="form.platform">{{ form.platform }}</span>
+                <span v-else>—</span>
+              </div>
+            </el-form-item>
+            <el-form-item :label="t('kol.handleLabel')" prop="handle">
+              <el-input
+                v-if="profileEditable"
+                v-model="form.handle"
+                data-test="profile-handle"
+                :maxlength="review ? 64 : 128"
+                :placeholder="t('kol.handlePlaceholder')"
+              />
+              <div v-else class="profile-value">
+                <CopyText v-if="form.handle" :value="form.handle" hide-tooltip />
+                <span v-else>—</span>
+              </div>
+            </el-form-item>
+            <el-form-item :label="t('kol.socialHomepage')" prop="socialUrl">
+              <el-input
+                v-if="profileEditable && !review"
+                v-model="form.socialUrl"
+                maxlength="512"
+                data-test="profile-social-url"
+                placeholder="https://"
+              />
+              <div
+                v-else
+                class="profile-value profile-homepage"
+                data-test="profile-social-url-view"
+              >
+                <template v-if="socialHomepage">
+                  <a :href="socialHomepage" target="_blank" rel="noopener noreferrer">{{
+                    socialHomepage
+                  }}</a>
+                  <CopyText :value="socialHomepage" hide-tooltip class="profile-url-copy" />
+                </template>
+                <span v-else>—</span>
+              </div>
+            </el-form-item>
+          </div>
+        </div>
       </section>
 
-      <section class="profile-section profile-section--contact">
-        <h2 class="profile-section__title">{{ t("kol.profileContact") }}</h2>
+      <section class="creator-config-section profile-section profile-section--contact">
+        <h2 class="profile-section__title creator-config-section-title">
+          {{ t("kol.profileContact") }}
+        </h2>
         <el-form-item :label="t('common.email')">
           <div class="profile-value" data-test="profile-email">
             <CopyText v-if="kol?.email" :value="kol.email" hide-tooltip />
+            <span v-else>—</span>
+          </div>
+        </el-form-item>
+        <el-form-item :label="t('kol.creatorDiscord')" prop="discord">
+          <el-input
+            v-if="profileEditable"
+            v-model="form.discord"
+            data-test="profile-discord"
+            maxlength="64"
+            :placeholder="t('kol.creatorDiscordPlaceholder')"
+          />
+          <div v-else class="profile-value" data-test="profile-discord-view">
+            <span v-if="form.discord">{{ form.discord }}</span>
             <span v-else>—</span>
           </div>
         </el-form-item>
@@ -285,9 +423,10 @@ async function submit() {
             v-model="form.whatsapp"
             data-test="profile-whatsapp"
             :placeholder="t('kol.whatsappPlaceholder')"
+            show-region
           />
           <div v-else class="profile-value">
-            <CopyText v-if="form.whatsapp" :value="form.whatsapp" hide-tooltip />
+            <span v-if="form.whatsapp">{{ form.whatsapp }}</span>
             <span v-else>—</span>
           </div>
         </el-form-item>
@@ -297,49 +436,30 @@ async function submit() {
             v-model="form.phone"
             data-test="profile-phone"
             :placeholder="t('kol.phonePlaceholder')"
+            show-region
           />
           <div v-else class="profile-value">
-            <CopyText v-if="form.phone" :value="form.phone" hide-tooltip />
+            <span v-if="form.phone">{{ form.phone }}</span>
             <span v-else>—</span>
           </div>
-        </el-form-item>
-        <el-form-item :label="t('kol.platformLabel')">
-          <el-input
-            v-if="profileEditable"
-            v-model="form.platform"
-            data-test="profile-platform"
-            maxlength="32"
-            :placeholder="t('kol.platformPlaceholder')"
-          />
-          <span v-else class="profile-value">{{ text(form.platform) }}</span>
-        </el-form-item>
-        <el-form-item :label="t('kol.handleLabel')">
-          <el-input
-            v-if="profileEditable"
-            v-model="form.handle"
-            data-test="profile-handle"
-            maxlength="128"
-            :placeholder="t('kol.handlePlaceholder')"
-          />
-          <span v-else class="profile-value">{{ text(form.handle) }}</span>
         </el-form-item>
       </section>
 
       <section
-        class="profile-section profile-section--inviter"
+        class="creator-config-section profile-section profile-section--inviter"
         :data-test="inviterEditable ? undefined : 'inviter-view'"
       >
-        <h2 class="profile-section__title">{{ t("kol.tabInviter") }}</h2>
+        <h2 class="profile-section__title creator-config-section-title">
+          {{ t("kol.tabInviter") }}
+        </h2>
         <el-form-item :label="t('kol.inviter')">
           <div class="profile-value">
-            <div data-test="profile-inviter">{{ kol?.bdUserName || "—" }}</div>
-            <p v-if="inviterEditable" class="form-hint">{{ t("kol.inviterHint") }}</p>
+            <div data-test="profile-inviter">
+              {{ kol?.bdUserName || t("kol.profileNoInviter") }}
+            </div>
           </div>
         </el-form-item>
-        <p v-if="inviterEditable" class="form-hint accounts-hint">
-          {{ t("kol.inviterAccountsHint") }}
-        </p>
-        <el-form-item :label="t('kol.bdDiscord')">
+        <el-form-item :label="t('kol.profileBusinessDiscord')">
           <el-input
             v-if="inviterEditable"
             v-model="form.bdDiscord"
@@ -352,7 +472,7 @@ async function submit() {
             <span v-else>—</span>
           </div>
         </el-form-item>
-        <el-form-item :label="t('kol.bdWhatsapp')">
+        <el-form-item :label="t('kol.profileBusinessWhatsapp')">
           <el-input
             v-if="inviterEditable"
             v-model="form.bdWhatsapp"
@@ -410,45 +530,99 @@ async function submit() {
 <style scoped>
 .profile-layout {
   display: grid;
-  gap: var(--tcrm-space-4);
-  align-items: start;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: stretch;
 }
-
-.profile-section {
+.profile-section--identity :deep(.el-form-item) {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--tcrm-space-3);
+}
+.profile-section--identity :deep(.el-form-item__label) {
+  flex: 0 0 120px;
+  margin: 0;
+  height: auto;
+}
+.profile-section--identity :deep(.el-form-item__content) {
+  flex: 1;
   min-width: 0;
+}
+.profile-homepage {
+  display: flex;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.profile-homepage a {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.profile-url-copy :deep(.copy-text__value) {
+  display: none;
+}
+@media (max-width: 480px) {
+  .profile-section--identity :deep(.el-form-item__label) {
+    flex-basis: 76px;
+  }
+}
+.profile-section--identity {
+  grid-column: 1 / -1;
+}
+@media (max-width: 700px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.profile-section--identity {
+  display: flex;
+  gap: var(--tcrm-space-4);
+}
+.profile-identity-fields {
+  flex: 1;
+  min-width: 0;
+}
+.profile-section--identity .profile-identity-fields .profile-social-panel :deep(.el-form-item) {
+  margin-bottom: var(--tcrm-space-2);
+}
+.profile-section--identity
+  .profile-identity-fields
+  .profile-social-panel
+  :deep(.el-form-item:last-child) {
+  margin-bottom: 0;
+}
+.profile-social-panel {
+  margin-top: var(--tcrm-space-3);
   padding: var(--tcrm-space-3);
   border: 1px solid var(--tcrm-color-border);
-  border-radius: var(--tcrm-radius-card);
-  background: var(--tcrm-color-card);
+  border-radius: var(--tcrm-radius-control);
+  background: var(--tcrm-color-page);
 }
 
-.profile-section__title {
-  margin: 0 0 var(--tcrm-space-3);
-  color: var(--tcrm-color-text);
-  font-size: var(--tcrm-font-size-section);
-  line-height: var(--tcrm-line-height-section);
-  font-weight: 600;
+.profile-section :deep(.el-form-item__label) {
+  color: var(--tcrm-color-text-secondary);
 }
-
+.kol-profile-dialog .profile-section :deep(.el-form-item) {
+  margin-bottom: var(--tcrm-space-3);
+}
+.kol-profile-dialog .profile-section :deep(.el-form-item__label) {
+  margin-bottom: var(--tcrm-space-1);
+}
 .profile-section :deep(.el-form-item:last-child) {
   margin-bottom: 0;
 }
-
-.profile-layout--view :deep(.el-form-item) {
-  margin-bottom: var(--tcrm-space-2);
+@media (max-width: 480px) {
+  .profile-section--identity {
+    gap: var(--tcrm-space-2);
+  }
 }
-
-.profile-layout--view :deep(.el-form-item:last-child) {
-  margin-bottom: 0;
+.profile-section--inviter .profile-section__title::before {
+  background: var(--tcrm-color-text-secondary);
 }
-
-.profile-layout--view :deep(.el-form-item__label) {
-  margin-bottom: var(--tcrm-space-1);
-  color: var(--tcrm-color-text-secondary);
+.profile-section__title {
+  margin: 0 0 var(--tcrm-space-4);
 }
-
-.profile-layout--view :deep(.el-form-item__content) {
-  line-height: var(--tcrm-line-height-body);
+.profile-section--identity [data-test="profile-view-name"] {
+  font-size: var(--tcrm-font-size-section);
+  font-weight: 600;
 }
 
 .profile-value {
@@ -462,37 +636,11 @@ async function submit() {
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 601px) {
-  .profile-layout--view {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto 1fr;
-    grid-template-areas: "identity contact" "inviter contact";
-  }
-
-  .profile-layout--view .profile-section--identity {
-    grid-area: identity;
-  }
-
-  .profile-layout--view .profile-section--contact {
-    grid-area: contact;
-    align-self: stretch;
-  }
-
-  .profile-layout--view .profile-section--inviter {
-    grid-area: inviter;
-  }
-}
-
-.form-hint,
 .reset-hint {
   margin: var(--tcrm-space-1) 0 0;
   color: var(--tcrm-color-text-secondary);
   font-size: var(--tcrm-font-size-help);
   line-height: var(--tcrm-line-height-help);
-}
-
-.accounts-hint {
-  margin: 0 0 var(--tcrm-space-3);
 }
 
 .reset-result {
@@ -513,8 +661,8 @@ async function submit() {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--tcrm-space-2) var(--tcrm-space-4);
-  padding-top: var(--tcrm-space-3);
-  border-top: 1px solid var(--tcrm-color-border);
+  padding-top: 0;
+  border-top: 0;
 }
 
 .profile-actions__main {

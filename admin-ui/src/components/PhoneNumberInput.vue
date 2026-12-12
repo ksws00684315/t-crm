@@ -1,4 +1,4 @@
-<!-- Mirrored in kol-portal/src/components/PhoneNumberInput.vue (task 161); keep both copies in sync. -->
+<!-- Uses the same E.164 data rules as the creator portal phone input. -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -18,6 +18,7 @@ const props = defineProps<{
   inputId?: string;
   placeholder?: string;
   disabled?: boolean;
+  showRegion?: boolean;
 }>();
 
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
@@ -87,6 +88,7 @@ function onInput(raw: string) {
   <el-input
     :id="inputId"
     v-bind="$attrs"
+    :class="{ 'phone-input--region': showRegion }"
     class="phone-input"
     :model-value="national"
     inputmode="tel"
@@ -105,11 +107,17 @@ function onInput(raw: string) {
         :aria-label="selectedName || t('phone.countryPlaceholder')"
         @change="onCountryChange"
       >
-        <template #label="{ value }">+{{ findCountry(value as string)?.dial ?? "" }}</template>
+        <template #label="{ value }">
+          {{ showRegion ? selectedName + " " : "" }}+{{ findCountry(value as string)?.dial ?? "" }}
+        </template>
         <el-option
           v-for="country in options"
           :key="country.iso"
-          :label="countryName(country, locale)"
+          :label="
+            showRegion
+              ? `${countryName(country, locale)} +${country.dial}`
+              : countryName(country, locale)
+          "
           :value="country.iso"
         />
       </el-select>
@@ -138,6 +146,16 @@ function onInput(raw: string) {
   flex: none;
   width: 96px;
   margin: 0;
+}
+
+.phone-input--region :deep(.el-input-group__prepend .el-select) {
+  width: 180px;
+}
+
+@media (max-width: 480px) {
+  .phone-input--region :deep(.el-input-group__prepend .el-select) {
+    width: 140px;
+  }
 }
 
 .phone-input__code :deep(.el-select__wrapper) {

@@ -13,9 +13,17 @@ public record ReviewKolRequest(
     @Pattern(regexp = "TikTok|Instagram|YouTube|X|Facebook|Other") String primaryPlatform,
     @Size(max = KolRules.MAX_NAME) String primaryHandle,
     @CountryCode String country,
-    @Size(max = KolRules.MAX_REMARK) String remark) {
+    @Size(max = KolRules.MAX_REMARK) String remark,
+    @Size(max = KolRules.MAX_BD_ACCOUNT) String discord) {
   KolPromotionService.ReviewCommand toCommand() {
     return new KolPromotionService.ReviewCommand(
-        name, phone, whatsapp, primaryPlatform, primaryHandle, country, remark);
+        name,
+        phone,
+        whatsapp,
+        primaryPlatform,
+        primaryHandle,
+        country,
+        remark,
+        KolRequests.text(discord));
   }
 }
