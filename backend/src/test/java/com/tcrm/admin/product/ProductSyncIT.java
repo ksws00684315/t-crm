@@ -120,7 +120,8 @@ class ProductSyncIT {
     long shopId = createShop("t168_无型号店");
     authorize(shopId);
     long productId = insertProduct(shopId, "910001", "t168_旧名称", "https://img.test/old.jpg");
-    WEIDIAN.simpleItem("910001", SHOP_WEIDIAN_ID, "t168_新名称", "20.00", 7, false);
+    // An item explicitly without SKUs; a missing skus field is the unreadable case.
+    WEIDIAN.simpleItem("910001", SHOP_WEIDIAN_ID, "t168_新名称", "20.00", 7, false).putArray("skus");
 
     JsonNode data = refresh(productId);
 
@@ -180,12 +181,17 @@ class ProductSyncIT {
     long shopId = createShop("t168_图片店");
     authorize(shopId);
     long productId = insertProduct(shopId, "910008", "t168_图片商品", "https://img.test/old.jpg");
-    WEIDIAN.simpleItem("910008", SHOP_WEIDIAN_ID, "t168_图片商品", "20.00", 7, false);
+    WEIDIAN.simpleItem("910008", SHOP_WEIDIAN_ID, "t168_图片商品", "20.00", 7, false).putArray("skus");
     mvc.perform(post(BASE + "/" + productId + "/remote-refreshes").header(TOKEN, adminToken))
         .andExpect(status().isOk());
 
-    // A name-only edit keeps the refreshed image list.
-    mvc.perform(editBody(productId, "https://img.test/old.jpg")).andExpect(status().isOk());
+    JsonNode refreshed = detail(productId);
+    assertThat(refreshed.path("imageUrl").asText())
+        .isEqualTo("https://wd-test.geilicdn.com/910008-a.jpg");
+
+    // A name-only edit (same cover) keeps the refreshed image list.
+    mvc.perform(editBody(productId, refreshed.path("imageUrl").asText()))
+        .andExpect(status().isOk());
     JsonNode kept = detail(productId);
     assertThat(kept.path("images").get(0).asText())
         .isEqualTo("https://wd-test.geilicdn.com/910008-a.jpg");
