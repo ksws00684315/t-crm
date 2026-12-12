@@ -1,0 +1,521 @@
+package com.tcrm.admin.integration.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.tcrm.admin.integration.api.WeidianBusinessApi;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemSkuRequest;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemSkuRequest;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdateRequest;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.UpdateItemRequest;
+import com.tcrm.admin.product.api.ShopAccessApi;
+import com.tcrm.admin.product.api.ShopAccessDTO;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.SkuAddition;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.SkuValue;
+import com.tcrm.admin.shared.BusinessException;
+import com.tcrm.admin.shared.ErrorCode;
+import java.math.BigDecimal;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+class WeidianItemSyncServiceTest {
+  private final WeidianBusinessApi weidian = mock(WeidianBusinessApi.class);
+  private final ShopAccessApi shops = mock(ShopAccessApi.class);
+  private final JsonMapper json = JsonMapper.builder().build();
+  private final WeidianBusinessApiParser parser = new WeidianBusinessApiParser();
+  private final Logger syncLogger = (Logger) LoggerFactory.getLogger(WeidianItemSyncService.class);
+  private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+  private final WeidianItemSyncService service = new WeidianItemSyncService(weidian, shops);
+
+  @BeforeEach
+  void setUp() {
+    when(shops.findShop(1L)).thenReturn(new ShopAccessDTO(1L, "A", "shop-1", 1, "S1"));
+    logs.start();
+    syncLogger.addAppender(logs);
+  }
+
+  @AfterEach
+  void tearDown() {
+    syncLogger.detachAppender(logs);
+  }
+
+  @Test
+  void shouldBuildUpdateFromReadData_andReplaceOnlySyncFields() throws Exception {
+    String raw =
+        """
+        {"itemid":"7001","item_name":"旧名称","seller_id":"shop-1","price":"99.00","stock":5,
+         "status":"onsale","weight":"0.5","cate_ids":"11,22","crossedPrice":"199.00",
+         "costPrice":"10.50","minPrice":1,"maxPrice":200,"merchant_code":"MC-1","plu_code":"PLU-1",
+         "itemComment":"分享","free_delivery":1,"remote_free_delivery":0,
+         "itemTemplateInfo":{"template_id":123},
+         "imgs":["http://img.example/a.jpg","https://img.example/b.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4},{"deliveryId":8}],
+         "deliveryTime":{"deliveryTimeType":0,"payBefore":18,"afterPayDeliveryAt":86400000},
+         "tempAttr":true,
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"99.00","stock":2,"costPrice":"10.00"}],
+         "shopPropertyDOS":[{"propertyId":7,"propertyValues":[{"propertyValueId":70,"selected":1}]}]}
+        """;
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+
+    RemoteItem current = service.probe(1L, "7001").orElseThrow();
+    service.update(
+        current,
+        new ItemValues(
+            "新名称",
+            List.of("https://img.example/c.jpg"),
+            new BigDecimal("88.00"),
+            false,
+            List.of(new SkuValue(9001L, new BigDecimal("77.00"), 9))));
+
+    ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), captor.capture());
+    UpdateItemRequest request = captor.getValue();
+    assertThat(request.itemId()).isEqualTo(7001L);
+    assertThat(request.itemName()).isEqualTo("新名称");
+    assertThat(request.price()).isEqualTo("88.00");
+    assertThat(request.weight()).isEqualTo("0.5");
+    assertThat(request.status()).isEqualTo(2);
+    assertThat(request.categoryIds()).isEqualTo("11,22");
+    assertThat(request.crossedPrice()).isEqualTo("199.00");
+    assertThat(request.costPrice()).isEqualByComparingTo("10.50");
+    assertThat(request.minPrice()).isEqualByComparingTo("1");
+    assertThat(request.maxPrice()).isEqualByComparingTo("200");
+    assertThat(request.merchantCode()).isEqualTo("MC-1");
+    assertThat(request.pluCode()).isEqualTo("PLU-1");
+    assertThat(request.itemComment()).isEqualTo("分享");
+    assertThat(request.freeDelivery()).isTrue();
+    assertThat(request.remoteFreeDelivery()).isFalse();
+    assertThat(request.expressFeeTemplateId()).isEqualTo(123L);
+    assertThat(request.deliveryTypes()).containsExactly(4, 8);
+    assertThat(request.deliveryTime()).isNotNull();
+    assertThat(request.deliveryTime().deliveryTimeType()).isZero();
+    assertThat(request.deliveryTime().payBefore()).isEqualTo(18);
+    assertThat(request.images())
+        .singleElement()
+        .satisfies(
+            image -> {
+              assertThat(image.url()).isEqualTo("https://img.example/c.jpg");
+              assertThat(image.title()).isEmpty();
+            });
+    assertThat(request.attributes())
+        .singleElement()
+        .satisfies(group -> assertThat(group.title()).isEqualTo("颜色"));
+    assertThat(request.skus())
+        .singleElement()
+        .satisfies(
+            sku -> {
+              assertThat(sku.skuId()).isEqualTo(9001L);
+              assertThat(sku.price()).isEqualByComparingTo("77.00");
+              assertThat(sku.stock()).isEqualTo(9);
+              assertThat(sku.attributeIds()).containsExactly(101L);
+              assertThat(sku.costPrice()).isEqualByComparingTo("10.00");
+            });
+    assertThat(request.shopProperties())
+        .singleElement()
+        .satisfies(
+            property -> {
+              assertThat(property.propertyId()).isEqualTo(7L);
+              assertThat(property.propertyValues().getFirst().propertyValueId()).isEqualTo(70L);
+            });
+    String body = json.writeValueAsString(request);
+    assertThat(body).contains("\"shopPropertyDOS\"");
+    assertThat(body).doesNotContain("\"shopProperties\"");
+  }
+
+  @Test
+  void shouldEchoWholeSkuList_whenCallerSetsNoSkuValues() throws Exception {
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+    service.update(
+        current,
+        new ItemValues("新名称", List.of("https://img.example/c.jpg"), null, true, List.of()));
+
+    ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), captor.capture());
+    assertThat(captor.getValue().skus()).hasSize(2);
+    assertThat(captor.getValue().skus().get(1).skuId()).isEqualTo(9002L);
+    assertThat(captor.getValue().skus().get(1).price()).isEqualByComparingTo("25.00");
+    assertThat(captor.getValue().skus().get(1).stock()).isEqualTo(4);
+    assertThat(captor.getValue().skus().get(1).attributeIds()).containsExactly(102L, 202L);
+    assertThat(captor.getValue().price()).isNull();
+    assertThat(captor.getValue().status()).isEqualTo(1);
+  }
+
+  @Test
+  void shouldOmitUnreadableFields_withoutFailing() throws Exception {
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(minimalItemJson())));
+
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+    service.update(
+        current,
+        new ItemValues("新名称", List.of("https://img.example/c.jpg"), null, true, List.of()));
+
+    ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), captor.capture());
+    String body = json.writeValueAsString(captor.getValue());
+    assertThat(body).doesNotContain("crossedPrice");
+    assertThat(body).doesNotContain("\"weight\"");
+    assertThat(body).doesNotContain("merchantCode");
+    assertThat(body).doesNotContain("pluCode");
+    assertThat(body).doesNotContain("itemComment");
+    assertThat(body).doesNotContain("freeDelivery");
+    assertThat(body).doesNotContain("expressFeeTemplateId");
+    assertThat(body).doesNotContain("deliveryTime");
+    assertThat(body).doesNotContain("attrList");
+    assertThat(body).doesNotContain("shopPropertyDOS");
+    assertThat(body).doesNotContain("\"skus\"");
+    assertThat(body).contains("\"itemDeliveryList\":[4]");
+  }
+
+  @Test
+  void shouldSendExplicitStatus_fromSystemValue() throws Exception {
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(minimalItemJson())));
+
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+    service.update(
+        current,
+        new ItemValues("新名称", List.of("https://img.example/c.jpg"), null, false, List.of()));
+
+    ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), captor.capture());
+    assertThat(captor.getValue().status()).isEqualTo(2);
+  }
+
+  @Test
+  void shouldReadTypedSkuFields_withAttributeNamesAndValues() throws Exception {
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThat(current.itemId()).isEqualTo("7002");
+    assertThat(current.shopId()).isEqualTo(1L);
+    assertThat(current.sellerConfirmed()).isTrue();
+    assertThat(current.onSale()).isTrue();
+    assertThat(current.stock()).isEqualTo(7);
+    RemoteSku sku = current.skus().getFirst();
+    assertThat(sku.skuId()).isEqualTo(9001L);
+    assertThat(sku.attributeIds()).containsExactly(101L, 201L);
+    assertThat(sku.attributes())
+        .extracting(ItemAttribute::name, ItemAttribute::value)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple("颜色", "红色"),
+            org.assertj.core.groups.Tuple.tuple("尺寸", "S"));
+    assertThat(sku.price()).isEqualByComparingTo("20.00");
+    assertThat(sku.stock()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldSetStockThroughStockUpdate_whenItemHasNoSkus() {
+    service.updateStock(1L, "7003", 12);
+
+    ArgumentCaptor<ItemStockUpdateRequest> captor =
+        ArgumentCaptor.forClass(ItemStockUpdateRequest.class);
+    verify(weidian).updateItemStock(eq(1L), captor.capture());
+    assertThat(captor.getValue().type()).isEqualTo("set");
+    assertThat(captor.getValue().items())
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.itemId()).isEqualTo("7003");
+              assertThat(item.stock()).isEqualTo(12);
+              assertThat(item.skuId()).isNull();
+            });
+    assertThat(json.writeValueAsString(captor.getValue())).doesNotContain("item_sku_id");
+  }
+
+  @Test
+  void shouldAddSkuWithTargetItemsOwnAttributeIds() throws Exception {
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    service.addSku(
+        current,
+        new SkuAddition(
+            List.of(new ItemAttribute("颜色", "蓝色"), new ItemAttribute("尺寸", "M")),
+            new BigDecimal("25.00"),
+            4));
+
+    ArgumentCaptor<AddItemSkuRequest> captor = ArgumentCaptor.forClass(AddItemSkuRequest.class);
+    verify(weidian).addItemSku(eq(1L), captor.capture());
+    AddItemSkuRequest request = captor.getValue();
+    assertThat(request.itemId()).isEqualTo("7002");
+    assertThat(request.attributes())
+        .extracting(com.tcrm.admin.integration.api.WeidianBusinessApi.SkuAttribute::title)
+        .containsExactly("颜色", "尺寸");
+    assertThat(request.skus())
+        .singleElement()
+        .satisfies(
+            sku -> {
+              assertThat(sku.title()).isEqualTo("蓝色 ; M");
+              assertThat(sku.price()).isEqualTo("25.00");
+              assertThat(sku.stock()).isEqualTo("4");
+              assertThat(sku.attributeIds()).containsExactly(102L, 202L);
+            });
+  }
+
+  @Test
+  void shouldRefuseAddSku_whenTargetItemLacksTheAttributeValue() throws Exception {
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.addSku(
+                    current,
+                    new SkuAddition(
+                        List.of(new ItemAttribute("颜色", "绿色")), new BigDecimal("25.00"), 4)))
+        .isInstanceOf(BusinessException.class)
+        .satisfies(
+            error ->
+                assertThat(((BusinessException) error).getMessage())
+                    .isEqualTo(WeidianItemSyncService.ATTRIBUTE_MISSING + "颜色=绿色"));
+    verify(weidian, never()).addItemSku(anyLong(), any());
+  }
+
+  @Test
+  void shouldDeleteSkuById() {
+    service.deleteSku(1L, "7002", 9002L);
+
+    ArgumentCaptor<DeleteItemSkuRequest> captor =
+        ArgumentCaptor.forClass(DeleteItemSkuRequest.class);
+    verify(weidian).deleteItemSku(eq(1L), captor.capture());
+    assertThat(captor.getValue().itemId()).isEqualTo("7002");
+    assertThat(captor.getValue().skuIds()).containsExactly("9002");
+  }
+
+  @Test
+  void shouldReturnEmpty_whenWeidianReportsTheItemMissing() {
+    when(weidian.item(anyLong(), any())).thenThrow(new WeidianApiException(20025, "商品不存在", false));
+
+    assertThat(service.probe(1L, "404")).isEmpty();
+  }
+
+  @Test
+  void shouldKeepWeidianError_whenProbeFails() {
+    when(weidian.item(anyLong(), any()))
+        .thenThrow(new WeidianApiException(50001, "Weidian API error 50001", false));
+
+    assertThatThrownBy(() -> service.probe(1L, "7001"))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class, error -> assertThat(error.statusCode()).isEqualTo(50001));
+  }
+
+  @Test
+  void shouldKeepTransportError_whenProbeFails() {
+    when(weidian.item(anyLong(), any())).thenThrow(new WeidianTransportException(true));
+
+    assertThatThrownBy(() -> service.probe(1L, "7001"))
+        .isInstanceOf(WeidianTransportException.class);
+  }
+
+  @Test
+  void shouldNotConfirmSeller_andRefuseUpdate_whenSellerIdDiffers() throws Exception {
+    when(weidian.item(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(withSeller(minimalItemJson(), "other-seller"))));
+
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+
+    assertThat(current.sellerConfirmed()).isFalse();
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新名称", List.of("https://img.example/c.jpg"), null, true, List.of())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error -> {
+              assertThat(error.getErrorCode()).isEqualTo(ErrorCode.WEIDIAN_API_FAILED);
+              assertThat(error.getMessage()).isEqualTo(WeidianItemSyncService.NOT_OWNED);
+            });
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldFailUpdateBeforeCallingWeidian_whenDeliveryMethodsAreMissing() throws Exception {
+    when(weidian.item(eq(1L), any()))
+        .thenReturn(
+            parser.item(
+                json.readTree(
+                    """
+                    {"itemid":"7004","item_name":"无配送","seller_id":"shop-1","price":"9.00",
+                     "status":"onsale","imgs":["https://img.example/a.jpg"]}
+                    """)));
+
+    RemoteItem current = service.probe(1L, "7004").orElseThrow();
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新名称", List.of("https://img.example/c.jpg"), null, true, List.of())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage()).isEqualTo(WeidianItemSyncService.DELIVERY_MISSING));
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldLogFieldNamesAndSkuIds_withoutFieldValues() throws Exception {
+    String raw =
+        """
+        {"itemid":"7002","item_name":"VALUES_MUST_NOT_APPEAR","seller_id":"shop-1",
+         "price":"123.45","stock":7,"status":"onsale",
+         "imgs":["https://img.example/secret-image.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "tempAttr":true,
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3}]}
+        """;
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+
+    service.probe(1L, "7002");
+
+    String logged =
+        logs.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", String::concat);
+    assertThat(logged).contains("vdian.item.get");
+    assertThat(logged).contains("fields=[");
+    assertThat(logged).contains("skus=[9001:101]");
+    assertThat(logged).doesNotContain("VALUES_MUST_NOT_APPEAR");
+    assertThat(logged).doesNotContain("123.45");
+    assertThat(logged).doesNotContain("secret-image.jpg");
+    assertThat(logged).doesNotContain("红色");
+  }
+
+  @Test
+  void shouldRejectUnknownSkuValue_withoutCallingWeidian() throws Exception {
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新名称",
+                        List.of("https://img.example/c.jpg"),
+                        null,
+                        true,
+                        List.of(new SkuValue(9999L, new BigDecimal("1.00"), 1)))))
+        .isInstanceOf(IllegalArgumentException.class);
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldKeepEmptyShareText_whenWeidianReturnedIt() throws Exception {
+    String raw =
+        """
+        {"itemid":"7005","item_name":"分享文案为空","seller_id":"shop-1","price":"9.00",
+         "status":"onsale","itemComment":"",
+         "imgs":["https://img.example/a.jpg"],"itemDeliveryDTOs":[{"deliveryId":4}]}
+        """;
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+
+    RemoteItem current = service.probe(1L, "7005").orElseThrow();
+    service.update(
+        current,
+        new ItemValues("新名称", List.of("https://img.example/a.jpg"), null, true, List.of()));
+
+    ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), captor.capture());
+    assertThat(captor.getValue().itemComment()).isEmpty();
+    assertThat(json.writeValueAsString(captor.getValue())).contains("\"itemComment\":\"\"");
+  }
+
+  @Test
+  void shouldRejectMissingRequiredValues_withoutCallingWeidian() throws Exception {
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(minimalItemJson())));
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        " ", List.of("https://img.example/a.jpg"), null, true, List.of())))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(
+            () -> service.update(current, new ItemValues("新名称", List.of(), null, true, List.of())))
+        .isInstanceOf(IllegalArgumentException.class);
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldRejectUpdate_whenAReadSkuHasNoId() throws Exception {
+    String raw =
+        """
+        {"itemid":"7006","item_name":"型号缺 ID","seller_id":"shop-1","price":"20.00","stock":3,
+         "status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
+         "skus":[{"attr_ids":"101","price":"20.00","stock":3}]}
+        """;
+    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7006").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新名称", List.of("https://img.example/a.jpg"), null, true, List.of())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage()).isEqualTo(WeidianItemSyncService.SKU_ID_MISSING));
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  private static String minimalItemJson() {
+    return """
+        {"itemid":"7003","item_name":"旧名称","seller_id":"shop-1","price":"9.00","stock":4,
+         "status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}]}
+        """;
+  }
+
+  private static String skuItemJson() {
+    return """
+        {"itemid":"7002","item_name":"旧名称","seller_id":"shop-1","price":"20.00","stock":7,
+         "status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "attrList":[
+           {"attrTitle":"颜色","attrValues":[
+             {"attrId":101,"attrValue":"红色"},{"attrId":102,"attrValue":"蓝色"}]},
+           {"attrTitle":"尺寸","attrValues":[
+             {"attrId":201,"attrValue":"S"},{"attrId":202,"attrValue":"M"}]}],
+         "skus":[
+           {"id":"9001","attr_ids":"101-201","price":"20.00","stock":3},
+           {"id":"9002","attr_ids":"102-202","price":"25.00","stock":4}]}
+        """;
+  }
+
+  private String withSeller(String raw, String seller) throws Exception {
+    JsonNode node = json.readTree(raw);
+    ((tools.jackson.databind.node.ObjectNode) node).put("seller_id", seller);
+    return node.toString();
+  }
+}

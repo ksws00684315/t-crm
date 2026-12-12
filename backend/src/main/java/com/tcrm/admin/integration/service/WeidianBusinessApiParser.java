@@ -266,6 +266,16 @@ public class WeidianBusinessApiParser {
     return new WeidianBusinessApi.ItemOperationResponse(result, result);
   }
 
+  /**
+   * Parses vdian.item.update (doc 232). A success envelope may arrive without a result and the item
+   * URL or status may be missing; both stay null instead of failing the sync detail.
+   */
+  public WeidianBusinessApi.UpdateItemResponse updateItem(JsonNode raw) {
+    JsonNode result = innerResult(raw, "url");
+    return new WeidianBusinessApi.UpdateItemResponse(
+        text(result, "url"), integer(result, "status"), raw);
+  }
+
   private static String text(JsonNode node, String field) {
     JsonNode value = node == null ? null : node.get(field);
     return value == null || value.isNull() ? null : value.asString();

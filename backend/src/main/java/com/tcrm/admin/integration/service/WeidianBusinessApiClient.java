@@ -14,6 +14,9 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
   private static final Set<Integer> UNAVAILABLE_STATUS_CODES =
       Set.of(10000, 10001, 10002, 10004, 10005);
 
+  /** Weidian's per-IP and per-user request frequency limits (doc 146, codes 10004 and 10005). */
+  private static final Set<Integer> RATE_LIMIT_STATUS_CODES = Set.of(10004, 10005);
+
   /** The shop's authorization or token is unusable until it is authorized again. */
   private static final Set<Integer> AUTH_STATUS_CODES = Set.of(10013, 10016, 10021, 10023, 10026);
 
@@ -90,11 +93,54 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
     return parser.itemOperation(call(shopId, "vdian.item.delete", "1.0", request));
   }
 
+  @Override
+  public UpdateItemResponse updateItem(long shopId, UpdateItemRequest request) {
+    return parser.updateItem(writeCall(shopId, "vdian.item.update", "1.5", request));
+  }
+
+  @Override
+  public ItemOperationResponse updateItemStock(long shopId, ItemStockUpdateRequest request) {
+    return parser.itemOperation(writeCall(shopId, "vdian.item.stock.update", "1.0", request));
+  }
+
+  @Override
+  public ItemOperationResponse addItemSku(long shopId, AddItemSkuRequest request) {
+    return parser.itemOperation(writeCall(shopId, "vdian.item.sku.add", "1.1", request));
+  }
+
+  @Override
+  public ItemOperationResponse deleteItemSku(long shopId, DeleteItemSkuRequest request) {
+    return parser.itemOperation(writeCall(shopId, "vdian.item.sku.delete", "1.1", request));
+  }
+
   private JsonNode call(long shopId, String method, String version, Object request) {
     try {
       return client.call(shopId, method, version, request);
     } catch (WeidianApiException error) {
       throw shopWide(error);
+    }
+  }
+
+  /**
+   * Calls a write method for the source-product sync (task 166).
+   *
+   * <p>Unlike {@link #call}, these four methods keep Weidian's own failure types so the sync worker
+   * can decide between a backoff retry and a failed detail (ADR-041 §4). Two cases differ: a
+   * frequency-limit error is marked retryable even after the client's own retries are used up, and
+   * a success envelope without a {@code result} (doc 108's response example has none) returns
+   * {@code null} instead of failing the call.
+   */
+  private JsonNode writeCall(long shopId, String method, String version, Object request) {
+    try {
+      return client.call(shopId, method, version, request);
+    } catch (WeidianApiException error) {
+      if (error.statusCode() == WeidianApiException.MISSING_RESULT) {
+        return null;
+      }
+      if (RATE_LIMIT_STATUS_CODES.contains(error.statusCode())) {
+        throw new WeidianApiException(error.statusCode(), error.getMessage(), true);
+      }
+      throw error;
     }
   }
 
