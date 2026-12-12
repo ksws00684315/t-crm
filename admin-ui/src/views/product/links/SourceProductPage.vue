@@ -32,6 +32,21 @@ const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const detail = ref<SourceProduct | null>(null);
 const inventory = ref<Awaited<ReturnType<typeof getSourceInventory>>>(null);
+const modelType = computed(() => {
+  if (!inventory.value) return undefined;
+  return inventory.value.variants.length || inventory.value.categories?.length
+    ? "multiple"
+    : "single";
+});
+const hasVariantOptions = computed(() => {
+  const variants = inventory.value?.variants;
+  const categories = inventory.value?.categories;
+  return Boolean(
+    categories?.length &&
+    variants?.length &&
+    variants.every(row => row.options?.length === categories.length && row.options.every(Boolean))
+  );
+});
 const gallery = computed(() => inventory.value?.images?.slice(0, 15) ?? []);
 const blocks = ref<Awaited<ReturnType<typeof getSourceDetailBlocks>>>(null);
 const remoteLoading = ref(false);
@@ -279,8 +294,7 @@ onMounted(loadDetail);
             <el-image v-if="previewUrl" :src="previewUrl" fit="contain" class="main-image" />
             <el-icon v-else class="main-image main-image--empty"><Picture /></el-icon>
             <div class="link-basic__name">
-              <span>{{ t("productLinks.title") }}</span
-              ><strong>{{ productName }}</strong>
+              <span>{{ t("productLinks.title") }}</span><strong>{{ productName }}</strong>
             </div>
           </div>
         </el-card>
@@ -289,29 +303,54 @@ onMounted(loadDetail);
           <template #header
             ><h2>{{ t("productLinks.modelPricing") }}</h2></template
           >
-          <el-descriptions :column="1">
-            <el-descriptions-item :label="t('productLinks.modelType')">
-              {{
-                inventory
-                  ? t(
-                      inventory.variants.length || inventory.categories?.length
-                        ? "productLinks.multilevel"
-                        : "productLinks.singleModel"
-                    )
-                  : "—"
-              }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('productLinks.modelCategory')">
-              {{ inventory?.categories?.join(" / ") || "—" }}
-            </el-descriptions-item>
-          </el-descriptions>
+          <el-form label-position="left" label-width="112px">
+            <el-form-item :label="t('productLinks.modelType')">
+              <el-radio-group :model-value="modelType" disabled>
+                <el-radio value="single">{{ t("productLinks.singleModel") }}</el-radio>
+                <el-radio value="multiple">{{ t("productLinks.multilevel") }}</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-form>
           <h3>{{ t("productLinks.priceAndStock") }}</h3>
-          <el-table v-if="inventory?.variants.length" :data="inventory.variants">
-            <el-table-column prop="name" :label="t('productLinks.variantName')" />
-            <el-table-column :label="t('productLinks.price')">
-              <template #default="{ row }">{{ formatAmountWithCurrency(row.price) }}</template>
+          <p class="gallery-hint">{{ t("productLinks.variantReadOnly") }}</p>
+          <el-table v-if="inventory?.variants.length" :data="inventory.variants" stripe>
+            <template v-if="hasVariantOptions">
+              <el-table-column
+                v-for="(category, index) in inventory.categories"
+                :key="index"
+                :label="category"
+                min-width="104"
+              >
+                <template #default="{ row }">{{ row.options[index] }}</template>
+              </el-table-column>
+            </template>
+            <el-table-column
+              v-else
+              prop="name"
+              :label="t('productLinks.variantName')"
+              min-width="158"
+            />
+            <el-table-column :label="t('productLinks.variantImage')" width="100">
+              <template #default="{ row }">
+                <el-image
+                  v-if="row.imageUrl"
+                  :src="row.imageUrl"
+                  :preview-src-list="[row.imageUrl]"
+                  preview-teleported
+                  fit="cover"
+                  class="variant-image"
+                />
+                <span v-else>—</span>
+              </template>
             </el-table-column>
-            <el-table-column prop="stock" :label="t('productLinks.stock')" />
+            <el-table-column :label="t('productLinks.price')" min-width="120" align="right">
+              <template #default="{ row }">{{
+                formatAmountWithCurrency(row.price, detail?.priceCurrency)
+              }}</template>
+            </el-table-column>
+            <el-table-column :label="t('productLinks.stock')" min-width="92" align="right">
+              <template #default="{ row }">{{ row.stock ?? "—" }}</template>
+            </el-table-column>
           </el-table>
           <el-descriptions v-else :column="2">
             <el-descriptions-item :label="t('productLinks.price')">{{
@@ -509,6 +548,13 @@ onMounted(loadDetail);
   flex: none;
   border-radius: var(--tcrm-radius-tag);
 }
+.variant-image {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  vertical-align: middle;
+}
+
 .gallery-hint {
   color: var(--tcrm-color-text-secondary);
 }

@@ -17,5 +17,6 @@ public interface ProductInventoryApi {
 
   record DetailBlock(String text, String imageUrl) {}
 
-  record Variant(String name, String price, Integer stock, String code) {}
+  record Variant(
+      String name, String price, Integer stock, String code, List<String> options, String imageUrl) {}
 }

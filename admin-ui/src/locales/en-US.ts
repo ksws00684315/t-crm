@@ -840,6 +840,8 @@ const enUS: MessageSchema = {
     modelType: "Model type",
     modelCategory: "Variant categories",
     singleModel: "Single model",
+    variantImage: "Image",
+    variantReadOnly: "Model, price and stock are read-only Weidian data.",
     multilevel: "Multiple variants",
     priceAndStock: "Price and stock",
     graphicDetail: "Product description",

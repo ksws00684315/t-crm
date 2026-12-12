@@ -250,7 +250,7 @@ class WeidianItemCopyServiceTest {
                 "1",
                 json.readTree(
                     """
-                    {"attrList":[{"attrTitle":"Color","attrValues":[{"attrId":42,"attrValue":"White"}]}],
+                    {"attrList":[{"attrTitle":"Color","attrValues":[{"attrId":42,"attrValue":"White","img":"http://img.example.com/white.png"}]}],
                      "skus":[{"attr_ids":"42","price":"12.50","stock":3,"merchantCode":"A1"}]}
                     """)));
     var result = service.read(3L, "7");
@@ -261,6 +261,8 @@ class WeidianItemCopyServiceTest {
             variant -> {
               assertThat(variant.name()).isEqualTo("White");
               assertThat(variant.code()).isEqualTo("A1");
+              assertThat(variant.options()).containsExactly("White");
+              assertThat(variant.imageUrl()).isEqualTo("https://img.example.com/white.png");
             });
     assertThat(service.read(3L, "8")).isNull();
   }

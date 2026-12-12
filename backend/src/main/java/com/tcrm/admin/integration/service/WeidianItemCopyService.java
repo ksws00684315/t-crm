@@ -29,6 +29,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -151,11 +152,17 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
         || !sellerConfirmed(shopId, item.sellerId())) {
       return null;
     }
+    var groups = attributes(item.raw());
     var names = new HashMap<Long, String>();
-    for (AttributeGroup group : attributes(item.raw())) {
+    var optionImages = new HashMap<Long, String>();
+    for (AttributeGroup group : groups) {
       for (AttributeValue attribute : group.values()) {
         if (attribute.id() != null && attribute.value() != null) {
           names.put(attribute.id(), attribute.value());
+          if (attribute.image() != null) {
+            String url = httpsUrl(attribute.image());
+            if (url.startsWith("https://")) optionImages.put(attribute.id(), url);
+          }
         }
       }
     }
@@ -175,9 +182,33 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
         if (code == null) {
           code = text(sku, "merchant_code");
         }
+        List<Long> selectedIds = ids == null ? List.of() : ids;
+        var options =
+            groups.stream()
+                .filter(group -> group.title() != null && !group.title().isBlank())
+                .map(
+                    group ->
+                        group.values().stream()
+                            .filter(value -> value.id() != null && selectedIds.contains(value.id()))
+                            .map(AttributeValue::value)
+                            .filter(Objects::nonNull)
+                            .findFirst()
+                            .orElse(""))
+                .toList();
+        String imageUrl =
+            selectedIds.stream()
+                .map(optionImages::get)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
         variants.add(
             new Variant(
-                title, price == null ? null : price.toPlainString(), intVal(sku, "stock"), code));
+                title,
+                price == null ? null : price.toPlainString(),
+                intVal(sku, "stock"),
+                code,
+                options,
+                imageUrl));
       }
     }
     Long stock = item.stock() == null ? null : item.stock().longValue();
@@ -187,7 +218,7 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
       stock = variants.stream().mapToLong(Variant::stock).sum();
     }
     var categories =
-        attributes(item.raw()).stream()
+        groups.stream()
             .map(AttributeGroup::title)
             .filter(title -> title != null && !title.isBlank())
             .toList();

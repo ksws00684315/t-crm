@@ -43,6 +43,8 @@ export interface ProductInventory {
     price: string | null;
     stock: number | null;
     code: string | null;
+    options?: string[];
+    imageUrl?: string | null;
   }>;
 }
 
