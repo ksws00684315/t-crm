@@ -352,9 +352,13 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
       if (sku.skuId() == null) {
         throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, SKU_ID_MISSING, null);
       }
-      requireSkuAttributes(sku, attrListIds);
       currentIds.add(sku.skuId());
       SkuValue value = desired.get(sku.skuId());
+      // A SKU the system changes must have a verifiable combination; an untouched read SKU is
+      // echoed exactly as Weidian returned it, even when its attrList cannot name every id.
+      if (value != null) {
+        requireSkuAttributes(sku, attrListIds);
+      }
       out.add(
           new UpdateItemSku(
               sku.skuId(),
@@ -374,8 +378,9 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   /**
-   * The update echoes each read SKU's {@code attrIds}, so they must be the target item's own ids: a
-   * missing attrList or an id that it does not define would send an unverifiable combination.
+   * The update echoes each read SKU's {@code attrIds}, so a SKU whose price or stock the system
+   * changes must carry ids the target item itself defines; a missing attrList or an unknown id
+   * would write an unverifiable combination.
    */
   private static void requireSkuAttributes(ParsedSku sku, Set<Long> attrListIds) {
     if (attrListIds.isEmpty()) {

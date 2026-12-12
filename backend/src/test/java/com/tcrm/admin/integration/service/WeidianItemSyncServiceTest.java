@@ -604,7 +604,11 @@ class WeidianItemSyncServiceTest {
                 service.update(
                     current,
                     new ItemValues(
-                        "新名称", List.of("https://img.example/a.jpg"), null, true, List.of())))
+                        "新名称",
+                        List.of("https://img.example/a.jpg"),
+                        null,
+                        true,
+                        List.of(new SkuValue(9001L, new BigDecimal("21.00"), 4)))))
         .isInstanceOfSatisfying(
             BusinessException.class,
             error ->
@@ -631,7 +635,11 @@ class WeidianItemSyncServiceTest {
                 service.update(
                     current,
                     new ItemValues(
-                        "新名称", List.of("https://img.example/a.jpg"), null, true, List.of())))
+                        "新名称",
+                        List.of("https://img.example/a.jpg"),
+                        null,
+                        true,
+                        List.of(new SkuValue(9001L, new BigDecimal("21.00"), 4)))))
         .isInstanceOfSatisfying(
             BusinessException.class,
             error ->
@@ -657,7 +665,11 @@ class WeidianItemSyncServiceTest {
                 service.update(
                     current,
                     new ItemValues(
-                        "新名称", List.of("https://img.example/a.jpg"), null, true, List.of())))
+                        "新名称",
+                        List.of("https://img.example/a.jpg"),
+                        null,
+                        true,
+                        List.of(new SkuValue(9001L, new BigDecimal("21.00"), 4)))))
         .isInstanceOfSatisfying(
             BusinessException.class,
             error ->
