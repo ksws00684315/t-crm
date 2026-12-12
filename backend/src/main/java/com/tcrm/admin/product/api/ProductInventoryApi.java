@@ -6,7 +6,11 @@ import java.util.List;
 public interface ProductInventoryApi {
   Inventory read(long shopId, String itemId);
 
-  record Inventory(Long stock, List<Variant> variants) {}
+  List<DetailBlock> detail(long shopId, String itemId);
+
+  record Inventory(Long stock, List<Variant> variants, List<String> categories) {}
+
+  record DetailBlock(String text, String imageUrl) {}
 
   record Variant(String name, String price, Integer stock, String code) {}
 }

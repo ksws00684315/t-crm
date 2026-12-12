@@ -159,13 +159,25 @@ export const routes: RouteRecordRaw[] = [
             component: () => import("@/views/product/links/SourceProductPage.vue"),
             props: route => ({
               productId: String(route.params.id),
-              startInEdit: route.query.edit === "1"
+              startInEdit: false
             }),
             meta: {
               title: "productLinks.detailTitle",
               permission: "product:view",
               hideInMenu: true,
               noTab: true
+            }
+          },
+          {
+            path: "links/:id/edit",
+            name: "ProductLinkEdit",
+            component: () => import("@/views/product/links/SourceProductPage.vue"),
+            props: route => ({ productId: String(route.params.id), startInEdit: true }),
+            meta: {
+              title: "productLinks.editTitle",
+              permission: "product:edit",
+              hideInMenu: true,
+              componentName: "SourceProductPage"
             }
           },
           {

@@ -8,6 +8,7 @@ import { listKolItems } from "@/api/product/kol-item";
 import {
   deleteSourceProduct,
   editSourceProduct,
+  getSourceDetailBlocks,
   getSourceInventory,
   getSourceProduct,
   listSourceProducts,
@@ -62,6 +63,12 @@ async function openPage(permissions: string[]) {
     routes: [
       { path: "/product/links", name: "ProductLinks", component: LinksPage },
       {
+        path: "/product/links/:id/edit",
+        name: "ProductLinkEdit",
+        component: SourceProductPage,
+        props: route => ({ productId: String(route.params.id), startInEdit: true })
+      },
+      {
         path: "/product/links/:id",
         name: "ProductLinkDetail",
         component: SourceProductPage,
@@ -101,6 +108,7 @@ describe("Link management", () => {
       stock: "5",
       variants: [{ name: "白色 / M", price: "12.00", stock: 5, code: "SKU-1" }]
     });
+    vi.mocked(getSourceDetailBlocks).mockResolvedValue([{ text: "测试详情", imageUrl: null }]);
     vi.mocked(getSourceProduct).mockResolvedValue(product);
     vi.mocked(listKolItems).mockResolvedValue({ items: [], page: 1, size: 10, total: "0" });
     vi.mocked(editSourceProduct).mockResolvedValue(null);
@@ -133,6 +141,9 @@ describe("Link management", () => {
     const page = await openPage(["product:view", "product:edit"]);
     await page.get('[data-test="source-product-edit"]').trigger("click");
     await flushPromises();
+    expect(page.text()).toContain("商品编辑");
+    expect(page.text()).toContain("型号/价格");
+    expect(page.text()).toContain("测试详情");
     await page.get("textarea").setValue(" 新标题 ");
     await page.get('input[placeholder="https://"]').setValue("");
     const save = page.findAll("button").find(button => button.text() === "保存");

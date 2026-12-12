@@ -146,6 +146,11 @@ public class ProductService {
     return inventory.read(product.getShopId(), product.getWeidianItemId());
   }
 
+  public java.util.List<ProductInventoryApi.DetailBlock> detailBlocks(Long id) {
+    ProductDO product = require(id);
+    return inventory.detail(product.getShopId(), product.getWeidianItemId());
+  }
+
   @Transactional(rollbackFor = Exception.class)
   public void delete(Long id) {
     ProductDO product = require(id);

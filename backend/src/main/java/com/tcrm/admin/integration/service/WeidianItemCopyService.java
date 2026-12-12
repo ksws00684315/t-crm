@@ -28,10 +28,10 @@ import com.tcrm.admin.shared.ErrorCode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -169,7 +169,7 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
                 ? text(sku, "sku_name")
                 : ids.stream()
                     .map(id -> names.getOrDefault(id, id.toString()))
-                  .collect(Collectors.joining(" / "));
+                    .collect(Collectors.joining(" / "));
         BigDecimal price = decimal(sku, "price");
         String code = text(sku, "merchantCode");
         if (code == null) {
@@ -186,7 +186,33 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
         && variants.stream().allMatch(v -> v.stock() != null)) {
       stock = variants.stream().mapToLong(Variant::stock).sum();
     }
-    return new Inventory(stock, List.copyOf(variants));
+    var categories =
+        attributes(item.raw()).stream()
+            .map(AttributeGroup::title)
+            .filter(title -> title != null && !title.isBlank())
+            .toList();
+    return new Inventory(stock, List.copyOf(variants), categories);
+  }
+
+  @Override
+  public List<DetailBlock> detail(long shopId, String itemId) {
+    Long id = parseLong(itemId);
+    if (id == null
+        || !isShopAuthorized(shopId)
+        || probe(shopId, itemId).filter(ProbedItem::sellerConfirmed).isEmpty()) {
+      return null;
+    }
+    ItemDetailResponse detail = weidian.itemDetail(shopId, new ItemDetailRequest(id));
+    return toSaveBlocks(detail).stream()
+        .filter(
+            block ->
+                Integer.valueOf(1).equals(block.type()) || Integer.valueOf(2).equals(block.type()))
+        .map(
+            block ->
+                Integer.valueOf(2).equals(block.type())
+                    ? new DetailBlock(null, block.url() == null ? null : httpsUrl(block.url()))
+                    : new DetailBlock(block.text(), null))
+        .toList();
   }
 
   @Override

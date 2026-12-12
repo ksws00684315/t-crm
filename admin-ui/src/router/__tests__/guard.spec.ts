@@ -254,6 +254,7 @@ describe("installGuard with the real route table", () => {
       ["shops", "product:view", false],
       ["links", "product:view", false],
       ["links/:id", "product:view", false],
+      ["links/:id/edit", "product:edit", false],
       ["copy-tokens", "kol:copy-token", false],
       ["tasks", "product:view", false],
       ["/system/link-templates", null, false]

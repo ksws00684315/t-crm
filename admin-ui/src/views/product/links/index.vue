@@ -88,7 +88,7 @@ function asProduct(row: object): SourceProduct {
 
 function openProduct(id: string, edit = false): void {
   refreshOnReturn = true;
-  void router.push({ name: "ProductLinkDetail", params: { id }, query: edit ? { edit: "1" } : {} });
+  void router.push({ name: edit ? "ProductLinkEdit" : "ProductLinkDetail", params: { id } });
 }
 
 function actions(row: SourceProduct): RowAction[] {

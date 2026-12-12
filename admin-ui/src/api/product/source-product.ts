@@ -34,6 +34,7 @@ export interface SourceProductQuery {
 }
 
 export interface ProductInventory {
+  categories?: string[];
   stock: string | null;
   variants: Array<{
     name: string | null;
@@ -41,6 +42,12 @@ export interface ProductInventory {
     stock: number | null;
     code: string | null;
   }>;
+}
+
+export function getSourceDetailBlocks(
+  id: string
+): Promise<Array<{ text: string | null; imageUrl: string | null }> | null> {
+  return http.request({ method: "get", url: `/product/products/${id}/detail-blocks` });
 }
 
 export function getSourceInventory(id: string): Promise<ProductInventory | null> {

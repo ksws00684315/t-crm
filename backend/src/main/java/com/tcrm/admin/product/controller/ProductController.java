@@ -49,6 +49,13 @@ public class ProductController {
     return R.ok(products.inventory(id));
   }
 
+  @GetMapping("/{id}/detail-blocks")
+  @SaCheckPermission("product:view")
+  public R<java.util.List<ProductInventoryApi.DetailBlock>> detailBlocks(
+      @PathVariable @Min(1) Long id) {
+    return R.ok(products.detailBlocks(id));
+  }
+
   @DeleteMapping("/{id}")
   @SaCheckPermission({"product:edit", "product:status"})
   @AuditLog(module = "PRODUCT", action = "Delete product record")

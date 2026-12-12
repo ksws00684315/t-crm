@@ -3,10 +3,12 @@ import { ArrowLeft, Picture } from "@element-plus/icons-vue";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { listKolItems } from "@/api/product/kol-item";
 import {
   editSourceProduct,
+  getSourceDetailBlocks,
+  getSourceInventory,
   getSourceProduct,
   type SourceProduct
 } from "@/api/product/source-product";
@@ -14,6 +16,7 @@ import type { KolItemVO } from "@/api/types";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import { useUserStore } from "@/stores/user";
+import { useTabsStore } from "@/stores/tabs";
 import { formatAmountWithCurrency, formatInstant, formatNameWithCode } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 import { productAbilities } from "@/utils/permission";
@@ -23,9 +26,14 @@ defineOptions({ name: "SourceProductPage" });
 const props = defineProps<{ productId: string; startInEdit: boolean }>();
 const { t } = useI18n();
 const router = useRouter();
+const route = useRoute();
+const tabs = useTabsStore();
 const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const detail = ref<SourceProduct | null>(null);
+const inventory = ref<Awaited<ReturnType<typeof getSourceInventory>>>(null);
+const blocks = ref<Awaited<ReturnType<typeof getSourceDetailBlocks>>>(null);
+const remoteLoading = ref(false);
 const productName = computed(() => detail.value?.name ?? "");
 const loading = ref(false);
 const detailFailed = ref(false);
@@ -78,6 +86,10 @@ const childColumns = computed<DataColumn[]>(() => [
   { key: "targetItemUrl", label: t("mapping.targetItemUrl"), minWidth: 125 }
 ]);
 
+function openEdit(): void {
+  void router.push({ name: "ProductLinkEdit", params: { id: props.productId } });
+}
+
 function beginEdit(): void {
   if (!detail.value || !canEdit.value) return;
   form.name = detail.value.name;
@@ -92,12 +104,25 @@ async function loadDetail(): Promise<void> {
   try {
     detail.value = await getSourceProduct(props.productId);
     if (props.startInEdit) beginEdit();
+    if (props.startInEdit) void loadRemote();
     void loadChildren();
   } catch (error) {
     detailFailed.value = true;
     notifyError(error);
   } finally {
     loading.value = false;
+  }
+}
+
+async function loadRemote(): Promise<void> {
+  remoteLoading.value = true;
+  try {
+    [inventory.value, blocks.value] = await Promise.all([
+      getSourceInventory(props.productId).catch(() => null),
+      getSourceDetailBlocks(props.productId).catch(() => null)
+    ]);
+  } finally {
+    remoteLoading.value = false;
   }
 }
 
@@ -127,7 +152,10 @@ async function loadChildren(): Promise<void> {
 }
 
 function goBack(): void {
-  void router.push({ name: "ProductLinks" });
+  const path = route.path;
+  void router.push({ name: "ProductLinks" }).then(failure => {
+    if (!failure && props.startInEdit) tabs.close(path);
+  });
 }
 
 function cancel(): void {
@@ -188,7 +216,7 @@ onMounted(loadDetail);
             {{ t("common.save") }}
           </el-button>
         </template>
-        <el-button v-else-if="canEdit" type="primary" @click="beginEdit">{{
+        <el-button v-else-if="canEdit" type="primary" @click="openEdit">{{
           t("common.edit")
         }}</el-button>
       </div>
@@ -201,7 +229,10 @@ onMounted(loadDetail);
     </el-result>
 
     <template v-else-if="detail">
-      <div class="link-page__grid">
+      <div
+        class="link-page__grid"
+        :class="{ 'link-page__grid--editor': route.name === 'ProductLinkEdit' }"
+      >
         <el-card shadow="never">
           <template #header
             ><h2>{{ t("productLinks.basicInfo") }}</h2></template
@@ -216,7 +247,7 @@ onMounted(loadDetail);
               <el-icon
                 v-else
                 class="main-image main-image--empty"
-                :aria-label="t('productLinks.mainImage')"
+                :aria-label="t('productLinks.productImages')"
                 ><Picture
               /></el-icon>
             </div>
@@ -238,8 +269,11 @@ onMounted(loadDetail);
                   show-word-limit
                 />
               </el-form-item>
+              <el-form-item :label="t('productLinks.productCategory')">
+                <span>{{ detail?.category || "—" }}</span>
+              </el-form-item>
               <el-form-item
-                :label="t('productLinks.imageUrl')"
+                :label="t('productLinks.productImages')"
                 prop="imageUrl"
                 :error="fieldErrors.imageUrl"
               >
@@ -262,6 +296,65 @@ onMounted(loadDetail);
               <strong>{{ productName }}</strong>
             </div>
           </div>
+        </el-card>
+
+        <el-card v-if="editing" v-loading="remoteLoading" shadow="never">
+          <template #header
+            ><h2>{{ t("productLinks.modelPricing") }}</h2></template
+          >
+          <el-descriptions :column="1">
+            <el-descriptions-item :label="t('productLinks.modelType')">
+              {{
+                inventory
+                  ? t(
+                      inventory.variants.length || inventory.categories?.length
+                        ? "productLinks.multilevel"
+                        : "productLinks.singleModel"
+                    )
+                  : "—"
+              }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('productLinks.modelCategory')">
+              {{ inventory?.categories?.join(" / ") || "—" }}
+            </el-descriptions-item>
+          </el-descriptions>
+          <h3>{{ t("productLinks.priceAndStock") }}</h3>
+          <el-table v-if="inventory?.variants.length" :data="inventory.variants">
+            <el-table-column prop="name" :label="t('productLinks.variantName')" />
+            <el-table-column :label="t('productLinks.price')">
+              <template #default="{ row }">{{ formatAmountWithCurrency(row.price) }}</template>
+            </el-table-column>
+            <el-table-column prop="stock" :label="t('productLinks.stock')" />
+          </el-table>
+          <el-descriptions v-else :column="2">
+            <el-descriptions-item :label="t('productLinks.price')">{{
+              formatAmountWithCurrency(detail?.price, detail?.priceCurrency)
+            }}</el-descriptions-item>
+            <el-descriptions-item :label="t('productLinks.stock')">{{
+              inventory?.stock ?? "—"
+            }}</el-descriptions-item>
+          </el-descriptions>
+        </el-card>
+
+        <el-card v-if="editing" v-loading="remoteLoading" shadow="never">
+          <template #header
+            ><h2>{{ t("productLinks.graphicDetail") }}</h2></template
+          >
+          <div v-if="blocks?.length" class="detail-preview">
+            <div v-for="(block, index) in blocks" :key="index">
+              <p v-if="block.text">{{ block.text }}</p>
+              <el-image
+                v-if="block.imageUrl?.startsWith('https://')"
+                :src="block.imageUrl"
+                fit="contain"
+              />
+            </div>
+          </div>
+          <el-empty
+            v-else
+            :description="t(blocks ? 'productLinks.noDetail' : 'productLinks.remoteUnavailable')"
+            :image-size="64"
+          />
         </el-card>
 
         <el-card shadow="never">
@@ -304,43 +397,38 @@ onMounted(loadDetail);
               <span v-else>—</span>
             </el-descriptions-item>
           </el-descriptions>
+          <h3>{{ t("productLinks.childLinks") }}</h3>
+          <DataTable
+            table-id="source-product-child-links"
+            plain
+            :rows="children"
+            :columns="childColumns"
+            :loading="childrenLoading"
+            :failed="childrenFailed"
+            :page="childPage"
+            :size="childSize"
+            :total="childTotal"
+            @update:page="pageChildren"
+            @update:size="resizeChildren"
+            @retry="loadChildren"
+          >
+            <template #cell-targetItemId="{ row }"
+              ><CopyText :value="(row as KolItemVO).targetItemId"
+            /></template>
+            <template #cell-targetItemUrl="{ row }">
+              <el-button
+                v-if="(row as KolItemVO).targetItemUrl"
+                link
+                type="primary"
+                @click="openChild(row)"
+              >
+                {{ t("mapping.open") }}
+              </el-button>
+              <span v-else>—</span>
+            </template>
+          </DataTable>
         </el-card>
       </div>
-
-      <el-card shadow="never">
-        <template #header
-          ><h2>{{ t("productLinks.childLinks") }}</h2></template
-        >
-        <DataTable
-          table-id="source-product-child-links"
-          plain
-          :rows="children"
-          :columns="childColumns"
-          :loading="childrenLoading"
-          :failed="childrenFailed"
-          :page="childPage"
-          :size="childSize"
-          :total="childTotal"
-          @update:page="pageChildren"
-          @update:size="resizeChildren"
-          @retry="loadChildren"
-        >
-          <template #cell-targetItemId="{ row }"
-            ><CopyText :value="(row as KolItemVO).targetItemId"
-          /></template>
-          <template #cell-targetItemUrl="{ row }">
-            <el-button
-              v-if="(row as KolItemVO).targetItemUrl"
-              link
-              type="primary"
-              @click="openChild(row)"
-            >
-              {{ t("mapping.open") }}
-            </el-button>
-            <span v-else>—</span>
-          </template>
-        </DataTable>
-      </el-card>
     </template>
   </div>
 </template>
@@ -371,6 +459,19 @@ onMounted(loadDetail);
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: var(--tcrm-space-4);
   align-items: start;
+}
+.link-page__grid--editor {
+  grid-template-columns: minmax(0, 1fr);
+}
+.detail-preview {
+  max-width: 440px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.detail-preview :deep(.el-image) {
+  display: block;
+  width: 100%;
 }
 .link-basic {
   display: grid;
