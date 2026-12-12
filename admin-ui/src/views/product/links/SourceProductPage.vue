@@ -1,0 +1,412 @@
+<script setup lang="ts">
+import { ArrowLeft, Picture } from "@element-plus/icons-vue";
+import { ElMessage, type FormInstance, type FormRules } from "element-plus";
+import { computed, onMounted, reactive, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
+import { listKolItems } from "@/api/product/kol-item";
+import {
+  editSourceProduct,
+  getSourceProduct,
+  type SourceProduct
+} from "@/api/product/source-product";
+import type { KolItemVO } from "@/api/types";
+import CopyText from "@/components/CopyText.vue";
+import DataTable, { type DataColumn } from "@/components/DataTable.vue";
+import { useUserStore } from "@/stores/user";
+import { formatAmountWithCurrency, formatInstant, formatNameWithCode } from "@/utils/format";
+import { notifyError } from "@/utils/notify";
+import { productAbilities } from "@/utils/permission";
+import { serverFieldErrors } from "@/utils/validation";
+
+defineOptions({ name: "SourceProductPage" });
+const props = defineProps<{ productId: string; startInEdit: boolean }>();
+const { t } = useI18n();
+const router = useRouter();
+const user = useUserStore();
+const canEdit = computed(() => productAbilities(user.user).canEditProduct);
+const detail = ref<SourceProduct | null>(null);
+const productName = computed(() => detail.value?.name ?? "");
+const loading = ref(false);
+const detailFailed = ref(false);
+const editing = ref(false);
+const saving = ref(false);
+const formRef = ref<FormInstance>();
+const form = reactive({ name: "", imageUrl: "" });
+const fieldErrors = ref<Record<string, string>>({});
+const children = ref<KolItemVO[]>([]);
+const childPage = ref(1);
+const childSize = ref(10);
+const childTotal = ref(0);
+const childrenLoading = ref(false);
+const childrenFailed = ref(false);
+let childRequest = 0;
+
+const IMAGE_URL = /^https:\/\/[^\s/?#]+\S*$/;
+const previewUrl = computed(() => {
+  const url = editing.value ? form.imageUrl.trim() : (detail.value?.imageUrl ?? "");
+  return IMAGE_URL.test(url) ? url : "";
+});
+
+const rules = computed<FormRules>(() => ({
+  name: [
+    { required: true, whitespace: true, message: t("productLinks.titleRequired"), trigger: "blur" }
+  ],
+  imageUrl: [
+    {
+      pattern: IMAGE_URL,
+      message: t("productLinks.imageUrlInvalid"),
+      trigger: "blur"
+    }
+  ]
+}));
+
+const sourceUrl = computed(() => {
+  const itemId = detail.value?.weidianItemId;
+  return itemId ? `https://weidian.com/item.html?itemID=${encodeURIComponent(itemId)}` : "";
+});
+
+const childColumns = computed<DataColumn[]>(() => [
+  {
+    key: "targetShopName",
+    label: t("mapping.targetShop"),
+    minWidth: 120,
+    align: "left",
+    tooltip: true
+  },
+  { key: "targetItemId", label: t("mapping.targetItemId"), minWidth: 130 },
+  { key: "targetItemUrl", label: t("mapping.targetItemUrl"), minWidth: 125 }
+]);
+
+function beginEdit(): void {
+  if (!detail.value || !canEdit.value) return;
+  form.name = detail.value.name;
+  form.imageUrl = detail.value.imageUrl ?? "";
+  fieldErrors.value = {};
+  editing.value = true;
+}
+
+async function loadDetail(): Promise<void> {
+  loading.value = true;
+  detailFailed.value = false;
+  try {
+    detail.value = await getSourceProduct(props.productId);
+    if (props.startInEdit) beginEdit();
+    void loadChildren();
+  } catch (error) {
+    detailFailed.value = true;
+    notifyError(error);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function loadChildren(): Promise<void> {
+  const request = ++childRequest;
+  childrenLoading.value = true;
+  childrenFailed.value = false;
+  try {
+    const result = await listKolItems({
+      sourceProductId: props.productId,
+      status: "ENABLED",
+      page: childPage.value,
+      size: childSize.value
+    });
+    if (request !== childRequest) return;
+    children.value = result.items;
+    childTotal.value = Number(result.total);
+  } catch (error) {
+    if (request !== childRequest) return;
+    childrenFailed.value = true;
+    children.value = [];
+    childTotal.value = 0;
+    notifyError(error);
+  } finally {
+    if (request === childRequest) childrenLoading.value = false;
+  }
+}
+
+function goBack(): void {
+  void router.push({ name: "ProductLinks" });
+}
+
+function cancel(): void {
+  if (props.startInEdit) goBack();
+  else editing.value = false;
+}
+
+function pageChildren(next: number): void {
+  childPage.value = next;
+  void loadChildren();
+}
+
+function resizeChildren(next: number): void {
+  childSize.value = next;
+  pageChildren(1);
+}
+
+function openChild(row: object): void {
+  const url = (row as KolItemVO).targetItemUrl;
+  if (url?.startsWith("https://")) window.open(url, "_blank", "noopener,noreferrer");
+}
+
+async function save(): Promise<void> {
+  if (!canEdit.value || !formRef.value || saving.value) return;
+  saving.value = true;
+  fieldErrors.value = {};
+  form.name = form.name.trim();
+  form.imageUrl = form.imageUrl.trim();
+  try {
+    if (!(await formRef.value.validate().catch(() => false))) return;
+    await editSourceProduct(props.productId, { name: form.name, imageUrl: form.imageUrl || null });
+    ElMessage.success(t("productLinks.saved"));
+    goBack();
+  } catch (error) {
+    fieldErrors.value = serverFieldErrors(error, ["name", "imageUrl"]);
+    notifyError(error);
+  } finally {
+    saving.value = false;
+  }
+}
+
+onMounted(loadDetail);
+</script>
+
+<template>
+  <div v-loading="loading" class="link-page">
+    <header class="link-header">
+      <div>
+        <el-button link type="primary" :icon="ArrowLeft" :disabled="saving" @click="goBack">
+          {{ t("productLinks.backToList") }}
+        </el-button>
+        <h1>{{ t(editing ? "productLinks.editTitle" : "productLinks.detailTitle") }}</h1>
+      </div>
+      <div v-if="detail" class="link-header__actions">
+        <template v-if="editing">
+          <el-button :disabled="saving" @click="cancel">{{ t("common.cancel") }}</el-button>
+          <el-button type="primary" :loading="saving" :disabled="!canEdit" @click="save">
+            {{ t("common.save") }}
+          </el-button>
+        </template>
+        <el-button v-else-if="canEdit" type="primary" @click="beginEdit">{{
+          t("common.edit")
+        }}</el-button>
+      </div>
+    </header>
+
+    <el-result v-if="detailFailed" icon="error" :title="t('productLinks.detailFailed')">
+      <template #extra
+        ><el-button @click="loadDetail">{{ t("productLinks.retry") }}</el-button></template
+      >
+    </el-result>
+
+    <template v-else-if="detail">
+      <div class="link-page__grid">
+        <el-card shadow="never">
+          <template #header
+            ><h2>{{ t("productLinks.basicInfo") }}</h2></template
+          >
+          <div class="link-basic">
+            <div class="link-basic__image">
+              <el-image v-if="previewUrl" :src="previewUrl" fit="contain" class="main-image">
+                <template #error
+                  ><el-icon class="main-image main-image--empty"><Picture /></el-icon
+                ></template>
+              </el-image>
+              <el-icon
+                v-else
+                class="main-image main-image--empty"
+                :aria-label="t('productLinks.mainImage')"
+                ><Picture
+              /></el-icon>
+            </div>
+            <el-form
+              v-if="editing"
+              ref="formRef"
+              :model="form"
+              :rules="rules"
+              label-position="top"
+              :disabled="saving"
+              @submit.prevent="save"
+            >
+              <el-form-item :label="t('productLinks.title')" prop="name" :error="fieldErrors.name">
+                <el-input
+                  v-model="form.name"
+                  type="textarea"
+                  :rows="2"
+                  maxlength="200"
+                  show-word-limit
+                />
+              </el-form-item>
+              <el-form-item
+                :label="t('productLinks.imageUrl')"
+                prop="imageUrl"
+                :error="fieldErrors.imageUrl"
+              >
+                <el-input
+                  v-model="form.imageUrl"
+                  maxlength="512"
+                  placeholder="https://"
+                  clearable
+                />
+              </el-form-item>
+              <el-alert
+                :title="t('productLinks.localOnly')"
+                type="info"
+                :closable="false"
+                show-icon
+              />
+            </el-form>
+            <div v-else class="link-basic__name">
+              <span>{{ t("productLinks.title") }}</span>
+              <strong>{{ productName }}</strong>
+            </div>
+          </div>
+        </el-card>
+
+        <el-card shadow="never">
+          <template #header
+            ><h2>{{ t("productLinks.catalogue") }}</h2></template
+          >
+          <el-descriptions :column="1">
+            <el-descriptions-item :label="t('productLinks.sourceShop')">
+              {{ formatNameWithCode(detail?.shopName, detail?.weidianShopId) }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('productLinks.itemId')"
+              ><CopyText :value="detail?.weidianItemId"
+            /></el-descriptions-item>
+            <el-descriptions-item :label="t('productLinks.productCode')"
+              ><CopyText :value="detail?.productCode"
+            /></el-descriptions-item>
+            <el-descriptions-item :label="t('productLinks.category')">{{
+              detail?.category || "—"
+            }}</el-descriptions-item>
+            <el-descriptions-item :label="t('productLinks.displayPrice')">{{
+              formatAmountWithCurrency(detail?.price, detail?.priceCurrency)
+            }}</el-descriptions-item>
+            <el-descriptions-item :label="t('common.status')">{{
+              t(detail?.status === 1 ? "productLinks.onSale" : "productLinks.offSale")
+            }}</el-descriptions-item>
+            <el-descriptions-item :label="t('productLinks.updatedAt')">{{
+              formatInstant(detail?.updateTime)
+            }}</el-descriptions-item>
+            <el-descriptions-item :label="t('productLinks.originalUrl')">
+              <div v-if="sourceUrl" class="source-link">
+                <el-link
+                  type="primary"
+                  :href="sourceUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >{{ t("mapping.open") }}</el-link
+                >
+                <CopyText :value="sourceUrl" />
+              </div>
+              <span v-else>—</span>
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-card>
+      </div>
+
+      <el-card shadow="never">
+        <template #header
+          ><h2>{{ t("productLinks.childLinks") }}</h2></template
+        >
+        <DataTable
+          table-id="source-product-child-links"
+          plain
+          :rows="children"
+          :columns="childColumns"
+          :loading="childrenLoading"
+          :failed="childrenFailed"
+          :page="childPage"
+          :size="childSize"
+          :total="childTotal"
+          @update:page="pageChildren"
+          @update:size="resizeChildren"
+          @retry="loadChildren"
+        >
+          <template #cell-targetItemId="{ row }"
+            ><CopyText :value="(row as KolItemVO).targetItemId"
+          /></template>
+          <template #cell-targetItemUrl="{ row }">
+            <el-button
+              v-if="(row as KolItemVO).targetItemUrl"
+              link
+              type="primary"
+              @click="openChild(row)"
+            >
+              {{ t("mapping.open") }}
+            </el-button>
+            <span v-else>—</span>
+          </template>
+        </DataTable>
+      </el-card>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.link-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tcrm-space-4);
+  min-width: 0;
+}
+.link-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--tcrm-space-3);
+}
+.link-header h1 {
+  margin: var(--tcrm-space-2) 0 0;
+}
+.link-page h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.link-page__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--tcrm-space-4);
+  align-items: start;
+}
+.link-basic {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: var(--tcrm-space-4);
+}
+.link-basic__name {
+  display: grid;
+  gap: var(--tcrm-space-2);
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.source-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tcrm-space-2);
+}
+.main-image {
+  width: 128px;
+  height: 128px;
+  border-radius: var(--tcrm-radius-tag);
+  background: var(--tcrm-color-muted);
+}
+.main-image--empty {
+  color: var(--tcrm-color-text-secondary);
+  font-size: 24px;
+}
+@media (max-width: 1100px) {
+  .link-page__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 570px) {
+  .link-basic {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

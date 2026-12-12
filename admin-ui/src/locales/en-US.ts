@@ -779,6 +779,12 @@ const enUS: MessageSchema = {
   },
   productLinks: {
     product: "Source product",
+    backToList: "Back to Link Management",
+    basicInfo: "Basic information",
+    catalogue: "Catalogue record",
+    productCode: "CRM product code",
+    category: "Category",
+    displayPrice: "Display price",
     title: "Product title",
     titleRequired: "Enter the product title",
     sourceShop: "Source shop",

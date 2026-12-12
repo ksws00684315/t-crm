@@ -1,6 +1,8 @@
-import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
+import { KeepAlive, h, type VNode } from "vue";
+import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listKolItems } from "@/api/product/kol-item";
 import { listShops } from "@/api/product/shop";
@@ -12,6 +14,7 @@ import {
 import { i18n } from "@/locales";
 import { useUserStore } from "@/stores/user";
 import LinksPage from "../index.vue";
+import SourceProductPage from "../SourceProductPage.vue";
 
 vi.mock("@/api/product/kol-item");
 vi.mock("@/api/product/shop");
@@ -51,9 +54,31 @@ async function openPage(permissions: string[]) {
     lastLoginTime: null,
     createTime: "2026-12-12T00:00:00Z"
   };
-  const wrapper = mount(LinksPage, {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/product/links", name: "ProductLinks", component: LinksPage },
+      {
+        path: "/product/links/:id",
+        name: "ProductLinkDetail",
+        component: SourceProductPage,
+        props: route => ({
+          productId: String(route.params.id),
+          startInEdit: route.query.edit === "1"
+        })
+      }
+    ]
+  });
+  await router.push("/product/links");
+  const root = {
+    render: () =>
+      h(RouterView, null, {
+        default: ({ Component }: { Component?: VNode }) => h(KeepAlive, null, () => Component)
+      })
+  };
+  const wrapper = mount(root, {
     attachTo: document.body,
-    global: { plugins: [pinia, ElementPlus, i18n] }
+    global: { plugins: [pinia, ElementPlus, i18n, router] }
   });
   await flushPromises();
   return wrapper;
@@ -99,16 +124,24 @@ describe("Link management", () => {
     const page = await openPage(["product:view", "product:edit"]);
     await page.get('[data-test="source-product-edit"]').trigger("click");
     await flushPromises();
-    const drawer = new DOMWrapper(document.body).get(".el-drawer");
-    const [title, image] = drawer.findAll("input");
-    await title.setValue(" 新标题 ");
-    await image.setValue("");
-    const save = drawer.findAll("button").find(button => button.text() === "保存");
+    await page.get("textarea").setValue(" 新标题 ");
+    await page.get('input[placeholder="https://"]').setValue("");
+    const save = page.findAll("button").find(button => button.text() === "保存");
     expect(save).toBeDefined();
     await save?.trigger("click");
     await flushPromises();
     expect(editSourceProduct).toHaveBeenCalledWith("31", { name: "新标题", imageUrl: null });
     expect(listSourceProducts).toHaveBeenCalledTimes(2);
+    page.unmount();
+  });
+
+  it("applies the off-sale status segment to the next query", async () => {
+    const page = await openPage(["product:view"]);
+    await page.get('input[value="off"]').setValue(true);
+    await flushPromises();
+    expect(listSourceProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 0, page: 1 })
+    );
     page.unmount();
   });
 });

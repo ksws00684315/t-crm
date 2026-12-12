@@ -727,6 +727,12 @@ const zhCN = {
   },
   productLinks: {
     product: "母链接商品",
+    backToList: "返回链接管理",
+    basicInfo: "基本信息",
+    catalogue: "商品档案",
+    productCode: "CRM商品编号",
+    category: "商品分类",
+    displayPrice: "展示价",
     title: "商品标题",
     titleRequired: "请输入商品标题",
     sourceShop: "来源店铺",
