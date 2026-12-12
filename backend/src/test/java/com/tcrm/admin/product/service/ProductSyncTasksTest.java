@@ -245,18 +245,26 @@ class ProductSyncTasksTest {
     ProductSyncTaskDO task = task("processing");
     ProductSyncTaskItemDO source = item("SOURCE", "processing", null, null);
     ProductSyncTaskItemDO copy = item("COPY", "pending", null, 11L);
+    // The worker may hold the source detail from an earlier load; only its id identifies it.
+    ProductSyncTaskItemDO stale = item("SOURCE", "processing", null, null);
 
     book.markConflict(
         product(),
         state,
         task,
         List.of(source, copy),
-        source,
+        stale,
         "{\"name\":\"微店名称\"}",
         "检测到双向冲突，等待运营处理");
 
     assertThat(state.getSyncStatus()).isEqualTo(ProductSyncTasks.CONFLICT);
-    verify(items, times(2)).update(isNull(), any());
+    ArgumentCaptor<Wrapper<ProductSyncTaskItemDO>> updates = ArgumentCaptor.forClass(Wrapper.class);
+    verify(items, times(2)).update(isNull(), updates.capture());
+    assertThat(
+            updates.getAllValues().stream()
+                .map(row -> ((LambdaUpdateWrapper<?>) row).getParamNameValuePairs().values())
+                .toList())
+        .anySatisfy(values -> assertThat(values).contains("{\"name\":\"微店名称\"}"));
     assertThat(capturedTaskUpdate().getParamNameValuePairs().values())
         .contains(ProductSyncTasks.TASK_CONFLICT);
   }

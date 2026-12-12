@@ -334,19 +334,31 @@ class ProductSyncTasks {
       String weidianSnapshot,
       String reason) {
     Instant now = Instant.now();
+    // The caller may hold the source detail from an earlier load, so match by id, never by
+    // reference: otherwise the source row would miss its remote_snapshot.
+    Long sourceId = source == null ? null : source.getId();
+    if (sourceId == null) {
+      sourceId =
+          details.stream()
+              .filter(row -> SOURCE.equals(row.getTargetType()))
+              .map(ProductSyncTaskItemDO::getId)
+              .findFirst()
+              .orElse(null);
+    }
     for (ProductSyncTaskItemDO row : details) {
       if (terminal(row.getStatus())) {
         continue;
       }
+      boolean conflictSource = sourceId != null && sourceId.equals(row.getId());
       LambdaUpdateWrapper<ProductSyncTaskItemDO> update =
           new LambdaUpdateWrapper<ProductSyncTaskItemDO>()
               .eq(ProductSyncTaskItemDO::getId, row.getId())
               .in(ProductSyncTaskItemDO::getStatus, List.of(ITEM_PENDING, ITEM_PROCESSING))
               .set(ProductSyncTaskItemDO::getStatus, ITEM_SKIPPED)
-              .set(ProductSyncTaskItemDO::getRemark, row == source ? "检测到双向冲突，未推送" : "源商品存在冲突，未处理")
+              .set(ProductSyncTaskItemDO::getRemark, conflictSource ? "检测到双向冲突，未推送" : "源商品存在冲突，未处理")
               .set(ProductSyncTaskItemDO::getFinishedAt, now)
               .set(ProductSyncTaskItemDO::getUpdateTime, now);
-      if (row == source) {
+      if (conflictSource) {
         update.set(
             ProductSyncTaskItemDO::getRemoteSnapshot,
             weidianSnapshot,
