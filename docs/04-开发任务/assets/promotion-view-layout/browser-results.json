@@ -1,0 +1,26 @@
+[
+  {
+    "locale": "zh-CN",
+    "labels": [
+      "佣金比例",
+      "代购平台",
+      "推广表格地址",
+      "备注"
+    ],
+    "savedRate": "0.1600",
+    "errors": [],
+    "source": "Shared preview static build with intercepted fixtures"
+  },
+  {
+    "locale": "en-US",
+    "labels": [
+      "Commission Rate",
+      "Agent platforms",
+      "Promo sheet URL",
+      "Remark"
+    ],
+    "savedRate": "0.1600",
+    "errors": [],
+    "source": "Shared preview static build with intercepted fixtures"
+  }
+]

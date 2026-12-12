@@ -50,6 +50,18 @@ public class KolDO extends BaseEntity {
   @TableField(updateStrategy = FieldStrategy.ALWAYS)
   private String whatsapp;
 
+  /** Creator Discord account; nullable and clearable. */
+  @TableField(updateStrategy = FieldStrategy.ALWAYS)
+  private String discord;
+
+  public String getDiscord() {
+    return discord;
+  }
+
+  public void setDiscord(String value) {
+    this.discord = value;
+  }
+
   /** Agent platform template; never written by entity updates after creation. */
   @TableField(updateStrategy = FieldStrategy.ALWAYS)
   private Long linkTemplateId;

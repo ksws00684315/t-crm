@@ -272,6 +272,91 @@ describe("creator profile dialog read-only switch and grouped inviter informatio
     wrapper.unmount();
   });
 
+  it("loads, saves and clears the creator Discord independently of the business account", async () => {
+    signIn("STAFF", ["kol:edit"]);
+    const wrapper = await openDialog({ discord: "creator.name" });
+    expect(element("profile-discord-view").text()).toContain("creator.name");
+    await element("profile-edit").trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).not.toContain(i18n.global.t("kol.inviterHint"));
+    expect(document.body.textContent).not.toContain(i18n.global.t("kol.inviterAccountsHint"));
+    await element("profile-discord").setValue(" updated.creator ");
+    vi.mocked(kolApi.editKol).mockResolvedValue(null);
+    await element("profile-save").trigger("click");
+    await flushPromises();
+    expect(kolApi.editKol).toHaveBeenLastCalledWith(
+      kol.id,
+      expect.objectContaining({
+        discord: "updated.creator",
+        bdDiscord: "bd5#0001"
+      })
+    );
+    await element("profile-discord").setValue("");
+    await element("profile-save").trigger("click");
+    await flushPromises();
+    expect(kolApi.editKol).toHaveBeenLastCalledWith(
+      kol.id,
+      expect.objectContaining({ discord: null })
+    );
+    wrapper.unmount();
+  });
+
+  it.each([
+    ["tiktok", "@alice"],
+    ["TikTok", ""],
+    ["TikTok", "x".repeat(65)]
+  ])("blocks invalid review details: %s / %s", async (platform, handle) => {
+    signIn("STAFF", ["kol:edit"]);
+    vi.mocked(kolApi.reviewKol).mockReset();
+    const wrapper = await openDialog(
+      {
+        reviewStatus: "PENDING",
+        socialAccounts: [{ platform, handle, url: null, followers: null, primary: true }]
+      },
+      true
+    );
+    await element("profile-save").trigger("click");
+    await flushPromises();
+    expect(kolApi.reviewKol).not.toHaveBeenCalled();
+    expect(document.body.querySelector(".el-form-item.is-error")).not.toBeNull();
+    expect(
+      document.body
+        .querySelector('[data-test="profile-name"]')
+        ?.closest(".el-form-item")
+        ?.classList.contains("is-required")
+    ).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("keeps absent social details optional during review", async () => {
+    signIn("STAFF", ["kol:edit"]);
+    vi.mocked(kolApi.reviewKol).mockReset().mockResolvedValue(null);
+    const wrapper = await openDialog({ reviewStatus: "PENDING", socialAccounts: [] }, true);
+    await element("profile-save").trigger("click");
+    await flushPromises();
+    expect(kolApi.reviewKol).toHaveBeenCalledWith(
+      kol.id,
+      expect.objectContaining({ primaryPlatform: null, primaryHandle: null })
+    );
+    wrapper.unmount();
+  });
+
+  it("shows plain creator contacts and platform without an avatar", async () => {
+    signIn("STAFF", ["kol:edit"]);
+    const wrapper = await openDialog({
+      discord: "creator",
+      whatsapp: "+8613800000000",
+      phone: "+8613900000000"
+    });
+    expect(document.body.querySelector(".profile-avatar")).toBeNull();
+    expect(document.body.querySelector(".profile-platform-tag")).toBeNull();
+    expect(
+      document.body.querySelectorAll('.profile-section--contact [data-test="copy"]')
+    ).toHaveLength(1);
+    expect(element("profile-discord-view").text()).toBe("creator");
+    wrapper.unmount();
+  });
+
   it("goes back to read-only when an edited profile is reopened", async () => {
     signIn("STAFF", ["kol:edit"]);
     const wrapper = await openDialog();
@@ -320,7 +405,7 @@ describe("creator phone fields with a country selector (task 161)", () => {
 
     expect(inputOf("profile-whatsapp").value).toBe("1716422826");
     const segment = inputOf("profile-whatsapp").closest(".phone-input");
-    expect(segment?.querySelector(".phone-input__code")?.textContent).toContain("+49");
+    expect(segment?.querySelector(".phone-input__code")?.textContent).toContain("德国 +49");
 
     await element("profile-whatsapp").setValue("171 642 9999");
     vi.mocked(kolApi.editKol).mockResolvedValue(null);

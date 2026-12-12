@@ -1,0 +1,2237 @@
+{
+  "source": "Actual shared preview APIs and persisted demo creator; no intercepted routes, no data writes",
+  "results": [
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 1440,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "Discord 账号",
+        "WhatsApp 账号"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 433,
+            "labelBottom": 189,
+            "contentX": 433,
+            "contentTop": 197
+          },
+          {
+            "label": "达人编号",
+            "labelX": 433,
+            "labelBottom": 267,
+            "contentX": 433,
+            "contentTop": 275
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 433,
+            "labelBottom": 349,
+            "contentX": 433,
+            "contentTop": 357
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 433,
+            "labelBottom": 427,
+            "contentX": 433,
+            "contentTop": 435
+          },
+          {
+            "label": "邮箱",
+            "labelX": 433,
+            "labelBottom": 592,
+            "contentX": 433,
+            "contentTop": 600
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 433,
+            "labelBottom": 670,
+            "contentX": 433,
+            "contentTop": 678
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 433,
+            "labelBottom": 748,
+            "contentX": 433,
+            "contentTop": 756
+          },
+          {
+            "label": "手机号",
+            "labelX": 433,
+            "labelBottom": 826,
+            "contentX": 433,
+            "contentTop": 834
+          },
+          {
+            "label": "邀请人",
+            "labelX": 433,
+            "labelBottom": 991,
+            "contentX": 433,
+            "contentTop": 999
+          },
+          {
+            "label": "Discord 账号",
+            "labelX": 433,
+            "labelBottom": 1069,
+            "contentX": 433,
+            "contentTop": 1077
+          },
+          {
+            "label": "WhatsApp 账号",
+            "labelX": 433,
+            "labelBottom": 1147,
+            "contentX": 433,
+            "contentTop": 1155
+          }
+        ],
+        "groups": [
+          {
+            "x": 416,
+            "width": 608,
+            "top": 93,
+            "bottom": 484
+          },
+          {
+            "x": 416,
+            "width": 608,
+            "top": 500,
+            "bottom": 883
+          },
+          {
+            "x": 416,
+            "width": 608,
+            "top": 899,
+            "bottom": 1204
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 1280,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "Discord 账号",
+        "WhatsApp 账号"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 353,
+            "labelBottom": 189,
+            "contentX": 353,
+            "contentTop": 197
+          },
+          {
+            "label": "达人编号",
+            "labelX": 353,
+            "labelBottom": 267,
+            "contentX": 353,
+            "contentTop": 275
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 353,
+            "labelBottom": 349,
+            "contentX": 353,
+            "contentTop": 357
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 353,
+            "labelBottom": 427,
+            "contentX": 353,
+            "contentTop": 435
+          },
+          {
+            "label": "邮箱",
+            "labelX": 353,
+            "labelBottom": 592,
+            "contentX": 353,
+            "contentTop": 600
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 353,
+            "labelBottom": 670,
+            "contentX": 353,
+            "contentTop": 678
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 353,
+            "labelBottom": 748,
+            "contentX": 353,
+            "contentTop": 756
+          },
+          {
+            "label": "手机号",
+            "labelX": 353,
+            "labelBottom": 826,
+            "contentX": 353,
+            "contentTop": 834
+          },
+          {
+            "label": "邀请人",
+            "labelX": 353,
+            "labelBottom": 991,
+            "contentX": 353,
+            "contentTop": 999
+          },
+          {
+            "label": "Discord 账号",
+            "labelX": 353,
+            "labelBottom": 1069,
+            "contentX": 353,
+            "contentTop": 1077
+          },
+          {
+            "label": "WhatsApp 账号",
+            "labelX": 353,
+            "labelBottom": 1147,
+            "contentX": 353,
+            "contentTop": 1155
+          }
+        ],
+        "groups": [
+          {
+            "x": 336,
+            "width": 608,
+            "top": 93,
+            "bottom": 484
+          },
+          {
+            "x": 336,
+            "width": 608,
+            "top": 500,
+            "bottom": 883
+          },
+          {
+            "x": 336,
+            "width": 608,
+            "top": 899,
+            "bottom": 1204
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 390,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "Discord 账号",
+        "WhatsApp 账号"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 49,
+            "labelBottom": 189,
+            "contentX": 49,
+            "contentTop": 197
+          },
+          {
+            "label": "达人编号",
+            "labelX": 49,
+            "labelBottom": 267,
+            "contentX": 49,
+            "contentTop": 275
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 49,
+            "labelBottom": 357,
+            "contentX": 49,
+            "contentTop": 365
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 49,
+            "labelBottom": 435,
+            "contentX": 49,
+            "contentTop": 443
+          },
+          {
+            "label": "邮箱",
+            "labelX": 49,
+            "labelBottom": 600,
+            "contentX": 49,
+            "contentTop": 608
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 49,
+            "labelBottom": 690,
+            "contentX": 49,
+            "contentTop": 698
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 49,
+            "labelBottom": 780,
+            "contentX": 49,
+            "contentTop": 788
+          },
+          {
+            "label": "手机号",
+            "labelX": 49,
+            "labelBottom": 870,
+            "contentX": 49,
+            "contentTop": 878
+          },
+          {
+            "label": "邀请人",
+            "labelX": 49,
+            "labelBottom": 1047,
+            "contentX": 49,
+            "contentTop": 1055
+          },
+          {
+            "label": "Discord 账号",
+            "labelX": 49,
+            "labelBottom": 1125,
+            "contentX": 49,
+            "contentTop": 1133
+          },
+          {
+            "label": "WhatsApp 账号",
+            "labelX": 49,
+            "labelBottom": 1203,
+            "contentX": 49,
+            "contentTop": 1211
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 93,
+            "bottom": 492
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 508,
+            "bottom": 939
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 955,
+            "bottom": 1260
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 1440,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "Discord 账号",
+        "WhatsApp 账号"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 433,
+            "labelBottom": 185,
+            "contentX": 433,
+            "contentTop": 193
+          },
+          {
+            "label": "达人编号",
+            "labelX": 433,
+            "labelBottom": 263,
+            "contentX": 433,
+            "contentTop": 271
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 433,
+            "labelBottom": 345,
+            "contentX": 433,
+            "contentTop": 353
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 433,
+            "labelBottom": 423,
+            "contentX": 433,
+            "contentTop": 431
+          },
+          {
+            "label": "邮箱",
+            "labelX": 433,
+            "labelBottom": 588,
+            "contentX": 433,
+            "contentTop": 596
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 433,
+            "labelBottom": 666,
+            "contentX": 433,
+            "contentTop": 674
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 433,
+            "labelBottom": 744,
+            "contentX": 433,
+            "contentTop": 752
+          },
+          {
+            "label": "手机号",
+            "labelX": 433,
+            "labelBottom": 822,
+            "contentX": 433,
+            "contentTop": 830
+          },
+          {
+            "label": "邀请人",
+            "labelX": 433,
+            "labelBottom": 987,
+            "contentX": 433,
+            "contentTop": 995
+          },
+          {
+            "label": "Discord 账号",
+            "labelX": 433,
+            "labelBottom": 1065,
+            "contentX": 433,
+            "contentTop": 1073
+          },
+          {
+            "label": "WhatsApp 账号",
+            "labelX": 433,
+            "labelBottom": 1143,
+            "contentX": 433,
+            "contentTop": 1151
+          }
+        ],
+        "groups": [
+          {
+            "x": 416,
+            "width": 608,
+            "top": 89,
+            "bottom": 480
+          },
+          {
+            "x": 416,
+            "width": 608,
+            "top": 496,
+            "bottom": 879
+          },
+          {
+            "x": 416,
+            "width": 608,
+            "top": 895,
+            "bottom": 1200
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 1280,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "Discord 账号",
+        "WhatsApp 账号"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 353,
+            "labelBottom": 185,
+            "contentX": 353,
+            "contentTop": 193
+          },
+          {
+            "label": "达人编号",
+            "labelX": 353,
+            "labelBottom": 263,
+            "contentX": 353,
+            "contentTop": 271
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 353,
+            "labelBottom": 345,
+            "contentX": 353,
+            "contentTop": 353
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 353,
+            "labelBottom": 423,
+            "contentX": 353,
+            "contentTop": 431
+          },
+          {
+            "label": "邮箱",
+            "labelX": 353,
+            "labelBottom": 588,
+            "contentX": 353,
+            "contentTop": 596
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 353,
+            "labelBottom": 666,
+            "contentX": 353,
+            "contentTop": 674
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 353,
+            "labelBottom": 744,
+            "contentX": 353,
+            "contentTop": 752
+          },
+          {
+            "label": "手机号",
+            "labelX": 353,
+            "labelBottom": 822,
+            "contentX": 353,
+            "contentTop": 830
+          },
+          {
+            "label": "邀请人",
+            "labelX": 353,
+            "labelBottom": 987,
+            "contentX": 353,
+            "contentTop": 995
+          },
+          {
+            "label": "Discord 账号",
+            "labelX": 353,
+            "labelBottom": 1065,
+            "contentX": 353,
+            "contentTop": 1073
+          },
+          {
+            "label": "WhatsApp 账号",
+            "labelX": 353,
+            "labelBottom": 1143,
+            "contentX": 353,
+            "contentTop": 1151
+          }
+        ],
+        "groups": [
+          {
+            "x": 336,
+            "width": 608,
+            "top": 89,
+            "bottom": 480
+          },
+          {
+            "x": 336,
+            "width": 608,
+            "top": 496,
+            "bottom": 879
+          },
+          {
+            "x": 336,
+            "width": 608,
+            "top": 895,
+            "bottom": 1200
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 390,
+      "labels": [
+        "达人名称",
+        "达人编号",
+        "核心社媒平台",
+        "核心社媒ID",
+        "邮箱",
+        "达人 Discord 账号",
+        "WhatsApp",
+        "手机号",
+        "邀请人",
+        "Discord 账号",
+        "WhatsApp 账号"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "达人名称",
+            "labelX": 49,
+            "labelBottom": 185,
+            "contentX": 49,
+            "contentTop": 193
+          },
+          {
+            "label": "达人编号",
+            "labelX": 49,
+            "labelBottom": 275,
+            "contentX": 49,
+            "contentTop": 283
+          },
+          {
+            "label": "核心社媒平台",
+            "labelX": 49,
+            "labelBottom": 365,
+            "contentX": 49,
+            "contentTop": 373
+          },
+          {
+            "label": "核心社媒ID",
+            "labelX": 49,
+            "labelBottom": 455,
+            "contentX": 49,
+            "contentTop": 463
+          },
+          {
+            "label": "邮箱",
+            "labelX": 49,
+            "labelBottom": 632,
+            "contentX": 49,
+            "contentTop": 640
+          },
+          {
+            "label": "达人 Discord 账号",
+            "labelX": 49,
+            "labelBottom": 722,
+            "contentX": 49,
+            "contentTop": 730
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 49,
+            "labelBottom": 812,
+            "contentX": 49,
+            "contentTop": 820
+          },
+          {
+            "label": "手机号",
+            "labelX": 49,
+            "labelBottom": 902,
+            "contentX": 49,
+            "contentTop": 910
+          },
+          {
+            "label": "邀请人",
+            "labelX": 49,
+            "labelBottom": 1079,
+            "contentX": 49,
+            "contentTop": 1087
+          },
+          {
+            "label": "Discord 账号",
+            "labelX": 49,
+            "labelBottom": 1157,
+            "contentX": 49,
+            "contentTop": 1165
+          },
+          {
+            "label": "WhatsApp 账号",
+            "labelX": 49,
+            "labelBottom": 1247,
+            "contentX": 49,
+            "contentTop": 1255
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 89,
+            "bottom": 524
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 540,
+            "bottom": 971
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 987,
+            "bottom": 1316
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 1440,
+      "labels": [
+        "佣金比例",
+        "代购平台",
+        "推广表格地址",
+        "备注"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "佣金比例",
+            "labelX": 373,
+            "labelBottom": 323,
+            "contentX": 373,
+            "contentTop": 331
+          },
+          {
+            "label": "代购平台",
+            "labelX": 373,
+            "labelBottom": 435,
+            "contentX": 373,
+            "contentTop": 443
+          },
+          {
+            "label": "推广表格地址",
+            "labelX": 373,
+            "labelBottom": 513,
+            "contentX": 373,
+            "contentTop": 521
+          },
+          {
+            "label": "备注",
+            "labelX": 373,
+            "labelBottom": 651,
+            "contentX": 373,
+            "contentTop": 659
+          }
+        ],
+        "groups": [
+          {
+            "x": 356,
+            "width": 728,
+            "top": 284,
+            "bottom": 380
+          },
+          {
+            "x": 356,
+            "width": 728,
+            "top": 396,
+            "bottom": 596
+          },
+          {
+            "x": 356,
+            "width": 728,
+            "top": 612,
+            "bottom": 766
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 1280,
+      "labels": [
+        "佣金比例",
+        "代购平台",
+        "推广表格地址",
+        "备注"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "佣金比例",
+            "labelX": 293,
+            "labelBottom": 323,
+            "contentX": 293,
+            "contentTop": 331
+          },
+          {
+            "label": "代购平台",
+            "labelX": 293,
+            "labelBottom": 435,
+            "contentX": 293,
+            "contentTop": 443
+          },
+          {
+            "label": "推广表格地址",
+            "labelX": 293,
+            "labelBottom": 513,
+            "contentX": 293,
+            "contentTop": 521
+          },
+          {
+            "label": "备注",
+            "labelX": 293,
+            "labelBottom": 651,
+            "contentX": 293,
+            "contentTop": 659
+          }
+        ],
+        "groups": [
+          {
+            "x": 276,
+            "width": 728,
+            "top": 284,
+            "bottom": 380
+          },
+          {
+            "x": 276,
+            "width": 728,
+            "top": 396,
+            "bottom": 596
+          },
+          {
+            "x": 276,
+            "width": 728,
+            "top": 612,
+            "bottom": 766
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "view",
+      "locale": "zh-CN",
+      "width": 390,
+      "labels": [
+        "佣金比例",
+        "代购平台",
+        "推广表格地址",
+        "备注"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "佣金比例",
+            "labelX": 49,
+            "labelBottom": 294,
+            "contentX": 49,
+            "contentTop": 302
+          },
+          {
+            "label": "代购平台",
+            "labelX": 49,
+            "labelBottom": 406,
+            "contentX": 49,
+            "contentTop": 414
+          },
+          {
+            "label": "推广表格地址",
+            "labelX": 49,
+            "labelBottom": 484,
+            "contentX": 49,
+            "contentTop": 492
+          },
+          {
+            "label": "备注",
+            "labelX": 49,
+            "labelBottom": 666,
+            "contentX": 49,
+            "contentTop": 674
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 255,
+            "bottom": 351
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 367,
+            "bottom": 611
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 627,
+            "bottom": 813
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 1440,
+      "labels": [
+        "佣金比例",
+        "代购平台",
+        "推广表格地址",
+        "备注"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "佣金比例",
+            "labelX": 373,
+            "labelBottom": 355,
+            "contentX": 373,
+            "contentTop": 363
+          },
+          {
+            "label": "代购平台",
+            "labelX": 373,
+            "labelBottom": 467,
+            "contentX": 373,
+            "contentTop": 475
+          },
+          {
+            "label": "推广表格地址",
+            "labelX": 373,
+            "labelBottom": 545,
+            "contentX": 373,
+            "contentTop": 553
+          },
+          {
+            "label": "备注",
+            "labelX": 373,
+            "labelBottom": 657,
+            "contentX": 373,
+            "contentTop": 665
+          }
+        ],
+        "groups": [
+          {
+            "x": 356,
+            "width": 728,
+            "top": 316,
+            "bottom": 412
+          },
+          {
+            "x": 356,
+            "width": 728,
+            "top": 428,
+            "bottom": 602
+          },
+          {
+            "x": 356,
+            "width": 728,
+            "top": 618,
+            "bottom": 734
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 1280,
+      "labels": [
+        "佣金比例",
+        "代购平台",
+        "推广表格地址",
+        "备注"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "佣金比例",
+            "labelX": 293,
+            "labelBottom": 355,
+            "contentX": 293,
+            "contentTop": 363
+          },
+          {
+            "label": "代购平台",
+            "labelX": 293,
+            "labelBottom": 467,
+            "contentX": 293,
+            "contentTop": 475
+          },
+          {
+            "label": "推广表格地址",
+            "labelX": 293,
+            "labelBottom": 545,
+            "contentX": 293,
+            "contentTop": 553
+          },
+          {
+            "label": "备注",
+            "labelX": 293,
+            "labelBottom": 657,
+            "contentX": 293,
+            "contentTop": 665
+          }
+        ],
+        "groups": [
+          {
+            "x": 276,
+            "width": 728,
+            "top": 316,
+            "bottom": 412
+          },
+          {
+            "x": 276,
+            "width": 728,
+            "top": 428,
+            "bottom": 602
+          },
+          {
+            "x": 276,
+            "width": 728,
+            "top": 618,
+            "bottom": 734
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "edit",
+      "locale": "zh-CN",
+      "width": 390,
+      "labels": [
+        "佣金比例",
+        "代购平台",
+        "推广表格地址",
+        "备注"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "佣金比例",
+            "labelX": 49,
+            "labelBottom": 346,
+            "contentX": 49,
+            "contentTop": 354
+          },
+          {
+            "label": "代购平台",
+            "labelX": 49,
+            "labelBottom": 470,
+            "contentX": 49,
+            "contentTop": 478
+          },
+          {
+            "label": "推广表格地址",
+            "labelX": 49,
+            "labelBottom": 560,
+            "contentX": 49,
+            "contentTop": 568
+          },
+          {
+            "label": "备注",
+            "labelX": 49,
+            "labelBottom": 684,
+            "contentX": 49,
+            "contentTop": 692
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 307,
+            "bottom": 415
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 431,
+            "bottom": 629
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 645,
+            "bottom": 761
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "en-US",
+      "width": 1440,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Discord account",
+        "WhatsApp account"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 433,
+            "labelBottom": 189,
+            "contentX": 433,
+            "contentTop": 197
+          },
+          {
+            "label": "Creator code",
+            "labelX": 433,
+            "labelBottom": 267,
+            "contentX": 433,
+            "contentTop": 275
+          },
+          {
+            "label": "Main platform",
+            "labelX": 433,
+            "labelBottom": 349,
+            "contentX": 433,
+            "contentTop": 357
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 433,
+            "labelBottom": 427,
+            "contentX": 433,
+            "contentTop": 435
+          },
+          {
+            "label": "Email",
+            "labelX": 433,
+            "labelBottom": 592,
+            "contentX": 433,
+            "contentTop": 600
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 433,
+            "labelBottom": 670,
+            "contentX": 433,
+            "contentTop": 678
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 433,
+            "labelBottom": 748,
+            "contentX": 433,
+            "contentTop": 756
+          },
+          {
+            "label": "Phone",
+            "labelX": 433,
+            "labelBottom": 826,
+            "contentX": 433,
+            "contentTop": 834
+          },
+          {
+            "label": "Invited by",
+            "labelX": 433,
+            "labelBottom": 991,
+            "contentX": 433,
+            "contentTop": 999
+          },
+          {
+            "label": "Discord account",
+            "labelX": 433,
+            "labelBottom": 1069,
+            "contentX": 433,
+            "contentTop": 1077
+          },
+          {
+            "label": "WhatsApp account",
+            "labelX": 433,
+            "labelBottom": 1147,
+            "contentX": 433,
+            "contentTop": 1155
+          }
+        ],
+        "groups": [
+          {
+            "x": 416,
+            "width": 608,
+            "top": 93,
+            "bottom": 484
+          },
+          {
+            "x": 416,
+            "width": 608,
+            "top": 500,
+            "bottom": 883
+          },
+          {
+            "x": 416,
+            "width": 608,
+            "top": 899,
+            "bottom": 1204
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "en-US",
+      "width": 1280,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Discord account",
+        "WhatsApp account"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 353,
+            "labelBottom": 189,
+            "contentX": 353,
+            "contentTop": 197
+          },
+          {
+            "label": "Creator code",
+            "labelX": 353,
+            "labelBottom": 267,
+            "contentX": 353,
+            "contentTop": 275
+          },
+          {
+            "label": "Main platform",
+            "labelX": 353,
+            "labelBottom": 349,
+            "contentX": 353,
+            "contentTop": 357
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 353,
+            "labelBottom": 427,
+            "contentX": 353,
+            "contentTop": 435
+          },
+          {
+            "label": "Email",
+            "labelX": 353,
+            "labelBottom": 592,
+            "contentX": 353,
+            "contentTop": 600
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 353,
+            "labelBottom": 670,
+            "contentX": 353,
+            "contentTop": 678
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 353,
+            "labelBottom": 748,
+            "contentX": 353,
+            "contentTop": 756
+          },
+          {
+            "label": "Phone",
+            "labelX": 353,
+            "labelBottom": 826,
+            "contentX": 353,
+            "contentTop": 834
+          },
+          {
+            "label": "Invited by",
+            "labelX": 353,
+            "labelBottom": 991,
+            "contentX": 353,
+            "contentTop": 999
+          },
+          {
+            "label": "Discord account",
+            "labelX": 353,
+            "labelBottom": 1069,
+            "contentX": 353,
+            "contentTop": 1077
+          },
+          {
+            "label": "WhatsApp account",
+            "labelX": 353,
+            "labelBottom": 1147,
+            "contentX": 353,
+            "contentTop": 1155
+          }
+        ],
+        "groups": [
+          {
+            "x": 336,
+            "width": 608,
+            "top": 93,
+            "bottom": 484
+          },
+          {
+            "x": 336,
+            "width": 608,
+            "top": 500,
+            "bottom": 883
+          },
+          {
+            "x": 336,
+            "width": 608,
+            "top": 899,
+            "bottom": 1204
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "view",
+      "locale": "en-US",
+      "width": 390,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Discord account",
+        "WhatsApp account"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 49,
+            "labelBottom": 189,
+            "contentX": 49,
+            "contentTop": 197
+          },
+          {
+            "label": "Creator code",
+            "labelX": 49,
+            "labelBottom": 267,
+            "contentX": 49,
+            "contentTop": 275
+          },
+          {
+            "label": "Main platform",
+            "labelX": 49,
+            "labelBottom": 357,
+            "contentX": 49,
+            "contentTop": 365
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 49,
+            "labelBottom": 435,
+            "contentX": 49,
+            "contentTop": 443
+          },
+          {
+            "label": "Email",
+            "labelX": 49,
+            "labelBottom": 600,
+            "contentX": 49,
+            "contentTop": 608
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 49,
+            "labelBottom": 690,
+            "contentX": 49,
+            "contentTop": 698
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 49,
+            "labelBottom": 780,
+            "contentX": 49,
+            "contentTop": 788
+          },
+          {
+            "label": "Phone",
+            "labelX": 49,
+            "labelBottom": 870,
+            "contentX": 49,
+            "contentTop": 878
+          },
+          {
+            "label": "Invited by",
+            "labelX": 49,
+            "labelBottom": 1047,
+            "contentX": 49,
+            "contentTop": 1055
+          },
+          {
+            "label": "Discord account",
+            "labelX": 49,
+            "labelBottom": 1125,
+            "contentX": 49,
+            "contentTop": 1133
+          },
+          {
+            "label": "WhatsApp account",
+            "labelX": 49,
+            "labelBottom": 1203,
+            "contentX": 49,
+            "contentTop": 1211
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 93,
+            "bottom": 492
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 508,
+            "bottom": 939
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 955,
+            "bottom": 1260
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 1440,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Discord account",
+        "WhatsApp account"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 433,
+            "labelBottom": 185,
+            "contentX": 433,
+            "contentTop": 193
+          },
+          {
+            "label": "Creator code",
+            "labelX": 433,
+            "labelBottom": 263,
+            "contentX": 433,
+            "contentTop": 271
+          },
+          {
+            "label": "Main platform",
+            "labelX": 433,
+            "labelBottom": 345,
+            "contentX": 433,
+            "contentTop": 353
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 433,
+            "labelBottom": 423,
+            "contentX": 433,
+            "contentTop": 431
+          },
+          {
+            "label": "Email",
+            "labelX": 433,
+            "labelBottom": 588,
+            "contentX": 433,
+            "contentTop": 596
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 433,
+            "labelBottom": 666,
+            "contentX": 433,
+            "contentTop": 674
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 433,
+            "labelBottom": 744,
+            "contentX": 433,
+            "contentTop": 752
+          },
+          {
+            "label": "Phone",
+            "labelX": 433,
+            "labelBottom": 822,
+            "contentX": 433,
+            "contentTop": 830
+          },
+          {
+            "label": "Invited by",
+            "labelX": 433,
+            "labelBottom": 987,
+            "contentX": 433,
+            "contentTop": 995
+          },
+          {
+            "label": "Discord account",
+            "labelX": 433,
+            "labelBottom": 1065,
+            "contentX": 433,
+            "contentTop": 1073
+          },
+          {
+            "label": "WhatsApp account",
+            "labelX": 433,
+            "labelBottom": 1143,
+            "contentX": 433,
+            "contentTop": 1151
+          }
+        ],
+        "groups": [
+          {
+            "x": 416,
+            "width": 608,
+            "top": 89,
+            "bottom": 480
+          },
+          {
+            "x": 416,
+            "width": 608,
+            "top": 496,
+            "bottom": 879
+          },
+          {
+            "x": 416,
+            "width": 608,
+            "top": 895,
+            "bottom": 1200
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 1280,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Discord account",
+        "WhatsApp account"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 353,
+            "labelBottom": 185,
+            "contentX": 353,
+            "contentTop": 193
+          },
+          {
+            "label": "Creator code",
+            "labelX": 353,
+            "labelBottom": 263,
+            "contentX": 353,
+            "contentTop": 271
+          },
+          {
+            "label": "Main platform",
+            "labelX": 353,
+            "labelBottom": 345,
+            "contentX": 353,
+            "contentTop": 353
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 353,
+            "labelBottom": 423,
+            "contentX": 353,
+            "contentTop": 431
+          },
+          {
+            "label": "Email",
+            "labelX": 353,
+            "labelBottom": 588,
+            "contentX": 353,
+            "contentTop": 596
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 353,
+            "labelBottom": 666,
+            "contentX": 353,
+            "contentTop": 674
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 353,
+            "labelBottom": 744,
+            "contentX": 353,
+            "contentTop": 752
+          },
+          {
+            "label": "Phone",
+            "labelX": 353,
+            "labelBottom": 822,
+            "contentX": 353,
+            "contentTop": 830
+          },
+          {
+            "label": "Invited by",
+            "labelX": 353,
+            "labelBottom": 987,
+            "contentX": 353,
+            "contentTop": 995
+          },
+          {
+            "label": "Discord account",
+            "labelX": 353,
+            "labelBottom": 1065,
+            "contentX": 353,
+            "contentTop": 1073
+          },
+          {
+            "label": "WhatsApp account",
+            "labelX": 353,
+            "labelBottom": 1143,
+            "contentX": 353,
+            "contentTop": 1151
+          }
+        ],
+        "groups": [
+          {
+            "x": 336,
+            "width": 608,
+            "top": 89,
+            "bottom": 480
+          },
+          {
+            "x": 336,
+            "width": 608,
+            "top": 496,
+            "bottom": 879
+          },
+          {
+            "x": 336,
+            "width": 608,
+            "top": 895,
+            "bottom": 1200
+          }
+        ]
+      }
+    },
+    {
+      "type": "profile",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 390,
+      "labels": [
+        "Creator name",
+        "Creator code",
+        "Main platform",
+        "Main platform ID",
+        "Email",
+        "Creator Discord account",
+        "WhatsApp",
+        "Phone",
+        "Invited by",
+        "Discord account",
+        "WhatsApp account"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Creator name",
+            "labelX": 49,
+            "labelBottom": 185,
+            "contentX": 49,
+            "contentTop": 193
+          },
+          {
+            "label": "Creator code",
+            "labelX": 49,
+            "labelBottom": 275,
+            "contentX": 49,
+            "contentTop": 283
+          },
+          {
+            "label": "Main platform",
+            "labelX": 49,
+            "labelBottom": 365,
+            "contentX": 49,
+            "contentTop": 373
+          },
+          {
+            "label": "Main platform ID",
+            "labelX": 49,
+            "labelBottom": 455,
+            "contentX": 49,
+            "contentTop": 463
+          },
+          {
+            "label": "Email",
+            "labelX": 49,
+            "labelBottom": 632,
+            "contentX": 49,
+            "contentTop": 640
+          },
+          {
+            "label": "Creator Discord account",
+            "labelX": 49,
+            "labelBottom": 722,
+            "contentX": 49,
+            "contentTop": 730
+          },
+          {
+            "label": "WhatsApp",
+            "labelX": 49,
+            "labelBottom": 812,
+            "contentX": 49,
+            "contentTop": 820
+          },
+          {
+            "label": "Phone",
+            "labelX": 49,
+            "labelBottom": 902,
+            "contentX": 49,
+            "contentTop": 910
+          },
+          {
+            "label": "Invited by",
+            "labelX": 49,
+            "labelBottom": 1079,
+            "contentX": 49,
+            "contentTop": 1087
+          },
+          {
+            "label": "Discord account",
+            "labelX": 49,
+            "labelBottom": 1157,
+            "contentX": 49,
+            "contentTop": 1165
+          },
+          {
+            "label": "WhatsApp account",
+            "labelX": 49,
+            "labelBottom": 1247,
+            "contentX": 49,
+            "contentTop": 1255
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 89,
+            "bottom": 524
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 540,
+            "bottom": 971
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 987,
+            "bottom": 1316
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "view",
+      "locale": "en-US",
+      "width": 1440,
+      "labels": [
+        "Commission Rate",
+        "Agent platforms",
+        "Promo sheet URL",
+        "Remark"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Commission Rate",
+            "labelX": 373,
+            "labelBottom": 323,
+            "contentX": 373,
+            "contentTop": 331
+          },
+          {
+            "label": "Agent platforms",
+            "labelX": 373,
+            "labelBottom": 435,
+            "contentX": 373,
+            "contentTop": 443
+          },
+          {
+            "label": "Promo sheet URL",
+            "labelX": 373,
+            "labelBottom": 513,
+            "contentX": 373,
+            "contentTop": 521
+          },
+          {
+            "label": "Remark",
+            "labelX": 373,
+            "labelBottom": 651,
+            "contentX": 373,
+            "contentTop": 659
+          }
+        ],
+        "groups": [
+          {
+            "x": 356,
+            "width": 728,
+            "top": 284,
+            "bottom": 380
+          },
+          {
+            "x": 356,
+            "width": 728,
+            "top": 396,
+            "bottom": 596
+          },
+          {
+            "x": 356,
+            "width": 728,
+            "top": 612,
+            "bottom": 766
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "view",
+      "locale": "en-US",
+      "width": 1280,
+      "labels": [
+        "Commission Rate",
+        "Agent platforms",
+        "Promo sheet URL",
+        "Remark"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Commission Rate",
+            "labelX": 293,
+            "labelBottom": 323,
+            "contentX": 293,
+            "contentTop": 331
+          },
+          {
+            "label": "Agent platforms",
+            "labelX": 293,
+            "labelBottom": 435,
+            "contentX": 293,
+            "contentTop": 443
+          },
+          {
+            "label": "Promo sheet URL",
+            "labelX": 293,
+            "labelBottom": 513,
+            "contentX": 293,
+            "contentTop": 521
+          },
+          {
+            "label": "Remark",
+            "labelX": 293,
+            "labelBottom": 651,
+            "contentX": 293,
+            "contentTop": 659
+          }
+        ],
+        "groups": [
+          {
+            "x": 276,
+            "width": 728,
+            "top": 284,
+            "bottom": 380
+          },
+          {
+            "x": 276,
+            "width": 728,
+            "top": 396,
+            "bottom": 596
+          },
+          {
+            "x": 276,
+            "width": 728,
+            "top": 612,
+            "bottom": 766
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "view",
+      "locale": "en-US",
+      "width": 390,
+      "labels": [
+        "Commission Rate",
+        "Agent platforms",
+        "Promo sheet URL",
+        "Remark"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Commission Rate",
+            "labelX": 49,
+            "labelBottom": 294,
+            "contentX": 49,
+            "contentTop": 302
+          },
+          {
+            "label": "Agent platforms",
+            "labelX": 49,
+            "labelBottom": 406,
+            "contentX": 49,
+            "contentTop": 414
+          },
+          {
+            "label": "Promo sheet URL",
+            "labelX": 49,
+            "labelBottom": 484,
+            "contentX": 49,
+            "contentTop": 492
+          },
+          {
+            "label": "Remark",
+            "labelX": 49,
+            "labelBottom": 666,
+            "contentX": 49,
+            "contentTop": 674
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 255,
+            "bottom": 351
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 367,
+            "bottom": 611
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 627,
+            "bottom": 813
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 1440,
+      "labels": [
+        "Commission Rate",
+        "Agent platforms",
+        "Promo sheet URL",
+        "Remark"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Commission Rate",
+            "labelX": 373,
+            "labelBottom": 355,
+            "contentX": 373,
+            "contentTop": 363
+          },
+          {
+            "label": "Agent platforms",
+            "labelX": 373,
+            "labelBottom": 467,
+            "contentX": 373,
+            "contentTop": 475
+          },
+          {
+            "label": "Promo sheet URL",
+            "labelX": 373,
+            "labelBottom": 545,
+            "contentX": 373,
+            "contentTop": 553
+          },
+          {
+            "label": "Remark",
+            "labelX": 373,
+            "labelBottom": 657,
+            "contentX": 373,
+            "contentTop": 665
+          }
+        ],
+        "groups": [
+          {
+            "x": 356,
+            "width": 728,
+            "top": 316,
+            "bottom": 412
+          },
+          {
+            "x": 356,
+            "width": 728,
+            "top": 428,
+            "bottom": 602
+          },
+          {
+            "x": 356,
+            "width": 728,
+            "top": 618,
+            "bottom": 734
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 1280,
+      "labels": [
+        "Commission Rate",
+        "Agent platforms",
+        "Promo sheet URL",
+        "Remark"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Commission Rate",
+            "labelX": 293,
+            "labelBottom": 355,
+            "contentX": 293,
+            "contentTop": 363
+          },
+          {
+            "label": "Agent platforms",
+            "labelX": 293,
+            "labelBottom": 467,
+            "contentX": 293,
+            "contentTop": 475
+          },
+          {
+            "label": "Promo sheet URL",
+            "labelX": 293,
+            "labelBottom": 545,
+            "contentX": 293,
+            "contentTop": 553
+          },
+          {
+            "label": "Remark",
+            "labelX": 293,
+            "labelBottom": 657,
+            "contentX": 293,
+            "contentTop": 665
+          }
+        ],
+        "groups": [
+          {
+            "x": 276,
+            "width": 728,
+            "top": 316,
+            "bottom": 412
+          },
+          {
+            "x": 276,
+            "width": 728,
+            "top": 428,
+            "bottom": 602
+          },
+          {
+            "x": 276,
+            "width": 728,
+            "top": 618,
+            "bottom": 734
+          }
+        ]
+      }
+    },
+    {
+      "type": "promotion",
+      "state": "edit",
+      "locale": "en-US",
+      "width": 390,
+      "labels": [
+        "Commission Rate",
+        "Agent platforms",
+        "Promo sheet URL",
+        "Remark"
+      ],
+      "layout": {
+        "overflow": false,
+        "fields": [
+          {
+            "label": "Commission Rate",
+            "labelX": 49,
+            "labelBottom": 346,
+            "contentX": 49,
+            "contentTop": 354
+          },
+          {
+            "label": "Agent platforms",
+            "labelX": 49,
+            "labelBottom": 470,
+            "contentX": 49,
+            "contentTop": 478
+          },
+          {
+            "label": "Promo sheet URL",
+            "labelX": 49,
+            "labelBottom": 560,
+            "contentX": 49,
+            "contentTop": 568
+          },
+          {
+            "label": "Remark",
+            "labelX": 49,
+            "labelBottom": 684,
+            "contentX": 49,
+            "contentTop": 692
+          }
+        ],
+        "groups": [
+          {
+            "x": 32,
+            "width": 326,
+            "top": 307,
+            "bottom": 415
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 431,
+            "bottom": 629
+          },
+          {
+            "x": 32,
+            "width": 326,
+            "top": 645,
+            "bottom": 761
+          }
+        ]
+      }
+    }
+  ]
+}

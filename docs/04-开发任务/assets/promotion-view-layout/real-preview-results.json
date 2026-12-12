@@ -1,0 +1,25 @@
+{
+  "source": "Actual shared preview HTTP APIs and database; no route interception",
+  "fixture": {
+    "kolId": "2131392567765946370",
+    "kolCode": "KOL-XAL002",
+    "name": "t333_推广信息演示",
+    "configVersion": 1,
+    "config": {
+      "defaultRate": "0.1500",
+      "platforms": [
+        {
+          "templateId": "2131392567140995073",
+          "templateName": null,
+          "address": "https://example.invalid/items/{PRODUCT_ID}"
+        }
+      ],
+      "inviteCode": null,
+      "sheetUrl": "https://docs.google.com/spreadsheets/d/t333-preview-demo/edit",
+      "jumpTemplateId": "2131392567140995073",
+      "remark": "预览演示：已保存的推广信息。\n佣金比例 15%，演示平台及表格链接仅作展示。"
+    }
+  },
+  "realConfigLoaded": true,
+  "errors": []
+}

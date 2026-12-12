@@ -149,6 +149,10 @@ const historyColumns = computed<DataColumn[]>(() => [
           <el-descriptions-item :label="t('common.country')">{{
             detail.country || "-"
           }}</el-descriptions-item>
+          <el-descriptions-item :label="t('kol.creatorDiscord')">
+            <CopyText v-if="detail.discord" :value="detail.discord" />
+            <span v-else>-</span>
+          </el-descriptions-item>
           <el-descriptions-item :label="t('kol.whatsapp')">
             <CopyText v-if="detail.whatsapp" :value="detail.whatsapp" />
             <span v-else>-</span>

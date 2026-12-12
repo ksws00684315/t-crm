@@ -1,0 +1,51 @@
+{
+  "source": "Actual shared preview APIs, dedicated demo only",
+  "fixtureCode": "KOL-GVM003",
+  "backendReproductions": [
+    {
+      "platform": "tiktok",
+      "handleLength": 4,
+      "status": 400,
+      "errorCode": "COMMON_VALIDATION_FAILED",
+      "fields": [
+        {
+          "field": "primaryPlatform",
+          "message": "must match \"TikTok|Instagram|YouTube|X|Facebook|Other\""
+        }
+      ]
+    },
+    {
+      "platform": "TikTok",
+      "handleLength": 0,
+      "status": 400,
+      "errorCode": "COMMON_VALIDATION_FAILED",
+      "fields": null
+    },
+    {
+      "platform": "TikTok",
+      "handleLength": 65,
+      "status": 400,
+      "errorCode": "COMMON_VALIDATION_FAILED",
+      "fields": [
+        {
+          "field": "primaryHandle",
+          "message": "size must be between 0 and 64"
+        }
+      ]
+    }
+  ],
+  "localMissingHandleBlocked": true,
+  "successfulReviewStatus": "APPROVED",
+  "requests": [
+    {
+      "name": "t333_审核校验演示",
+      "phone": null,
+      "whatsapp": null,
+      "discord": null,
+      "primaryPlatform": "TikTok",
+      "primaryHandle": "t333_review",
+      "country": "CN",
+      "remark": null
+    }
+  ]
+}
