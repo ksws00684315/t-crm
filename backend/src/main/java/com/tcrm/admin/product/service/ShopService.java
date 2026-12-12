@@ -286,8 +286,7 @@ public class ShopService implements ShopAccessApi, CopyTargetShopApi {
 
   @Override
   public Long findTenantIdByWeidianShopId(String weidianShopId) {
-    // The push endpoint is public: there is no company before this lookup, and the unique index
-    // on weidian_shop_id is global (standard 06 §2, ADR-041 §5).
+    // System scope and why: see ShopAccessApi#findTenantIdByWeidianShopId.
     return TenantScope.callSystem(
         "weidian push: reverse lookup company by shop id before any company context exists",
         () -> {
