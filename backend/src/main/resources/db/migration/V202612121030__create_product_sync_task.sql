@@ -41,7 +41,7 @@ CREATE UNIQUE INDEX uk_crm_product_sync_task_active
 CREATE INDEX idx_crm_product_sync_task_product
   ON crm_product_sync_task (tenant_id, product_id, id DESC);
 
-COMMENT ON TABLE crm_product_sync_task IS '源商品同步任务（ADR-041）：由系统写入，只带 create_time 与 update_time，不做逻辑删除；任务是过程记录，保留 180 天后按时间清理';
+COMMENT ON TABLE crm_product_sync_task IS '源商品同步任务（ADR-041）：由系统写入，只带 create_by（触发人，系统触发为空）与 create_time、update_time，不做逻辑删除；任务是过程记录，保留 180 天后按时间清理';
 COMMENT ON COLUMN crm_product_sync_task.id IS '正数雪花主键';
 COMMENT ON COLUMN crm_product_sync_task.tenant_id IS '所属公司 sys_tenant.id';
 COMMENT ON COLUMN crm_product_sync_task.product_id IS '源商品 crm_product.id';

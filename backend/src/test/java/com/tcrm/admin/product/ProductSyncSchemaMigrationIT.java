@@ -142,6 +142,15 @@ class ProductSyncSchemaMigrationIT {
     insertState(17521, 17501, "SYNCED");
     assertViolation(() -> insertState(17522, 17501, "SYNCED"), "uk_crm_product_sync_state_product");
     assertViolation(() -> insertState(17523, 17502, "DONE"), "ck_crm_product_sync_state_status");
+    insertStateWithCounts(17524, 17503, "PARTIAL_FAILED", 0, 1);
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT copy_total, copy_failed FROM crm_product_sync_state WHERE id = 17524"))
+        .containsEntry("copy_total", 0)
+        .containsEntry("copy_failed", 1);
+    assertViolation(
+        () -> insertStateWithCounts(17525, 17504, "FAILED", 0, -1),
+        "ck_crm_product_sync_state_copy_failed");
   }
 
   @Test
@@ -371,14 +380,21 @@ class ProductSyncSchemaMigrationIT {
   }
 
   private static void insertState(long id, long productId, String status) {
+    insertStateWithCounts(id, productId, status, 0, 0);
+  }
+
+  private static void insertStateWithCounts(
+      long id, long productId, String status, int copyTotal, int copyFailed) {
     jdbc.update(
         "INSERT INTO crm_product_sync_state"
             + " (id, tenant_id, product_id, revision, source_synced_revision,"
-            + " copy_synced_revision, sync_status, create_time, update_time)"
-            + " VALUES (?, 1, ?, 1, 1, 1, ?, now(), now())",
+            + " copy_synced_revision, sync_status, copy_total, copy_failed, create_time, update_time)"
+            + " VALUES (?, 1, ?, 1, 1, 1, ?, ?, ?, now(), now())",
         id,
         productId,
-        status);
+        status,
+        copyTotal,
+        copyFailed);
   }
 
   private static void insertTask(long id, long productId, String trigger, String status) {
