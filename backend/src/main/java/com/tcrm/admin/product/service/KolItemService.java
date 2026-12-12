@@ -12,10 +12,12 @@ import com.tcrm.admin.product.api.KolItemVisitTotal;
 import com.tcrm.admin.product.mapper.KolCleanupItemMapper;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
+import com.tcrm.admin.product.mapper.ProductSyncTaskItemMapper;
 import com.tcrm.admin.product.mapper.ShopMapper;
 import com.tcrm.admin.product.model.KolCleanupLatestRow;
 import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.ProductDO;
+import com.tcrm.admin.product.model.ProductSyncItemLatest;
 import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.security.api.AccountDTO;
 import com.tcrm.admin.security.api.CurrentUserContext;
@@ -42,6 +44,7 @@ public class KolItemService {
   private final KolItemMapper items;
   private final ProductMapper products;
   private final ShopMapper shops;
+  private final ProductSyncTaskItemMapper syncItems;
   private final KolCleanupItemMapper cleanups;
   private final KolApi kols;
   private final KolItemSalesQuery sales;
@@ -52,6 +55,7 @@ public class KolItemService {
       KolItemMapper items,
       ProductMapper products,
       ShopMapper shops,
+      ProductSyncTaskItemMapper syncItems,
       KolCleanupItemMapper cleanups,
       KolApi kols,
       KolItemSalesQuery sales,
@@ -60,6 +64,7 @@ public class KolItemService {
     this.items = items;
     this.products = products;
     this.shops = shops;
+    this.syncItems = syncItems;
     this.cleanups = cleanups;
     this.kols = kols;
     this.sales = sales;
@@ -106,7 +111,7 @@ public class KolItemService {
     if (rows.isEmpty()) {
       return new PageResult<>(List.of(), result.getTotal(), filter.page(), filter.size());
     }
-    Context ctx = load(rows, false);
+    Context ctx = load(rows, false, filter.sourceItemId() != null);
     return new PageResult<>(
         rows.stream().map(row -> toView(row, ctx, now)).toList(),
         result.getTotal(),
@@ -153,7 +158,7 @@ public class KolItemService {
       throw new BusinessException(ErrorCode.AUTH_FORBIDDEN);
     }
     Instant now = Instant.now();
-    Context ctx = load(List.of(row), true);
+    Context ctx = load(List.of(row), true, false);
     KolItemView view = toView(row, ctx, now);
     KolItemSalesTotal sale = ctx.sales().get(row.getId());
     KolCleanupLatestRow cleanup = ctx.cleanups().get(row.getId());
@@ -200,7 +205,7 @@ public class KolItemService {
     return kols.listByBdUserId(user.id()).stream().anyMatch(kol -> kol.id().equals(kolId));
   }
 
-  private Context load(List<KolItemDO> rows, boolean withVisits) {
+  private Context load(List<KolItemDO> rows, boolean withVisits, boolean withSync) {
     List<Long> ids = rows.stream().map(KolItemDO::getId).toList();
     Map<Long, KolItemSalesTotal> saleMap = new HashMap<>();
     for (KolItemSalesTotal row : sales.sumByKolItemIds(ids)) {
@@ -216,6 +221,14 @@ public class KolItemService {
     for (KolCleanupLatestRow row : cleanups.listByKolItemIds(ids)) {
       cleanupMap.putIfAbsent(row.getKolItemId(), row);
     }
+    // A copy's latest sync result is loaded only when the list is filtered by source item
+    // (design §6.2); the unfiltered creator-item page does not need it.
+    Map<Long, ProductSyncItemLatest> syncMap = new HashMap<>();
+    if (withSync) {
+      for (ProductSyncItemLatest row : syncItems.latestByKolItemIds(ids)) {
+        syncMap.putIfAbsent(row.getKolItemId(), row);
+      }
+    }
     return new Context(
         kolMap(rows),
         productMap(rows),
@@ -223,7 +236,8 @@ public class KolItemService {
         rateMap(rows),
         saleMap,
         visitMap,
-        cleanupMap);
+        cleanupMap,
+        syncMap);
   }
 
   private Map<Long, KolRefDTO> kolMap(List<KolItemDO> rows) {
@@ -280,6 +294,7 @@ public class KolItemService {
     ShopDO shop = ctx.shops().get(row.getShopId());
     KolItemSalesTotal sale = ctx.sales().get(row.getId());
     KolCleanupLatestRow cleanup = ctx.cleanups().get(row.getId());
+    ProductSyncItemLatest sync = ctx.syncItems().get(row.getId());
     String sourceItemId = product == null ? null : product.getWeidianItemId();
     String image = product == null ? null : blankToNull(product.getImageUrl());
     String name =
@@ -305,7 +320,10 @@ public class KolItemService {
         KolItemStatus.money(sale == null ? null : sale.payAmount()),
         KolItemStatus.mapping(now, row.getValidFrom(), row.getValidTo()),
         KolItemStatus.cleanup(cleanup == null ? null : cleanup.getStatus()),
-        row.getCreateTime());
+        row.getCreateTime(),
+        sync == null ? null : sync.getStatus(),
+        sync == null ? null : sync.getFinishedAt(),
+        sync == null ? null : sync.getErrorMessage());
   }
 
   private static String blankToNull(String value) {
@@ -323,5 +341,6 @@ public class KolItemService {
       Map<Long, String> rates,
       Map<Long, KolItemSalesTotal> sales,
       Map<Long, Long> visits,
-      Map<Long, KolCleanupLatestRow> cleanups) {}
+      Map<Long, KolCleanupLatestRow> cleanups,
+      Map<Long, ProductSyncItemLatest> syncItems) {}
 }

@@ -24,6 +24,7 @@ import com.tcrm.admin.product.api.KolItemVisitQuery;
 import com.tcrm.admin.product.mapper.KolCleanupItemMapper;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
+import com.tcrm.admin.product.mapper.ProductSyncTaskItemMapper;
 import com.tcrm.admin.product.mapper.ShopMapper;
 import com.tcrm.admin.product.model.KolCleanupLatestRow;
 import com.tcrm.admin.product.model.KolItemDO;
@@ -59,6 +60,7 @@ class KolItemServiceTest {
   private final ProductMapper products = mock(ProductMapper.class);
   private final ShopMapper shops = mock(ShopMapper.class);
   private final KolCleanupItemMapper cleanups = mock(KolCleanupItemMapper.class);
+  private final ProductSyncTaskItemMapper syncItems = mock(ProductSyncTaskItemMapper.class);
   private final KolApi kols = mock(KolApi.class);
   private final KolItemSalesQuery sales = mock(KolItemSalesQuery.class);
   private final KolItemVisitQuery visits = mock(KolItemVisitQuery.class);
@@ -67,7 +69,9 @@ class KolItemServiceTest {
 
   @BeforeEach
   void setup() {
-    service = new KolItemService(items, products, shops, cleanups, kols, sales, visits, current);
+    service =
+        new KolItemService(
+            items, products, shops, syncItems, cleanups, kols, sales, visits, current);
     when(current.user()).thenReturn(admin());
   }
 

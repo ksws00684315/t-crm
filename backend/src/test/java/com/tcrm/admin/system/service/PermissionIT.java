@@ -312,6 +312,12 @@ class PermissionIT {
             + " status, create_time, update_time, is_deleted, tenant_id) VALUES (880001,"
             + " 'P880001', ?, '910001', 'Bag', 10.00, 1, now(), now(), FALSE, 1)",
         shopId);
+    // On/off sale requires a Weidian baseline (ADR-041 §4), so the permission probe can succeed.
+    jdbc.update(
+        "INSERT INTO crm_product_sync_state (id, tenant_id, product_id, revision,"
+            + " source_synced_revision, copy_synced_revision, remote_snapshot, sync_status,"
+            + " copy_total, copy_failed, create_time, update_time)"
+            + " VALUES (880901, 1, 880001, 1, 1, 1, '{}'::jsonb, 'SYNCED', 0, 0, now(), now())");
     return 880001L;
   }
 
