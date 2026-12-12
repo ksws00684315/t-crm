@@ -109,6 +109,35 @@ class KolPromotionControllerTest {
   }
 
   @Test
+  void shouldRejectOverlongBdAccount_whenReviewing() throws Exception {
+    mvc.perform(
+            post("/admin-api/kol/kols/10/review")
+                .header(AdminMvcSupport.TOKEN_HEADER, token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"A\",\"bdDiscord\":\"" + "d".repeat(65) + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errorCode").value("COMMON_VALIDATION_FAILED"))
+        .andExpect(jsonPath("$.data[0].field").value("bdDiscord"));
+    verifyNoInteractions(promotions);
+  }
+
+  @Test
+  void shouldStoreBlankBdAccountsAsNull_whenReviewing() throws Exception {
+    mvc.perform(
+            post("/admin-api/kol/kols/10/review")
+                .header(AdminMvcSupport.TOKEN_HEADER, token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"A\",\"bdDiscord\":\"  \",\"bdWhatsapp\":\"\"}"))
+        .andExpect(status().isOk());
+    verify(promotions)
+        .review(
+            eq(10L),
+            eq(
+                new KolPromotionService.ReviewCommand(
+                    "A", null, null, null, null, null, null, null, null, null)));
+  }
+
+  @Test
   void shouldAcceptHiddenOptionalPromotionFields() throws Exception {
     mvc.perform(
             put("/admin-api/kol/kols/10/promotion-config")

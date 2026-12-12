@@ -179,6 +179,20 @@ class KolPromotionServiceTest {
     assertThat(sqlSet)
         .contains("bd_discord=", "bd_whatsapp=", "review_status=")
         .doesNotContain("bd_user_id", "email=");
+    // Pin the value-to-column mapping: swapping the two set() calls must fail this test.
+    var namedParams =
+        ((com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?>) update.getValue())
+            .getParamNameValuePairs();
+    var discord =
+        java.util.regex.Pattern.compile("bd_discord=#\\{ew\\.paramNameValuePairs\\.(\\w+)}")
+            .matcher(sqlSet);
+    assertThat(discord.find()).isTrue();
+    assertThat(namedParams.get(discord.group(1))).isEqualTo("bd6#0002");
+    var whatsapp =
+        java.util.regex.Pattern.compile("bd_whatsapp=#\\{ew\\.paramNameValuePairs\\.(\\w+)}")
+            .matcher(sqlSet);
+    assertThat(whatsapp.find()).isTrue();
+    assertThat(namedParams.get(whatsapp.group(1))).isEqualTo("+8613800000000");
     var record = org.mockito.ArgumentCaptor.forClass(KolPromotionRecordDO.class);
     verify(records).insert(record.capture());
     assertThat(record.getValue().getAfterJson()).contains("bdDiscord");
