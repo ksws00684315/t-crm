@@ -3,7 +3,9 @@ package com.tcrm.admin.kol.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.tcrm.admin.kol.mapper.KolMapper;
@@ -50,6 +52,10 @@ class KolPromotionServiceTest {
         new org.apache.ibatis.builder.MapperBuilderAssistant(
             new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
         KolPromotionRecordDO.class);
+    com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+        new org.apache.ibatis.builder.MapperBuilderAssistant(
+            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+        KolDO.class);
   }
 
   @BeforeEach
@@ -138,10 +144,44 @@ class KolPromotionServiceTest {
     assertThatThrownBy(
             () ->
                 service.review(
-                    1L, new ReviewCommand("Alice", null, null, null, null, null, null, null)))
+                    1L,
+                    new ReviewCommand(
+                        "Alice", null, null, null, null, null, null, null, null, null)))
         .isInstanceOf(BusinessException.class)
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.KOL_REVIEW_ALREADY_DONE);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void review_savesBusinessAccountsPerCreator() {
+    KolDO pending = baseKol();
+    pending.setReviewStatus(ReviewStatus.PENDING.name());
+    KolDO after = baseKol();
+    after.setReviewStatus(ReviewStatus.APPROVED.name());
+    after.setBdDiscord("bd6#0002");
+    after.setBdWhatsapp("+8613800000000");
+    when(kols.selectById(1L)).thenReturn(pending, after);
+    when(kols.update(isNull(), any())).thenReturn(1);
+
+    service.review(
+        1L,
+        new ReviewCommand(
+            "Alice", null, null, null, null, null, null, null, "bd6#0002", "+8613800000000"));
+
+    org.mockito.ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<KolDO>> update =
+        org.mockito.ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+    verify(kols).update(isNull(), update.capture());
+    var sqlSet =
+        ((com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<KolDO>)
+                update.getValue())
+            .getSqlSet();
+    assertThat(sqlSet)
+        .contains("bd_discord=", "bd_whatsapp=", "review_status=")
+        .doesNotContain("bd_user_id", "email=");
+    var record = org.mockito.ArgumentCaptor.forClass(KolPromotionRecordDO.class);
+    verify(records).insert(record.capture());
+    assertThat(record.getValue().getAfterJson()).contains("bdDiscord");
   }
 
   @Test

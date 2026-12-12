@@ -6,6 +6,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+/**
+ * Review body. Also carries the per-creator business Discord/WhatsApp accounts (task 176): the
+ * accounts belong to the creator row, so the same business can use different accounts per creator.
+ */
 public record ReviewKolRequest(
     @NotBlank @Size(max = KolRules.MAX_NAME) String name,
     @Size(max = KolRules.MAX_WHATSAPP) @Pattern(regexp = KolRules.WHATSAPP_PATTERN) String phone,
@@ -14,7 +18,9 @@ public record ReviewKolRequest(
     @Size(max = KolRules.MAX_NAME) String primaryHandle,
     @CountryCode String country,
     @Size(max = KolRules.MAX_REMARK) String remark,
-    @Size(max = KolRules.MAX_BD_ACCOUNT) String discord) {
+    @Size(max = KolRules.MAX_BD_ACCOUNT) String discord,
+    @Size(max = KolRules.MAX_BD_ACCOUNT) String bdDiscord,
+    @Size(max = KolRules.MAX_BD_ACCOUNT) String bdWhatsapp) {
   KolPromotionService.ReviewCommand toCommand() {
     return new KolPromotionService.ReviewCommand(
         name,
@@ -24,6 +30,8 @@ public record ReviewKolRequest(
         primaryHandle,
         country,
         remark,
-        KolRequests.text(discord));
+        KolRequests.text(discord),
+        KolRequests.text(bdDiscord),
+        KolRequests.text(bdWhatsapp));
   }
 }

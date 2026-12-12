@@ -53,6 +53,10 @@ export interface ReviewKolRequest {
   primaryHandle: string | null;
   country: string | null;
   remark: string | null;
+  /** Company business Discord account managing the creator (task 176); null clears it. */
+  bdDiscord: string | null;
+  /** Company business WhatsApp account managing the creator (task 176); null clears it. */
+  bdWhatsapp: string | null;
 }
 
 /** Registration link returned by `GET /kol/register-code`. `url` is the full creator-portal link. */
