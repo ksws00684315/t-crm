@@ -137,10 +137,15 @@ public class ProductSyncService {
           }
           ProductSyncStateDO state = states.lockByProduct(id);
           requireBaseline(state);
+          // Decisions use the row read under the state lock, not the value from before it.
+          ProductDO locked = products.selectById(id);
+          if (locked == null) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+          }
           List<ProductSkuDO> skuRows = skuRows(id);
-          validateEdit(product, skuRows, c);
+          validateEdit(locked, skuRows, c);
           Instant now = Instant.now();
-          boolean syncChanged = syncFieldsChanged(product, skuRows, c);
+          boolean syncChanged = syncFieldsChanged(locked, skuRows, c);
           long revision = state.getRevision();
           LambdaUpdateWrapper<ProductSyncStateDO> guard =
               new LambdaUpdateWrapper<ProductSyncStateDO>()
@@ -151,24 +156,32 @@ public class ProductSyncService {
           if (states.update(null, guard) != 1) {
             throw new BusinessException(ErrorCode.PRODUCT_REVISION_CONFLICT);
           }
-          writeEdit(product, skuRows, c, now);
+          writeEdit(locked, skuRows, c, now);
           if (!syncChanged) {
             return;
           }
           state.setRevision(revision + 1);
-          taskBook.createForRevision(product, state, revision + 1, ProductSyncTasks.SYSTEM_EDIT);
+          taskBook.createForRevision(locked, state, revision + 1, ProductSyncTasks.SYSTEM_EDIT);
         });
   }
 
   /** On/off sale also synchronises the source item and every valid copy (ADR-041 §4 step 2). */
   public void updateStatus(Long id, int newStatus) {
-    ProductDO product = require(id);
     tx.executeWithoutResult(
         status -> {
+          ProductDO product = products.selectById(id);
+          if (product == null) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+          }
           ProductSyncStateDO state = states.lockByProduct(id);
           requireBaseline(state);
+          // The change decision uses the row read under the state lock.
+          ProductDO locked = products.selectById(id);
+          if (locked == null) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+          }
           Instant now = Instant.now();
-          boolean changed = !Objects.equals(product.getStatus(), newStatus);
+          boolean changed = !Objects.equals(locked.getStatus(), newStatus);
           if (changed) {
             long revision = state.getRevision() + 1;
             states.update(
@@ -186,9 +199,9 @@ public class ProductSyncService {
                     .set(ProductDO::getUpdateBy, current.id())
                     .set(ProductDO::getUpdateTime, now));
             state.setRevision(revision);
-            taskBook.createForRevision(product, state, revision, ProductSyncTasks.SYSTEM_EDIT);
+            taskBook.createForRevision(locked, state, revision, ProductSyncTasks.SYSTEM_EDIT);
+            TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
           }
-          TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
         });
   }
 
@@ -278,28 +291,27 @@ public class ProductSyncService {
    */
   public void resolveConflict(Long id, String decision) {
     ProductDO product = require(id);
-    if ("SYSTEM".equals(decision)) {
-      resolveWithSystem(product);
-      return;
+    if (!"SYSTEM".equals(decision) && !"WEIDIAN".equals(decision)) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, DECISION_INVALID, null);
     }
-    if ("WEIDIAN".equals(decision)) {
-      requireShop(product);
-      RemoteItem remote = read(product);
-      tx.executeWithoutResult(status -> refreshInTx(id, remote));
-      return;
-    }
-    throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, DECISION_INVALID, null);
-  }
-
-  private void resolveWithSystem(ProductDO product) {
-    // The decision must be refused before any Weidian call when there is no conflict to resolve.
+    // Both decisions must be refused before any Weidian call when there is no conflict to resolve.
     ProductSyncStateDO current =
         states.selectOne(
             new LambdaQueryWrapper<ProductSyncStateDO>()
                 .eq(ProductSyncStateDO::getProductId, product.getId()));
-    if (current == null || !ProductSyncTasks.CONFLICT.equals(current.getSyncStatus())) {
+    if (current == null || !taskBook.inConflict(current)) {
       throw new BusinessException(ErrorCode.PRODUCT_SYNC_NOT_IN_CONFLICT);
     }
+    if ("SYSTEM".equals(decision)) {
+      resolveWithSystem(product);
+      return;
+    }
+    requireShop(product);
+    RemoteItem remote = read(product);
+    tx.executeWithoutResult(status -> refreshInTx(id, remote));
+  }
+
+  private void resolveWithSystem(ProductDO product) {
     requireShop(product);
     RemoteItem remote = read(product);
     String snapshot = ProductSyncSnapshots.of(remote, skuRows(product.getId()));
@@ -344,6 +356,8 @@ public class ProductSyncService {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
     ProductSyncStateDO state = states.lockByProduct(id);
+    // A task may have been created while this refresh was calling Weidian.
+    taskBook.requireNoActiveTask(id);
     List<ProductSkuDO> skuRows = skuRows(id);
     boolean changed = ProductSyncSnapshots.differsFromSystem(product, skuRows, remote);
     write(product, remote);

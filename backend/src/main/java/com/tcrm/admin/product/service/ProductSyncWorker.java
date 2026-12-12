@@ -294,6 +294,9 @@ public class ProductSyncWorker implements ApplicationRunner {
       ProductDO product,
       ProductSyncStateDO state,
       ProductSyncTaskItemDO source) {
+    // The revision read when this round started is what the push is based on; an edit made during
+    // the push must stay behind so the task continues and pushes it (ADR-041 §3).
+    long pushedRevision = state.getRevision();
     if (!claimItem(source)) {
       return Outcome.STOP;
     }
@@ -307,7 +310,6 @@ public class ProductSyncWorker implements ApplicationRunner {
         return Outcome.STOP;
       }
       push(product, remote);
-      Long revision = state(product.getId()).getRevision();
       // A successful source push re-reads the item and refreshes the baseline (ADR-041 §4 step 6).
       String baseline = null;
       try {
@@ -320,7 +322,7 @@ public class ProductSyncWorker implements ApplicationRunner {
       } catch (RuntimeException e) {
         LOG.warn("Source item {} pushed but its baseline re-read failed", source.getId());
       }
-      recordSuccess(source, revision, baseline);
+      recordSuccess(source, pushedRevision, baseline);
       return Outcome.OK;
     } catch (RuntimeException e) {
       return failure(source, e, true);
@@ -330,7 +332,8 @@ public class ProductSyncWorker implements ApplicationRunner {
   private Outcome processCopy(
       ProductSyncTaskDO task, ProductDO product, ProductSyncTaskItemDO copy) {
     if (!claimItem(copy)) {
-      return Outcome.STOP;
+      // Backing off or owned by another worker: let the other due copies of this round proceed.
+      return Outcome.OK;
     }
     try {
       KolItemDO mapping = kolItems.selectById(copy.getKolItemId());
@@ -341,9 +344,11 @@ public class ProductSyncWorker implements ApplicationRunner {
       }
       requireShop(copy.getShopId(), COPY_SHOP_DISABLED, COPY_SHOP_UNAUTHORIZED);
       RemoteItem remote = read(copy.getShopId(), copy.getWeidianItemId());
+      // Read the revision right before the push, so an edit made while pushing stays behind.
+      ProductSyncStateDO before = state(product.getId());
+      Long pushedRevision = before == null ? null : before.getRevision();
       push(product, remote);
-      ProductSyncStateDO state = state(product.getId());
-      recordSuccess(copy, state == null ? null : state.getRevision(), null);
+      recordSuccess(copy, pushedRevision, null);
       return Outcome.OK;
     } catch (RuntimeException e) {
       return failure(copy, e, false);
@@ -430,6 +435,10 @@ public class ProductSyncWorker implements ApplicationRunner {
     Instant now = Instant.now();
     tx.executeWithoutResult(
         status -> {
+          if (baseline != null) {
+            // The baseline update must happen under the state row lock, like every other writer.
+            states.lockByProduct(item.getProductId());
+          }
           items.update(
               null,
               new LambdaUpdateWrapper<ProductSyncTaskItemDO>()
@@ -520,6 +529,11 @@ public class ProductSyncWorker implements ApplicationRunner {
   private void failWholeTask(
       ProductSyncTaskDO task, List<ProductSyncTaskItemDO> details, String reason) {
     Instant now = Instant.now();
+    tx.executeWithoutResult(status -> failWholeTaskInTx(task, details, reason, now));
+  }
+
+  private void failWholeTaskInTx(
+      ProductSyncTaskDO task, List<ProductSyncTaskItemDO> details, String reason, Instant now) {
     for (ProductSyncTaskItemDO row : details) {
       if (ProductSyncTasks.terminal(row.getStatus())) {
         continue;
@@ -608,6 +622,13 @@ public class ProductSyncWorker implements ApplicationRunner {
                 .in(
                     ProductSyncTaskItemDO::getStatus,
                     List.of(ProductSyncTasks.ITEM_PENDING, ProductSyncTasks.ITEM_PROCESSING))
+                // A detail waiting for its backoff must not be claimed early.
+                .and(
+                    where ->
+                        where
+                            .isNull(ProductSyncTaskItemDO::getNextAttemptAt)
+                            .or()
+                            .le(ProductSyncTaskItemDO::getNextAttemptAt, now))
                 .and(
                     where ->
                         where

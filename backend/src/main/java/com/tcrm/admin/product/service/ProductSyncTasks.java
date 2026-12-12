@@ -195,6 +195,9 @@ class ProductSyncTasks {
             .eq(ProductSyncStateDO::getProductId, product.getId())
             .set(ProductSyncStateDO::getLastTaskId, task.getId())
             .set(ProductSyncStateDO::getCopyTotal, kolItems.countCurrentByProduct(product.getId()))
+            // A new round starts clean: the previous error and failure count describe the last one.
+            .set(ProductSyncStateDO::getCopyFailed, 0)
+            .set(ProductSyncStateDO::getLastError, null)
             .set(ProductSyncStateDO::getSyncStatus, SYNCING)
             .set(ProductSyncStateDO::getUpdateTime, now));
     return task.getId();

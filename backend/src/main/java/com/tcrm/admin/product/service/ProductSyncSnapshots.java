@@ -143,14 +143,31 @@ final class ProductSyncSnapshots {
     return snapshots;
   }
 
-  /** The baseline object exactly as confirmed from Weidian, resolving kept model values. */
+  /**
+   * The baseline object exactly as confirmed from Weidian, resolving kept model values. Only a
+   * field Weidian actually returned is stored: a missing field must not become an empty value that
+   * a later comparison treats as a change (ADR-041 §9 row 3).
+   */
   static String of(RemoteItem remote, List<ProductSkuDO> existing) {
     Map<String, Object> snapshot = new LinkedHashMap<>();
-    snapshot.put(NAME, remote.name());
-    snapshot.put(IMAGES, images(remote));
-    snapshot.put(PRICE, ProductRules.priceText(effectivePrice(remote)));
-    snapshot.put(STOCK, effectiveStock(remote));
-    snapshot.put(STATUS, status(remote));
+    if (remote.name() != null) {
+      snapshot.put(NAME, remote.name());
+    }
+    if (remote.images() != null) {
+      snapshot.put(IMAGES, images(remote));
+    }
+    BigDecimal price = effectivePrice(remote);
+    if (price != null) {
+      snapshot.put(PRICE, ProductRules.priceText(price));
+    }
+    Integer stock = effectiveStock(remote);
+    if (stock != null) {
+      snapshot.put(STOCK, stock);
+    }
+    Integer status = status(remote);
+    if (status != null) {
+      snapshot.put(STATUS, status);
+    }
     List<SkuSnapshot> skus = skuSnapshots(remote.skus(), existing);
     if (skus != null) {
       snapshot.put(SKUS, skus);
@@ -164,34 +181,37 @@ final class ProductSyncSnapshots {
       return true;
     }
     JsonNode baseline = JSON.readTree(baselineJson);
-    if (baseline.hasNonNull(NAME) && !baseline.get(NAME).asText().equals(remote.name())) {
+    // A field the read did not carry cannot prove a change, so it is skipped (ADR-041 §9 row 3).
+    if (baseline.hasNonNull(NAME)
+        && remote.name() != null
+        && !baseline.get(NAME).asText().equals(remote.name())) {
       return false;
     }
-    if (baseline.has(IMAGES) && baseline.get(IMAGES).isArray()) {
+    if (baseline.has(IMAGES) && baseline.get(IMAGES).isArray() && remote.images() != null) {
       List<String> read = new ArrayList<>();
       baseline.get(IMAGES).forEach(node -> read.add(node.asText()));
       if (!read.equals(images(remote))) {
         return false;
       }
     }
-    if (baseline.has(PRICE)) {
-      String read = ProductRules.priceText(effectivePrice(remote));
+    BigDecimal price = effectivePrice(remote);
+    if (baseline.has(PRICE) && price != null) {
       String stored = baseline.get(PRICE).isNull() ? null : baseline.get(PRICE).asText();
-      if (!java.util.Objects.equals(stored, read)) {
+      if (!java.util.Objects.equals(stored, ProductRules.priceText(price))) {
         return false;
       }
     }
-    if (baseline.has(STOCK)) {
+    Integer stock = effectiveStock(remote);
+    if (baseline.has(STOCK) && stock != null) {
       JsonNode node = baseline.get(STOCK);
-      Integer read = effectiveStock(remote);
-      if (node.isNull() ? read != null : read == null || node.asInt() != read) {
+      if (node.isNull() || node.asInt() != stock) {
         return false;
       }
     }
-    if (baseline.has(STATUS)) {
+    Integer status = status(remote);
+    if (baseline.has(STATUS) && status != null) {
       JsonNode node = baseline.get(STATUS);
-      Integer read = status(remote);
-      if (node.isNull() ? read != null : read == null || node.asInt() != read) {
+      if (node.isNull() || node.asInt() != status) {
         return false;
       }
     }
