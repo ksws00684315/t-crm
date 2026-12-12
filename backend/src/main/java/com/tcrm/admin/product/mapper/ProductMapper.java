@@ -17,6 +17,24 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface ProductMapper extends BaseMapper<ProductDO> {
+  String PAID_SALES_FROM =
+      """
+      FROM crm_order_item oi
+      JOIN crm_order o ON o.id = oi.order_id AND o.tenant_id = oi.tenant_id AND NOT o.is_deleted
+      WHERE NOT oi.is_deleted AND o.pay_time IS NOT NULL AND o.attribution_status = 'ATTRIBUTED'
+      """;
+
+  record ProductSales(Long productId, Long quantity) {}
+
+  @Select(
+      "<script>SELECT oi.product_id, SUM(oi.quantity) AS quantity "
+          + PAID_SALES_FROM
+          + " AND oi.product_id IN "
+          + "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>"
+          + " <if test='ownerId != null'>AND o.bd_user_id = #{ownerId}</if>"
+          + " GROUP BY oi.product_id</script>")
+  List<ProductSales> paidSales(@Param("ids") Collection<Long> ids, @Param("ownerId") Long ownerId);
+
   @InterceptorIgnore(tenantLine = "true")
   @Select(
       """

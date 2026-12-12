@@ -18,4 +18,5 @@ public record ProductDTO(
     BigDecimal rate,
     Integer status,
     Instant createTime,
-    Instant updateTime) {}
+    Instant updateTime,
+    Long salesQuantity) {}

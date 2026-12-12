@@ -236,6 +236,36 @@ class WeidianItemCopyServiceTest {
   }
 
   @Test
+  void readsVariantNamesAndSummedStockFromTheOwningShop() {
+    when(auths.selectCount(any())).thenReturn(1L);
+    when(shops.findShop(3L)).thenReturn(new ShopAccessDTO(3L, "A", "1000000001", 1, "S3"));
+    when(weidian.item(eq(3L), any()))
+        .thenReturn(
+            new ItemResponse(
+                "7",
+                "Test",
+                "1000000001",
+                BigDecimal.ONE,
+                null,
+                "1",
+                json.readTree(
+                    """
+                    {"attrList":[{"attrTitle":"Color","attrValues":[{"attrId":42,"attrValue":"White"}]}],
+                     "skus":[{"attr_ids":"42","price":"12.50","stock":3,"merchantCode":"A1"}]}
+                    """)));
+    var result = service.read(3L, "7");
+    assertThat(result.stock()).isEqualTo(3);
+    assertThat(result.variants())
+        .singleElement()
+        .satisfies(
+            variant -> {
+              assertThat(variant.name()).isEqualTo("White");
+              assertThat(variant.code()).isEqualTo("A1");
+            });
+    assertThat(service.read(3L, "8")).isNull();
+  }
+
+  @Test
   void shouldTreatChineseNotExistMessage_asNotFound() {
     assertThat(WeidianItemCopyService.isItemNotFound(new WeidianApiException(1, "商品不存在", false)))
         .isTrue();

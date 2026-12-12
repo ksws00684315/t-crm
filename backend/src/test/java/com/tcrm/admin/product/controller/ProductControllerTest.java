@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -60,7 +61,8 @@ class ProductControllerTest {
         new BigDecimal("0.1550"),
         1,
         Instant.parse("2026-01-01T00:00:00Z"),
-        Instant.parse("2026-01-01T00:00:00Z"));
+        Instant.parse("2026-01-01T00:00:00Z"),
+        0L);
   }
 
   @ParameterizedTest
@@ -84,6 +86,37 @@ class ProductControllerTest {
                     "{\"name\":\"鞋\",\"category\":null,\"imageUrl\":null,\"price\":\"12.50\",\"rate\":null}"))
         .andExpect(status().isOk());
     verify(products).update(eq(1L), any());
+  }
+
+  @Test
+  void shouldRejectInvertedSalesRangeBeforeQuerying() throws Exception {
+    mvc.perform(
+            get(BASE)
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
+                .param("minSales", "10")
+                .param("maxSales", "2"))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(products);
+  }
+
+  @Test
+  void shouldDeleteOnlyWithEditAndStatusPermissions() throws Exception {
+    String editor =
+        AdminMvcSupport.actAs(
+            current, 1L, Role.STAFF, DataScope.ALL, java.util.Set.of("product:edit"));
+    mvc.perform(delete(BASE + "/1").header(AdminMvcSupport.TOKEN_HEADER, editor))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(products);
+    String manager =
+        AdminMvcSupport.actAs(
+            current,
+            1L,
+            Role.STAFF,
+            DataScope.ALL,
+            java.util.Set.of("product:edit", "product:status"));
+    mvc.perform(delete(BASE + "/1").header(AdminMvcSupport.TOKEN_HEADER, manager))
+        .andExpect(status().isOk());
+    verify(products).delete(1L);
   }
 
   @Test

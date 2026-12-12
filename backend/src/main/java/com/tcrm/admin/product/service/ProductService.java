@@ -3,6 +3,7 @@ package com.tcrm.admin.product.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.tcrm.admin.product.api.ProductInventoryApi;
 import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
@@ -15,12 +16,15 @@ import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.TransactionalEvents;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -32,12 +36,14 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class ProductService {
+  private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
   private final ProductMapper products;
   private final ShopMapper shops;
   private final KolItemMapper kolItems;
   private final ProductCodeGenerator codes;
   private final CurrentUserContext current;
   private final ApplicationEventPublisher events;
+  private final ProductInventoryApi inventory;
 
   public ProductService(
       ProductMapper products,
@@ -45,13 +51,15 @@ public class ProductService {
       KolItemMapper kolItems,
       ProductCodeGenerator codes,
       CurrentUserContext current,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      ProductInventoryApi inventory) {
     this.products = products;
     this.shops = shops;
     this.kolItems = kolItems;
     this.codes = codes;
     this.current = current;
     this.events = events;
+    this.inventory = inventory;
   }
 
   public PageResult<ProductDTO> page(ProductFilterDTO filter) {
@@ -59,6 +67,9 @@ public class ProductService {
     String pattern = "%" + ProductRules.escapeLike(keyword) + "%";
     String category =
         filter.category() == null || filter.category().isBlank() ? null : filter.category().strip();
+    String name = ProductRules.blankToNull(filter.name());
+    String itemId = ProductRules.blankToNull(filter.itemId());
+    Long ownerId = current.user().ownScope() ? current.id() : null;
     var query =
         new LambdaQueryWrapper<ProductDO>()
             .apply(
@@ -70,19 +81,94 @@ public class ProductService {
             .eq(filter.shopId() != null, ProductDO::getShopId, filter.shopId())
             .eq(filter.status() != null, ProductDO::getStatus, filter.status())
             .eq(category != null, ProductDO::getCategory, category)
-            .orderByAsc(ProductDO::getProductCode, ProductDO::getId);
+            .apply(
+                name != null,
+                "name ILIKE {0}",
+                name == null ? null : "%" + ProductRules.escapeLike(name) + "%")
+            .eq(itemId != null, ProductDO::getWeidianItemId, itemId)
+            .ge(
+                filter.createdFrom() != null,
+                ProductDO::getCreateTime,
+                startOfDay(filter.createdFrom()))
+            .lt(
+                filter.createdTo() != null,
+                ProductDO::getCreateTime,
+                filter.createdTo() == null ? null : startOfDay(filter.createdTo().plusDays(1)))
+            .ge(filter.minPrice() != null, ProductDO::getPrice, filter.minPrice())
+            .le(filter.maxPrice() != null, ProductDO::getPrice, filter.maxPrice())
+            .orderByDesc(ProductDO::getCreateTime, ProductDO::getId);
+    if (filter.minSales() != null || filter.maxSales() != null) {
+      String sales =
+          "COALESCE((SELECT SUM(oi.quantity) "
+              + ProductMapper.PAID_SALES_FROM
+              + " AND oi.product_id = crm_product.id AND oi.tenant_id = crm_product.tenant_id"
+              + (ownerId == null ? "" : " AND o.bd_user_id = {2}")
+              + "), 0) BETWEEN {0} AND {1}";
+      long from = filter.minSales() == null ? 0 : filter.minSales();
+      long to = filter.maxSales() == null ? Long.MAX_VALUE : filter.maxSales();
+      if (ownerId == null) {
+        query.apply(sales, from, to);
+      } else {
+        query.apply(sales, from, to, ownerId);
+      }
+    }
     var result = products.selectPage(new Page<>(filter.page(), filter.size()), query);
     Map<Long, ShopDO> shopMap = shopMap(result.getRecords().stream().map(ProductDO::getShopId));
+    var ids = result.getRecords().stream().map(ProductDO::getId).toList();
+    Map<Long, Long> sales =
+        ids.isEmpty()
+            ? Map.of()
+            : products.paidSales(ids, ownerId).stream()
+                .collect(
+                    Collectors.toMap(
+                        ProductMapper.ProductSales::productId,
+                        ProductMapper.ProductSales::quantity));
     return new PageResult<>(
-        result.getRecords().stream().map(p -> toDto(p, shopMap)).toList(),
+        result.getRecords().stream()
+            .map(p -> toDto(p, shopMap, sales.getOrDefault(p.getId(), 0L)))
+            .toList(),
         result.getTotal(),
         filter.page(),
         filter.size());
   }
 
+  private static Instant startOfDay(LocalDate date) {
+    return date == null ? null : date.atStartOfDay(BUSINESS_ZONE).toInstant();
+  }
+
   public ProductDTO get(Long id) {
     ProductDO product = require(id);
-    return toDto(product, shopMap(Stream.of(product.getShopId())));
+    return toDto(product, shopMap(Stream.of(product.getShopId())), null);
+  }
+
+  public ProductInventoryApi.Inventory inventory(Long id) {
+    ProductDO product = require(id);
+    return inventory.read(product.getShopId(), product.getWeidianItemId());
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public void delete(Long id) {
+    ProductDO product = require(id);
+    products.lockShopItem(
+        ProductRules.shopItemLockKey(product.getShopId(), product.getWeidianItemId()));
+    int updated =
+        products.update(
+            null,
+            new LambdaUpdateWrapper<ProductDO>()
+                .eq(ProductDO::getId, id)
+                .notExists(
+                    "SELECT 1 FROM crm_kol_item m WHERE m.product_id = crm_product.id AND m.tenant_id = crm_product.tenant_id")
+                .notExists(
+                    "SELECT 1 FROM crm_order_item oi WHERE oi.product_id = crm_product.id AND oi.tenant_id = crm_product.tenant_id")
+                .set(ProductDO::getStatus, 0)
+                .set(ProductDO::getDeleted, true)
+                .set(ProductDO::getUpdateBy, current.id())
+                .set(ProductDO::getUpdateTime, Instant.now()));
+    if (updated == 0) {
+      require(id);
+      throw new BusinessException(ErrorCode.PRODUCT_IN_USE);
+    }
+    TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
   }
 
   /**
@@ -174,7 +260,7 @@ public class ProductService {
     return map;
   }
 
-  static ProductDTO toDto(ProductDO p, Map<Long, ShopDO> shops) {
+  static ProductDTO toDto(ProductDO p, Map<Long, ShopDO> shops, Long salesQuantity) {
     ShopDO shop = shops.get(p.getShopId());
     return new ProductDTO(
         p.getId(),
@@ -191,7 +277,8 @@ public class ProductService {
         p.getRate(),
         p.getStatus(),
         p.getCreateTime(),
-        p.getUpdateTime());
+        p.getUpdateTime(),
+        salesQuantity);
   }
 
   /** Lookup by code (case-insensitive input, stored upper case). */

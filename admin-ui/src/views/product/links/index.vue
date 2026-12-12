@@ -1,17 +1,24 @@
 <script setup lang="ts">
-import { Picture } from "@element-plus/icons-vue";
-import { computed, onActivated, onMounted, reactive, ref } from "vue";
+import { ArrowDown, Picture } from "@element-plus/icons-vue";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { computed, onActivated, onDeactivated, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import { listShops } from "@/api/product/shop";
-import { listSourceProducts, type SourceProduct } from "@/api/product/source-product";
-import type { ShopOptionVO } from "@/api/types";
+import {
+  deleteSourceProduct,
+  getSourceInventory,
+  listSourceProducts,
+  takeSourceProductOffSale,
+  type ProductInventory,
+  type SourceProduct,
+  type SourceProductQuery
+} from "@/api/product/source-product";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
-import ListSearch, { type SearchChip } from "@/components/ListSearch.vue";
+import ListSearch from "@/components/ListSearch.vue";
 import RowActions, { type RowAction } from "@/components/RowActions.vue";
 import { useUserStore } from "@/stores/user";
-import { formatAmountWithCurrency, formatInstant, formatNameWithCode } from "@/utils/format";
+import { formatAmountWithCurrency, formatInstant } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 import { productAbilities } from "@/utils/permission";
 import { readPageSize } from "@/utils/table-prefs";
@@ -21,51 +28,55 @@ defineOptions({ name: "ProductLinksPage" });
 const { t } = useI18n();
 const router = useRouter();
 const user = useUserStore();
-const canEdit = computed(() => productAbilities(user.user).canEditProduct);
-const form = reactive({ keyword: "", shopId: "" });
-const filters = ref({ ...form });
-const activeStatus = ref<"all" | "on" | "off">("all");
-const shops = ref<ShopOptionVO[]>([]);
+const abilities = computed(() => productAbilities(user.user));
+const blankFilters = () => ({
+  name: "",
+  itemId: "",
+  status: undefined as 0 | 1 | undefined,
+  createdFrom: "",
+  createdTo: "",
+  minPrice: undefined as number | undefined,
+  maxPrice: undefined as number | undefined,
+  minSales: undefined as number | undefined,
+  maxSales: undefined as number | undefined
+});
+const form = reactive(blankFilters());
+const filters = ref(blankFilters());
 const rows = ref<SourceProduct[]>([]);
+const inventory = ref<Record<string, ProductInventory | null>>({});
 const page = ref(1);
-const size = ref(readPageSize("source-product-links", 20));
+const size = ref(readPageSize("source-product-catalogue", 20));
 const total = ref(0);
 const loading = ref(false);
 const failed = ref(false);
+const pending = ref<string | null>(null);
 let refreshOnReturn = false;
 let request = 0;
 
 const columns = computed<DataColumn[]>(() => [
-  { key: "name", label: t("productLinks.product"), minWidth: 245, align: "left", tooltip: true },
-  { key: "price", label: t("productLinks.displayPrice"), width: 110, amount: true, align: "right" },
-  { key: "category", label: t("productLinks.category"), minWidth: 95, tooltip: true },
-  { key: "weidianItemId", label: t("productLinks.itemId"), minWidth: 140 },
   {
-    key: "shopName",
-    label: t("productLinks.sourceShop"),
-    minWidth: 175,
+    key: "description",
+    label: t("productLinks.description"),
+    minWidth: 275,
     align: "left",
-    tooltip: true
+    interactive: true,
+    tooltip: false
   },
-  { key: "status", label: t("common.status"), minWidth: 95 },
-  { key: "updateTime", label: t("productLinks.updatedAt"), minWidth: 155, defaultHidden: true },
-  { key: "actions", label: t("common.actions"), minWidth: 115 }
+  { key: "price", label: t("productLinks.price"), minWidth: 95, amount: true, align: "right" },
+  { key: "sales", label: t("productLinks.sales"), minWidth: 85 },
+  { key: "stock", label: t("productLinks.stock"), minWidth: 85 },
+  { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
+  { key: "status", label: t("common.status"), minWidth: 85 },
+  { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 125 },
+  { key: "actions", label: t("common.actions"), minWidth: 155 }
 ]);
 
-const chips = computed<SearchChip[]>(() => {
-  const { keyword, shopId } = filters.value;
-  const list: SearchChip[] = [];
-  if (keyword) list.push({ key: "keyword", label: t("productLinks.product"), text: keyword });
-  if (shopId) {
-    const shop = shops.value.find(item => item.id === shopId);
-    list.push({
-      key: "shopId",
-      label: t("productLinks.sourceShop"),
-      text: shop?.shopName ?? shopId
-    });
-  }
-  return list;
-});
+const filterCount = computed(
+  () =>
+    Object.values(filters.value).filter(
+      value => value !== "" && value !== undefined && value !== null
+    ).length
+);
 
 function statusText(status: 0 | 1): string {
   return t(status === 1 ? "productLinks.onSale" : "productLinks.offSale");
@@ -75,46 +86,114 @@ function asProduct(row: object): SourceProduct {
   return row as SourceProduct;
 }
 
+function openProduct(id: string, edit = false): void {
+  refreshOnReturn = true;
+  void router.push({ name: "ProductLinkDetail", params: { id }, query: edit ? { edit: "1" } : {} });
+}
+
 function actions(row: SourceProduct): RowAction[] {
   return [
-    {
-      key: "detail",
-      label: t("common.detail"),
-      testId: "source-product-detail",
-      onClick: () => openProduct(row.id)
-    },
     {
       key: "edit",
       label: t("common.edit"),
       testId: "source-product-edit",
-      hidden: !canEdit.value,
+      hidden: !abilities.value.canEditProduct,
       onClick: () => openProduct(row.id, true)
+    },
+    {
+      key: "off-sale",
+      label: t("productLinks.takeOffSale"),
+      testId: "source-product-off-sale",
+      hidden: !abilities.value.canChangeStatus,
+      disabled: row.status === 0 || pending.value !== null,
+      onClick: () => void changeProduct(row, "offSale")
+    },
+    {
+      key: "delete",
+      label: t("productLinks.delete"),
+      testId: "source-product-delete",
+      danger: true,
+      hidden: !abilities.value.canEditProduct || !abilities.value.canChangeStatus,
+      disabled: pending.value !== null,
+      onClick: () => void changeProduct(row, "delete")
     }
   ];
 }
 
-function openProduct(id: string, edit = false): void {
-  refreshOnReturn = true;
-  void router.push({ name: "ProductLinkDetail", params: { id }, query: edit ? { edit: "1" } : {} });
+async function changeProduct(row: SourceProduct, action: "offSale" | "delete"): Promise<void> {
+  if (pending.value) return;
+  pending.value = row.id;
+  try {
+    const deleting = action === "delete";
+    const accepted = await ElMessageBox.confirm(
+      t(deleting ? "productLinks.deleteConfirm" : "productLinks.offSaleConfirm", {
+        name: row.name
+      }),
+      t(deleting ? "productLinks.delete" : "productLinks.takeOffSale"),
+      {
+        type: "warning",
+        confirmButtonText: t(deleting ? "productLinks.delete" : "productLinks.takeOffSale")
+      }
+    ).then(
+      () => true,
+      () => false
+    );
+    if (!accepted) return;
+    await (deleting ? deleteSourceProduct(row.id) : takeSourceProductOffSale(row.id));
+    ElMessage.success(t(deleting ? "productLinks.deleted" : "productLinks.offSaleSaved"));
+    await load();
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    pending.value = null;
+  }
+}
+
+/** Read only the visible page, allowing list/filter results to render before Weidian responds. */
+async function loadInventory(products: SourceProduct[], sequence: number): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (sequence === request && next < products.length) {
+      const product = products[next++];
+      const snapshot = await getSourceInventory(product.id).catch(() => null);
+      if (sequence === request) inventory.value[product.id] = snapshot;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, products.length) }, worker));
 }
 
 async function load(): Promise<void> {
   const id = ++request;
   loading.value = true;
   failed.value = false;
-  const { keyword, shopId } = filters.value;
-  const status = activeStatus.value === "all" ? undefined : activeStatus.value === "on" ? 1 : 0;
+  const edit = filters.value;
+  const query: SourceProductQuery = {
+    name: edit.name || undefined,
+    itemId: edit.itemId || undefined,
+    status: edit.status,
+    createdFrom: edit.createdFrom || undefined,
+    createdTo: edit.createdTo || undefined,
+    minPrice: edit.minPrice ?? undefined,
+    maxPrice: edit.maxPrice ?? undefined,
+    minSales: edit.minSales ?? undefined,
+    maxSales: edit.maxSales ?? undefined,
+    page: page.value,
+    size: size.value
+  };
   try {
-    const result = await listSourceProducts({
-      keyword: keyword || undefined,
-      shopId: shopId || undefined,
-      status,
-      page: page.value,
-      size: size.value
-    });
+    const result = await listSourceProducts(query);
     if (id !== request) return;
+    if (result.items.length === 0 && page.value > 1) {
+      page.value = Math.max(1, Math.ceil(Number(result.total) / size.value));
+      if (page.value !== query.page) {
+        await load();
+        return;
+      }
+    }
     rows.value = result.items;
     total.value = Number(result.total);
+    inventory.value = {};
+    void loadInventory(result.items, id);
   } catch (error) {
     if (id !== request) return;
     rows.value = [];
@@ -126,22 +205,30 @@ async function load(): Promise<void> {
   }
 }
 
+function inverted<T extends string | number>(from: T | undefined, to: T | undefined): boolean {
+  return from != null && to != null && from !== "" && to !== "" && from > to;
+}
+
 function search(): void {
-  filters.value = { ...form, keyword: form.keyword.trim() };
-  page.value = 1;
-  void load();
+  if (
+    inverted(form.createdFrom, form.createdTo) ||
+    inverted(form.minPrice, form.maxPrice) ||
+    inverted(form.minSales, form.maxSales)
+  ) {
+    ElMessage.warning(t("productLinks.rangeInvalid"));
+    return;
+  }
+  filters.value = {
+    ...form,
+    name: form.name.trim(),
+    itemId: form.itemId.trim(),
+    status: form.status === 0 || form.status === 1 ? form.status : undefined
+  };
+  onPage(1);
 }
 
 function reset(): void {
-  Object.assign(form, { keyword: "", shopId: "" });
-  activeStatus.value = "all";
-  search();
-}
-
-function remove(key: string): void {
-  Object.assign(form, filters.value);
-  if (key === "keyword") form.keyword = "";
-  if (key === "shopId") form.shopId = "";
+  Object.assign(form, blankFilters());
   search();
 }
 
@@ -155,13 +242,11 @@ function onSize(next: number): void {
   onPage(1);
 }
 
-onMounted(() => {
-  void load();
-  void listShops()
-    .then(options => (shops.value = options))
-    .catch(notifyError);
+onMounted(load);
+onDeactivated(() => {
+  request++;
+  refreshOnReturn = true;
 });
-
 onActivated(() => {
   if (refreshOnReturn) {
     refreshOnReturn = false;
@@ -174,40 +259,96 @@ onActivated(() => {
   <div class="list-page">
     <ListSearch
       :title="t('route.productLinks')"
-      :chips="chips"
+      :search-label="t('productLinks.filter')"
+      stack-actions
       @search="search"
       @reset="reset"
-      @remove="remove"
     >
       <template #primary>
-        <el-form-item :label="t('productLinks.product')">
-          <el-input
-            v-model="form.keyword"
-            clearable
-            maxlength="64"
-            :placeholder="t('productLinks.searchHint')"
-          />
-        </el-form-item>
-        <el-form-item :label="t('productLinks.sourceShop')">
-          <el-select
-            v-model="form.shopId"
-            clearable
-            filterable
-            :placeholder="t('productLinks.allShops')"
-          >
-            <el-option
-              v-for="shop in shops"
-              :key="shop.id"
-              :label="formatNameWithCode(shop.shopName, shop.shopCode)"
-              :value="shop.id"
-            />
-          </el-select>
-        </el-form-item>
+        <div class="link-filters">
+          <el-form-item :label="t('productLinks.productName')">
+            <el-input v-model="form.name" clearable maxlength="200" />
+          </el-form-item>
+          <el-form-item :label="t('productLinks.catalogueItemId')">
+            <el-input v-model="form.itemId" clearable maxlength="32" />
+          </el-form-item>
+          <el-form-item :label="t('productLinks.productStatus')">
+            <el-select v-model="form.status" clearable :placeholder="t('productLinks.allStatuses')">
+              <el-option :value="1" :label="statusText(1)" />
+              <el-option :value="0" :label="statusText(0)" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('productLinks.createdAt')">
+            <div class="filter-range">
+              <el-date-picker
+                v-model="form.createdFrom"
+                type="date"
+                value-format="YYYY-MM-DD"
+                :placeholder="t('productLinks.fromDate')"
+                :aria-label="t('productLinks.fromDate')"
+              />
+              <span aria-hidden="true">–</span>
+              <el-date-picker
+                v-model="form.createdTo"
+                type="date"
+                value-format="YYYY-MM-DD"
+                :placeholder="t('productLinks.toDate')"
+                :aria-label="t('productLinks.toDate')"
+              />
+            </div>
+          </el-form-item>
+          <el-form-item :label="t('productLinks.priceRange')">
+            <div class="filter-range">
+              <el-input-number
+                v-model="form.minPrice"
+                :min="0"
+                :max="999999999999.99"
+                :precision="2"
+                :controls="false"
+                :placeholder="t('productLinks.minPrice')"
+                :aria-label="t('productLinks.minPrice')"
+              />
+              <span aria-hidden="true">–</span>
+              <el-input-number
+                v-model="form.maxPrice"
+                :min="0"
+                :max="999999999999.99"
+                :precision="2"
+                :controls="false"
+                :placeholder="t('productLinks.maxPrice')"
+                :aria-label="t('productLinks.maxPrice')"
+              />
+            </div>
+          </el-form-item>
+          <el-form-item :label="t('productLinks.salesRange')">
+            <div class="filter-range">
+              <el-input-number
+                v-model="form.minSales"
+                :min="0"
+                :max="Number.MAX_SAFE_INTEGER"
+                :precision="0"
+                :controls="false"
+                :placeholder="t('productLinks.minSales')"
+                :aria-label="t('productLinks.minSales')"
+              />
+              <span aria-hidden="true">–</span>
+              <el-input-number
+                v-model="form.maxSales"
+                :min="0"
+                :max="Number.MAX_SAFE_INTEGER"
+                :precision="0"
+                :controls="false"
+                :placeholder="t('productLinks.maxSales')"
+                :aria-label="t('productLinks.maxSales')"
+              />
+            </div>
+          </el-form-item>
+        </div>
       </template>
     </ListSearch>
 
     <DataTable
-      table-id="source-product-links"
+      table-id="source-product-catalogue"
       fill-available-height
       :rows="rows"
       :columns="columns"
@@ -216,22 +357,25 @@ onActivated(() => {
       :page="page"
       :size="size"
       :total="total"
-      :filter-count="chips.length + (activeStatus === 'all' ? 0 : 1)"
+      :filter-count="filterCount"
       @update:page="onPage"
       @update:size="onSize"
       @refresh="load"
       @retry="load"
       @clear-filters="reset"
     >
-      <template #toolbar>
-        <el-radio-group v-model="activeStatus" :aria-label="t('common.status')" @change="onPage(1)">
-          <el-radio-button value="all" :label="t('productLinks.allStatuses')" />
-          <el-radio-button value="on" :label="statusText(1)" />
-          <el-radio-button value="off" :label="statusText(0)" />
-        </el-radio-group>
+      <template #header-sales>
+        <el-tooltip :content="t('productLinks.salesScope')"
+          ><span>{{ t("productLinks.sales") }}</span></el-tooltip
+        >
       </template>
-      <template #cell-name="{ row }">
-        <div class="product-cell">
+      <template #header-stock>
+        <el-tooltip :content="t('productLinks.stockScope')"
+          ><span>{{ t("productLinks.stock") }}</span></el-tooltip
+        >
+      </template>
+      <template #cell-description="{ row }">
+        <div v-if="asProduct(row).id" class="product-cell">
           <el-image
             v-if="asProduct(row).imageUrl"
             :src="asProduct(row).imageUrl!"
@@ -244,60 +388,159 @@ onActivated(() => {
           </el-image>
           <el-icon v-else class="product-thumb product-thumb--empty"><Picture /></el-icon>
           <div class="product-identity">
-            <div class="product-name">{{ asProduct(row).name }}</div>
-            <span class="product-code">{{ asProduct(row).productCode }}</span>
+            <button
+              class="product-name"
+              type="button"
+              data-test="source-product-detail"
+              @click="openProduct(asProduct(row).id)"
+            >
+              {{ asProduct(row).name }}
+            </button>
+            <el-popover
+              v-if="inventory[asProduct(row).id]?.variants.length"
+              :trigger="['hover', 'focus', 'click']"
+              placement="bottom-start"
+              :width="440"
+            >
+              <template #reference>
+                <el-button type="primary" link data-test="source-product-variants">
+                  {{
+                    t("productLinks.variantCount", {
+                      count: inventory[asProduct(row).id]?.variants.length
+                    })
+                  }}
+                  <el-icon class="variant-chevron"><ArrowDown /></el-icon>
+                </el-button>
+              </template>
+              <el-scrollbar max-height="320px">
+                <table class="variant-table">
+                  <thead>
+                    <tr>
+                      <th>{{ t("productLinks.variantName") }}</th>
+                      <th>{{ t("productLinks.price") }}</th>
+                      <th>{{ t("productLinks.stock") }}</th>
+                      <th>{{ t("productLinks.variantCode") }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="(variant, index) in inventory[asProduct(row).id]?.variants"
+                      :key="index"
+                    >
+                      <td>{{ variant.name || "—" }}</td>
+                      <td>
+                        {{ variant.price == null ? "—" : formatAmountWithCurrency(variant.price) }}
+                      </td>
+                      <td>{{ variant.stock ?? "—" }}</td>
+                      <td>{{ variant.code || "—" }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </el-scrollbar>
+            </el-popover>
           </div>
         </div>
       </template>
       <template #cell-price="{ row }">
         {{ formatAmountWithCurrency(asProduct(row).price, asProduct(row).priceCurrency) }}
       </template>
-      <template #cell-weidianItemId="{ row }"
-        ><CopyText :value="asProduct(row).weidianItemId"
-      /></template>
-      <template #cell-shopName="{ row }">
-        {{ formatNameWithCode(asProduct(row).shopName, asProduct(row).weidianShopId) }}
-      </template>
+      <template #cell-sales="{ row }">{{ asProduct(row).salesQuantity ?? "—" }}</template>
+      <template #cell-stock="{ row }">{{ inventory[asProduct(row).id]?.stock ?? "—" }}</template>
+      <template #cell-createTime="{ row }">{{ formatInstant(asProduct(row).createTime) }}</template>
       <template #cell-status="{ row }">
         <el-tag :type="asProduct(row).status === 1 ? 'success' : 'info'" effect="light">
           {{ statusText(asProduct(row).status) }}
         </el-tag>
       </template>
-      <template #cell-updateTime="{ row }">{{ formatInstant(asProduct(row).updateTime) }}</template>
-      <template #actions="{ row }">
-        <RowActions v-if="asProduct(row).id" :actions="actions(asProduct(row))" />
-      </template>
+      <template #cell-weidianItemId="{ row }"
+        ><CopyText :value="asProduct(row).weidianItemId"
+      /></template>
+      <template #actions="{ row }"
+        ><RowActions v-if="asProduct(row).id" :actions="actions(asProduct(row))"
+      /></template>
     </DataTable>
   </div>
 </template>
 
 <style scoped>
+.link-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tcrm-space-3) var(--tcrm-space-4);
+  width: 100%;
+}
+.link-filters :deep(.el-form-item) {
+  width: 100%;
+}
+.filter-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--tcrm-space-1);
+  align-items: center;
+  width: 100%;
+}
+.filter-range :deep(.el-input-number),
+.filter-range :deep(.el-date-editor) {
+  width: 100%;
+}
 .product-cell {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--tcrm-space-2);
-  min-width: 0;
 }
 .product-thumb {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   flex: none;
   border-radius: var(--tcrm-radius-tag);
-}
-.product-identity {
-  min-width: 0;
-}
-.product-code {
-  color: var(--tcrm-color-text-secondary);
-  font-size: 12px;
 }
 .product-thumb--empty {
   background: var(--tcrm-color-muted);
   color: var(--tcrm-color-text-secondary);
 }
+.product-identity {
+  display: grid;
+  justify-items: start;
+  gap: var(--tcrm-space-1);
+  min-width: 0;
+}
 .product-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.product-name:hover {
+  color: var(--el-color-primary);
+}
+.variant-chevron {
+  margin-inline-start: var(--tcrm-space-1);
+}
+.variant-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.variant-table th,
+.variant-table td {
+  padding: var(--tcrm-space-2);
+  border-bottom: 1px solid var(--tcrm-color-border);
+  text-align: left;
+}
+.variant-table th {
+  background: var(--tcrm-color-muted);
+}
+@media (max-width: 950px) {
+  .link-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .link-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

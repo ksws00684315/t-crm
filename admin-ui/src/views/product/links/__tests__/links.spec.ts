@@ -1,15 +1,17 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import ElementPlus from "element-plus";
+import ElementPlus, { ElMessageBox } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { KeepAlive, h, type VNode } from "vue";
 import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listKolItems } from "@/api/product/kol-item";
-import { listShops } from "@/api/product/shop";
 import {
+  deleteSourceProduct,
   editSourceProduct,
+  getSourceInventory,
   getSourceProduct,
-  listSourceProducts
+  listSourceProducts,
+  takeSourceProductOffSale
 } from "@/api/product/source-product";
 import { i18n } from "@/locales";
 import { useUserStore } from "@/stores/user";
@@ -17,7 +19,6 @@ import LinksPage from "../index.vue";
 import SourceProductPage from "../SourceProductPage.vue";
 
 vi.mock("@/api/product/kol-item");
-vi.mock("@/api/product/shop");
 vi.mock("@/api/product/source-product");
 
 const product = {
@@ -33,6 +34,8 @@ const product = {
   price: "12.00",
   priceCurrency: "CNY",
   status: 1 as const,
+  createTime: "2026-12-12T00:00:00Z",
+  salesQuantity: "12",
   updateTime: null
 };
 
@@ -94,13 +97,19 @@ describe("Link management", () => {
       size: 20,
       total: "1"
     });
-    vi.mocked(listShops).mockResolvedValue([]);
+    vi.mocked(getSourceInventory).mockResolvedValue({
+      stock: "5",
+      variants: [{ name: "白色 / M", price: "12.00", stock: 5, code: "SKU-1" }]
+    });
     vi.mocked(getSourceProduct).mockResolvedValue(product);
     vi.mocked(listKolItems).mockResolvedValue({ items: [], page: 1, size: 10, total: "0" });
     vi.mocked(editSourceProduct).mockResolvedValue(null);
+    vi.mocked(takeSourceProductOffSale).mockResolvedValue(null);
+    vi.mocked(deleteSourceProduct).mockResolvedValue(null);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     document.body.replaceChildren();
   });
 
@@ -135,13 +144,36 @@ describe("Link management", () => {
     page.unmount();
   });
 
-  it("applies the off-sale status segment to the next query", async () => {
+  it("sends independent product name and item ID and loads the model summary", async () => {
     const page = await openPage(["product:view"]);
-    await page.get('input[value="off"]').setValue(true);
+    const inputs = page.findAll(".link-filters input");
+    await inputs[0].setValue("测试母链接");
+    await inputs[1].setValue("123456");
+    await page.get('[data-test="search"]').trigger("click");
     await flushPromises();
     expect(listSourceProducts).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: 0, page: 1 })
+      expect.objectContaining({ name: "测试母链接", itemId: "123456", page: 1 })
     );
+    expect(page.get('[data-test="source-product-variants"]').text()).toContain("共 1 个型号");
+    page.unmount();
+  });
+
+  it("requires confirmation before taking a product off sale or deleting it", async () => {
+    const confirm = vi
+      .spyOn(ElMessageBox, "confirm")
+      .mockRejectedValueOnce("cancel")
+      .mockResolvedValue("confirm" as never);
+    const page = await openPage(["product:view", "product:edit", "product:status"]);
+    await page.get('[data-test="source-product-off-sale"]').trigger("click");
+    await flushPromises();
+    expect(takeSourceProductOffSale).not.toHaveBeenCalled();
+    await page.get('[data-test="source-product-off-sale"]').trigger("click");
+    await flushPromises();
+    expect(takeSourceProductOffSale).toHaveBeenCalledWith("31");
+    await page.get('[data-test="source-product-delete"]').trigger("click");
+    await flushPromises();
+    expect(deleteSourceProduct).toHaveBeenCalledWith("31");
+    expect(confirm).toHaveBeenCalledTimes(3);
     page.unmount();
   });
 });

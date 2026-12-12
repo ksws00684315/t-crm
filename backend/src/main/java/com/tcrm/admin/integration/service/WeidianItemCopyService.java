@@ -19,6 +19,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi.SaveItemDetailRequest;
 import com.tcrm.admin.integration.mapper.WeidianShopAuthMapper;
 import com.tcrm.admin.integration.model.WeidianShopAuthDO;
 import com.tcrm.admin.product.api.CopyDailyQuotaApi;
+import com.tcrm.admin.product.api.ProductInventoryApi;
 import com.tcrm.admin.product.api.ShopAccessApi;
 import com.tcrm.admin.product.api.ShopAccessDTO;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
@@ -26,6 +27,8 @@ import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -36,7 +39,7 @@ import tools.jackson.databind.JsonNode;
 
 /** Weidian-backed {@link WeidianItemCopyApi} (task 17b / ADR-019). No markup; no business retry. */
 @Service
-public class WeidianItemCopyService implements WeidianItemCopyApi {
+public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInventoryApi {
   private static final Logger LOG = LoggerFactory.getLogger(WeidianItemCopyService.class);
 
   /** Operator-facing warning when addItem succeeded but saveItemDetail failed. */
@@ -135,6 +138,55 @@ public class WeidianItemCopyService implements WeidianItemCopyApi {
     }
     ShopAccessDTO shop = shops.findShop(shopId);
     return shop != null && sellerId.equals(shop.weidianShopId());
+  }
+
+  @Override
+  public Inventory read(long shopId, String itemId) {
+    if (!isShopAuthorized(shopId)) {
+      return null;
+    }
+    ItemResponse item = weidian.item(shopId, new ItemRequest(itemId, null, null));
+    if (item == null
+        || !itemId.equals(item.itemId())
+        || !sellerConfirmed(shopId, item.sellerId())) {
+      return null;
+    }
+    var names = new HashMap<Long, String>();
+    for (AttributeGroup group : attributes(item.raw())) {
+      for (AttributeValue attribute : group.values()) {
+        if (attribute.id() != null && attribute.value() != null) {
+          names.put(attribute.id(), attribute.value());
+        }
+      }
+    }
+    List<Variant> variants = new ArrayList<>();
+    JsonNode skuNodes = item.raw() == null ? null : item.raw().get("skus");
+    if (skuNodes != null && skuNodes.isArray()) {
+      for (JsonNode sku : skuNodes) {
+        List<Long> ids = attrIds(text(sku, "attr_ids"));
+        String title =
+            ids == null
+                ? text(sku, "sku_name")
+                : ids.stream()
+                    .map(id -> names.getOrDefault(id, id.toString()))
+                  .collect(Collectors.joining(" / "));
+        BigDecimal price = decimal(sku, "price");
+        String code = text(sku, "merchantCode");
+        if (code == null) {
+          code = text(sku, "merchant_code");
+        }
+        variants.add(
+            new Variant(
+                title, price == null ? null : price.toPlainString(), intVal(sku, "stock"), code));
+      }
+    }
+    Long stock = item.stock() == null ? null : item.stock().longValue();
+    if (stock == null
+        && !variants.isEmpty()
+        && variants.stream().allMatch(v -> v.stock() != null)) {
+      stock = variants.stream().mapToLong(Variant::stock).sum();
+    }
+    return new Inventory(stock, List.copyOf(variants));
   }
 
   @Override

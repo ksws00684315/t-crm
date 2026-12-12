@@ -23,7 +23,8 @@ public record ProductVO(
     String rate,
     Integer status,
     Instant createTime,
-    Instant updateTime) {
+    Instant updateTime,
+    Long salesQuantity) {
   static ProductVO from(ProductDTO p) {
     return new ProductVO(
         p.id(),
@@ -40,6 +41,7 @@ public record ProductVO(
         ProductRules.rateText(p.rate()),
         p.status(),
         p.createTime(),
-        p.updateTime());
+        p.updateTime(),
+        p.salesQuantity());
   }
 }

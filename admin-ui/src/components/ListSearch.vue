@@ -17,6 +17,8 @@ const props = withDefaults(
     hideTitle?: boolean;
     title?: string;
     inlineActions?: boolean;
+    stackActions?: boolean;
+    searchLabel?: string;
   }>(),
   { chips: () => [], hasMore: false, hideTitle: false, title: undefined, inlineActions: false }
 );
@@ -56,7 +58,7 @@ function onEnter(event: KeyboardEvent): void {
       </div>
     </header>
     <el-form class="list-search__form" @submit.prevent="emit('search')" @keyup.enter="onEnter">
-      <div class="list-search__row">
+      <div class="list-search__row" :class="{ 'list-search__row--stacked': stackActions }">
         <slot name="primary" />
         <div class="list-search__actions">
           <el-button
@@ -64,7 +66,7 @@ function onEnter(event: KeyboardEvent): void {
             native-type="button"
             data-test="search"
             @click="emit('search')"
-            >{{ t("common.search") }}</el-button
+            >{{ searchLabel ?? t("common.search") }}</el-button
           >
           <el-button native-type="button" data-test="reset" @click="emit('reset')">{{
             t("common.reset")
@@ -174,6 +176,13 @@ function onEnter(event: KeyboardEvent): void {
 .list-search__row {
   column-gap: var(--tcrm-space-4);
   row-gap: var(--tcrm-space-3);
+}
+.list-search__row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+.list-search__row--stacked .list-search__actions {
+  align-self: flex-start;
 }
 .list-search__actions {
   flex: 1;
