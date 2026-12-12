@@ -2,6 +2,7 @@ package com.tcrm.admin.product.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -111,7 +112,8 @@ class ProductSyncWorkerTest {
             tenants,
             tx,
             Duration.ofMinutes(5),
-            new DirectExecutor());
+            new DirectExecutor(),
+            true);
     when(tenants.enabledTenantIds()).thenReturn(List.of(TENANT_ID));
     when(tasks.selectById(TASK_ID)).thenReturn(task());
     when(tasks.selectOne(any())).thenReturn(null);
@@ -134,6 +136,34 @@ class ProductSyncWorkerTest {
     when(kolItems.selectList(any())).thenReturn(List.of());
     when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(remote("t169_系统名")));
     when(weidian.retryable(any())).thenReturn(false);
+  }
+
+  @Test
+  void shouldNotQueryTheDatabase_whenTheWorkerIsDisabled() {
+    ProductSyncWorker disabled =
+        new ProductSyncWorker(
+            tasks,
+            items,
+            states,
+            products,
+            skus,
+            kolItems,
+            book,
+            shops,
+            copies,
+            weidian,
+            tenants,
+            tx,
+            Duration.ofMinutes(5),
+            new DirectExecutor(),
+            false);
+
+    disabled.scheduled();
+    disabled.run(null);
+
+    verify(tasks, never()).listDueIds(any(), anyInt());
+    verify(tasks, never()).listUnfinishedIds(anyInt());
+    verify(tenants, never()).enabledTenantIds();
   }
 
   @Test

@@ -9,6 +9,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,22 +32,28 @@ public class ProductSyncRetentionJob {
   private final ProductSyncTaskItemMapper items;
   private final TransactionTemplate tx;
   private final DistributedLocks locks;
+  private final boolean enabled;
 
   public ProductSyncRetentionJob(
       ProductSyncTaskMapper tasks,
       ProductSyncTaskItemMapper items,
       PlatformTransactionManager transactions,
-      DistributedLocks locks) {
+      DistributedLocks locks,
+      @Value("${crm.product-sync.enabled:false}") boolean enabled) {
     this.tasks = tasks;
     this.items = items;
     this.locks = locks;
+    this.enabled = enabled;
     this.tx = new TransactionTemplate(transactions);
     this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
   }
 
-  /** Every day at 03:35 UTC, together with the inbox cleanup. */
+  /** Every day at 03:35 UTC, together with the inbox cleanup; off with the sync worker. */
   @Scheduled(cron = "0 35 3 * * *", zone = "UTC")
   public void run() throws InterruptedException {
+    if (!enabled) {
+      return;
+    }
     locks.run(LOCK, 0, -1, () -> cleanup(Instant.now()));
   }
 

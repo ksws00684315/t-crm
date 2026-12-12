@@ -55,11 +55,24 @@ class WeidianPushWorkerTest {
   void setUp() {
     worker =
         new WeidianPushWorker(
-            inboxes, changes, tenants, Duration.ofMinutes(5), new DirectExecutor());
+            inboxes, changes, tenants, Duration.ofMinutes(5), new DirectExecutor(), true);
     when(inboxes.selectById(INBOX_ID)).thenReturn(row(0));
     when(inboxes.update(isNull(), any())).thenReturn(1);
     when(inboxes.findNewerPending(any(), any(), any(), any())).thenReturn(null);
     when(tenants.enabledTenantIds()).thenReturn(List.of(TENANT_ID));
+  }
+
+  @Test
+  void shouldNotQueryTheDatabase_whenTheWorkerIsDisabled() {
+    WeidianPushWorker disabled =
+        new WeidianPushWorker(
+            inboxes, changes, tenants, Duration.ofMinutes(5), new DirectExecutor(), false);
+
+    disabled.scheduled();
+    disabled.run(null);
+
+    verify(inboxes, never()).listDue(any(), any(), any(), anyInt());
+    verify(tenants, never()).enabledTenantIds();
   }
 
   @Test

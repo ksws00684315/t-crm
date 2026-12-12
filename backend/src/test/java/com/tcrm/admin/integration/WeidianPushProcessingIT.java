@@ -81,6 +81,8 @@ class WeidianPushProcessingIT {
     r.add("crm.link.base-url", () -> "https://t.example.com");
     r.add("crm.kol-portal.base-url", () -> "https://kol.example.com");
     r.add("crm.link.click-consumer.enabled", () -> "false");
+    r.add("crm.product-sync.enabled", () -> "true");
+    r.add("crm.weidian-push.enabled", () -> "true");
     r.add("crm.weidian.qps", () -> "50");
     WeidianTestProperties.register(r, WEIDIAN.baseUrl() + "/api", WEIDIAN.baseUrl());
   }

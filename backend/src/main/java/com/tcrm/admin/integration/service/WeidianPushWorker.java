@@ -66,13 +66,16 @@ public class WeidianPushWorker implements ApplicationRunner {
   private final Duration claimLease;
   private final ExecutorService executor;
   private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
-  private final AtomicBoolean scheduled = new AtomicBoolean(true);
+
+  /** Background execution switch, initialized from {@code crm.weidian-push.enabled}. */
+  private final AtomicBoolean scheduled;
 
   @Autowired
   public WeidianPushWorker(
       WeidianPushInboxMapper inboxes,
       WeidianItemChangeApi changes,
       EnabledTenantApi tenants,
+      @Value("${crm.weidian-push.enabled:false}") boolean enabled,
       @Value("${crm.weidian-push.worker-threads:2}") int threads,
       @Value("${crm.weidian-push.worker-queue:200}") int queue,
       @Value("${crm.weidian-push.claim-lease-seconds:300}") int claimLeaseSeconds) {
@@ -88,7 +91,8 @@ public class WeidianPushWorker implements ApplicationRunner {
             TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(Math.max(1, queue)),
             namedThreads(),
-            new ThreadPoolExecutor.CallerRunsPolicy()));
+            new ThreadPoolExecutor.CallerRunsPolicy()),
+        enabled);
   }
 
   /** Test constructor with an injected executor. */
@@ -97,12 +101,14 @@ public class WeidianPushWorker implements ApplicationRunner {
       WeidianItemChangeApi changes,
       EnabledTenantApi tenants,
       Duration claimLease,
-      ExecutorService executor) {
+      ExecutorService executor,
+      boolean enabled) {
     this.inboxes = inboxes;
     this.changes = changes;
     this.tenants = tenants;
     this.claimLease = claimLease;
     this.executor = executor;
+    this.scheduled = new AtomicBoolean(enabled);
   }
 
   /** False stops the scheduled poll; tests drive {@link #processRow} themselves. */
@@ -122,6 +128,9 @@ public class WeidianPushWorker implements ApplicationRunner {
   /** Rows that were due before a restart are picked up immediately (claim leases still apply). */
   @Override
   public void run(ApplicationArguments args) {
+    if (!scheduled.get()) {
+      return;
+    }
     poll();
   }
 

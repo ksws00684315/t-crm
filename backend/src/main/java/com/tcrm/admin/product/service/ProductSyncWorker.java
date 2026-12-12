@@ -101,7 +101,9 @@ public class ProductSyncWorker implements ApplicationRunner {
   private final Duration claimLease;
   private final ExecutorService executor;
   private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
-  private final AtomicBoolean scheduled = new AtomicBoolean(true);
+
+  /** Background execution switch, initialized from {@code crm.product-sync.enabled}. */
+  private final AtomicBoolean scheduled;
 
   @Autowired
   public ProductSyncWorker(
@@ -117,6 +119,7 @@ public class ProductSyncWorker implements ApplicationRunner {
       WeidianItemSyncApi weidian,
       EnabledTenantApi tenants,
       TransactionTemplate tx,
+      @Value("${crm.product-sync.enabled:false}") boolean enabled,
       @Value("${crm.product-sync.worker-threads:2}") int threads,
       @Value("${crm.product-sync.worker-queue:200}") int queue,
       @Value("${crm.product-sync.claim-lease-seconds:300}") int claimLeaseSeconds) {
@@ -141,7 +144,8 @@ public class ProductSyncWorker implements ApplicationRunner {
             TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(Math.max(1, queue)),
             namedThreads(),
-            new ThreadPoolExecutor.CallerRunsPolicy()));
+            new ThreadPoolExecutor.CallerRunsPolicy()),
+        enabled);
   }
 
   /** Test constructor with an injected executor. */
@@ -159,7 +163,8 @@ public class ProductSyncWorker implements ApplicationRunner {
       EnabledTenantApi tenants,
       TransactionTemplate tx,
       Duration claimLease,
-      ExecutorService executor) {
+      ExecutorService executor,
+      boolean enabled) {
     this.tasks = tasks;
     this.items = items;
     this.states = states;
@@ -174,6 +179,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     this.tx = tx;
     this.claimLease = claimLease;
     this.executor = executor;
+    this.scheduled = new AtomicBoolean(enabled);
   }
 
   /** False stops the scheduled poll; tests drive {@link #processTask} themselves. */
@@ -199,6 +205,9 @@ public class ProductSyncWorker implements ApplicationRunner {
   /** Unfinished tasks resumed after a restart, oldest first. */
   @Override
   public void run(ApplicationArguments args) {
+    if (!scheduled.get()) {
+      return;
+    }
     List<Long> unfinished =
         TenantScope.callSystem(
             "resume unfinished product sync tasks", () -> tasks.listUnfinishedIds(RESUME));
