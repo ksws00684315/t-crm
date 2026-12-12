@@ -89,7 +89,7 @@
 ## 5. 检查与复核
 
 - 检查子代理在工作树中执行：
-  - 后端：`mvn -q spotless:check`、`mvn -B verify`、`mvn -B verify -Pdocker-it`（JDK 21）
+  - 后端：`mvn -q spotless:check`、`mvn -B verify`（JDK 21；本机不跑 `-Pdocker-it`、不启动容器，集成验证在改动合入 `preview` 分支后由架构负责人在预览库完成）
   - 管理端：只改了语言包，跑 `pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test && pnpm build`
 - 改动了 `application.yml`、`deploy/` 下的文件或启动时的初始化逻辑时，按 skill `$preview-verify` 用独立预览启动一次
 - 复核子代理只读，对照 ADR-041 第 2 节里本任务负责的部分、第 7 节的「首次接入」和「从微店刷新」，以及设计说明书 §4.9a「首次接入」第一条、§6.2 的刷新接口和两个改动的查询接口逐条输出复核表，格式按规范 12 第 4 节
