@@ -131,6 +131,9 @@ class KolItemControllerTest {
         new BigDecimal("14.00"),
         "ENABLED",
         "FAILED",
-        Instant.parse("2026-10-21T00:00:00Z"));
+        Instant.parse("2026-10-21T00:00:00Z"),
+        "success",
+        Instant.parse("2026-10-21T00:01:00Z"),
+        null);
   }
 }
