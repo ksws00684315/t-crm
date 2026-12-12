@@ -20,7 +20,12 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.SkuAddition;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.SkuValue;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
@@ -29,6 +34,7 @@ import com.tcrm.admin.product.mapper.ProductSyncTaskItemMapper;
 import com.tcrm.admin.product.mapper.ProductSyncTaskMapper;
 import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.ProductDO;
+import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ProductSyncTaskDO;
 import com.tcrm.admin.product.model.ProductSyncTaskItemDO;
@@ -84,6 +90,7 @@ class ProductSyncWorkerTest {
     TableInfoHelper.initTableInfo(assistant, ProductSyncTaskItemDO.class);
     TableInfoHelper.initTableInfo(assistant, ProductSyncStateDO.class);
     TableInfoHelper.initTableInfo(assistant, ProductDO.class);
+    TableInfoHelper.initTableInfo(assistant, ProductSkuDO.class);
     TableInfoHelper.initTableInfo(assistant, KolItemDO.class);
   }
 
@@ -275,6 +282,262 @@ class ProductSyncWorkerTest {
   }
 
   @Test
+  void shouldPushEveryMatchedModelToTheSource_byAttributeCombination() {
+    ProductSkuDO red = skuRow(11L, "尺寸:S;颜色:红色", "9.00", 2);
+    when(skus.selectList(any())).thenReturn(List.of(red));
+    when(states.selectOne(any()))
+        .thenReturn(
+            state(
+                "[{\"attrKey\":\"尺寸:S;颜色:红色\",\"attrValues\":[{\"attrTitle\":\"颜色\","
+                    + "\"attrValue\":\"红色\"},{\"attrTitle\":\"尺寸\",\"attrValue\":\"S\"}],"
+                    + "\"price\":\"10.00\",\"stock\":1}]"));
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(
+            Optional.of(
+                remoteWithSkus(
+                    SHOP_ID,
+                    "9001",
+                    List.of(
+                        remoteSku(
+                            List.of(201L, 101L), List.of(attr("尺寸", "S"), attr("颜色", "红色")))))));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus())
+        .containsExactly(new SkuValue(9001L, new BigDecimal("9.00"), 2));
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+  }
+
+  @Test
+  void shouldPushOnlyItemFields_whenTheSourceReadHasNoSkuList() {
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(remoteWithSkus(SHOP_ID, "9001", null)));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus()).isEmpty();
+    assertThat(values.getValue().price()).isEqualByComparingTo("9.00");
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+  }
+
+  @Test
+  void shouldAddAModelOnTheCopy_usingTheSystemAttributes() {
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(skus.selectList(any()))
+        .thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2), skuRow(12L, "颜色:蓝色", "7.50", 0)));
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(
+            Optional.of(
+                remoteWithSkus(
+                    4L, "7001", List.of(remoteSku(List.of(101L), List.of(attr("颜色", "红色")))))));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian).addSku(any(RemoteItem.class), any(SkuAddition.class));
+    ArgumentCaptor<SkuAddition> addition = ArgumentCaptor.forClass(SkuAddition.class);
+    verify(weidian).addSku(any(RemoteItem.class), addition.capture());
+    assertThat(addition.getValue().attributes()).containsExactly(new ItemAttribute("颜色", "蓝色"));
+    assertThat(addition.getValue().price()).isEqualByComparingTo("7.50");
+    assertThat(addition.getValue().stock()).isZero();
+    verify(weidian, never()).deleteSku(anyLong(), anyString(), any());
+  }
+
+  @Test
+  void shouldNotReconcileCopyModels_whenTheReadHasNoSkuList() {
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(Optional.of(remoteWithSkus(4L, "7001", null)));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, never()).addSku(any(RemoteItem.class), any(SkuAddition.class));
+    verify(weidian, never()).deleteSku(anyLong(), anyString(), any());
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus()).isEmpty();
+    assertThat(itemUpdateValues())
+        .anySatisfy(v -> assertThat(v).contains(ProductSyncTasks.ITEM_SUCCESS));
+  }
+
+  @Test
+  void shouldUseTheLowestModelPriceAsTheSourceItemPrice() {
+    ProductSkuDO red = skuRow(11L, "颜色:红色", "9.00", 2);
+    ProductSkuDO blue = skuRow(12L, "颜色:蓝色", "7.50", 0);
+    when(skus.selectList(any())).thenReturn(List.of(red, blue));
+    when(states.selectOne(any()))
+        .thenReturn(
+            state(
+                "[{\"attrKey\":\"颜色:红色\",\"attrValues\":[{\"attrTitle\":\"颜色\","
+                    + "\"attrValue\":\"红色\"}],\"price\":\"9.00\",\"stock\":2},"
+                    + "{\"attrKey\":\"颜色:蓝色\",\"attrValues\":[{\"attrTitle\":\"颜色\","
+                    + "\"attrValue\":\"蓝色\"}],\"price\":\"7.50\",\"stock\":0}]"));
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(
+            Optional.of(
+                remoteWithSkus(
+                    SHOP_ID,
+                    "9001",
+                    List.of(
+                        new RemoteSku(
+                            9001L,
+                            List.of(101L),
+                            List.of(attr("颜色", "红色")),
+                            new BigDecimal("9.00"),
+                            2),
+                        new RemoteSku(
+                            9002L,
+                            List.of(102L),
+                            List.of(attr("颜色", "蓝色")),
+                            new BigDecimal("7.50"),
+                            0)))));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().price()).isEqualByComparingTo("7.50");
+  }
+
+  @Test
+  void shouldDeleteTheModelThatTheSourceDoesNotHave() {
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(
+            Optional.of(
+                remoteWithSkus(
+                    4L,
+                    "7001",
+                    List.of(
+                        remoteSku(8001L, List.of(101L), List.of(attr("颜色", "红色"))),
+                        remoteSku(8002L, List.of(102L), List.of(attr("颜色", "绿色")))))));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian).deleteSku(4L, "7001", 8002L);
+    verify(weidian, never()).addSku(any(RemoteItem.class), any(SkuAddition.class));
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus())
+        .containsExactly(new SkuValue(8001L, new BigDecimal("9.00"), 2));
+  }
+
+  @Test
+  void shouldRecordAnUnmatchableModelInTheRemark_andKeepTheCopySuccessful() {
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    // The extra SKU names an attribute id that the item's attrList does not resolve, so its
+    // combination cannot be keyed and the worker must not delete it.
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(
+            Optional.of(
+                remoteWithSkus(
+                    4L,
+                    "7001",
+                    List.of(
+                        remoteSku(8001L, List.of(101L), List.of(attr("颜色", "红色"))),
+                        new RemoteSku(
+                            8002L,
+                            List.of(101L, 999L),
+                            List.of(attr("颜色", "红色")),
+                            new BigDecimal("5.00"),
+                            0)))));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, never()).deleteSku(anyLong(), anyString(), any());
+    assertThat(
+            itemUpdateValues().stream()
+                .flatMap(values -> values.stream())
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .toList())
+        .anySatisfy(text -> assertThat(text).contains("无法对应的型号"));
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SUCCESS));
+  }
+
+  @Test
+  void shouldFailTheCopyDetail_whenWeidianRefusesTheModelChange() {
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(skus.selectList(any()))
+        .thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2), skuRow(12L, "颜色:蓝色", "7.50", 0)));
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(
+            Optional.of(
+                remoteWithSkus(
+                    4L,
+                    "7001",
+                    List.of(remoteSku(8001L, List.of(101L), List.of(attr("颜色", "红色")))))));
+    org.mockito.Mockito.doThrow(
+            new com.tcrm.admin.shared.BusinessException(
+                com.tcrm.admin.shared.ErrorCode.WEIDIAN_API_FAILED, "目标商品没有该型号属性：颜色=蓝色"))
+        .when(weidian)
+        .addSku(any(RemoteItem.class), any(SkuAddition.class));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    assertThat(
+            itemUpdateValues().stream()
+                .flatMap(values -> values.stream())
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .toList())
+        .anySatisfy(text -> assertThat(text).contains(ProductSyncWorker.SKU_STRUCTURE_UNSUPPORTED));
+    assertThat(taskUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_PARTIAL_FAILED));
+  }
+
+  @Test
+  void shouldStopOnAConflict_whenTheSourceModelStructureChangedInWeidian() {
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    when(states.selectOne(any()))
+        .thenReturn(
+            state(
+                "[{\"attrKey\":\"颜色:红色\",\"attrValues\":[{\"attrTitle\":\"颜色\","
+                    + "\"attrValue\":\"红色\"}],\"price\":\"10.00\",\"stock\":1}]"));
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(remoteWithSkus(SHOP_ID, "9001", List.of())));
+    when(items.listByTask(TASK_ID)).thenReturn(List.of(source("pending", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, never()).update(any(RemoteItem.class), any());
+    assertThat(taskUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_CONFLICT));
+  }
+
+  @Test
   void shouldRecordTheRevisionReadBeforeThePush_whenAnEditHappensDuringIt() {
     ProductSyncStateDO state = state();
     when(states.selectOne(any())).thenReturn(state);
@@ -364,13 +627,17 @@ class ProductSyncWorkerTest {
   }
 
   private static ProductSyncTaskDO task() {
+    return task(true);
+  }
+
+  private static ProductSyncTaskDO task(boolean includeSource) {
     ProductSyncTaskDO task = new ProductSyncTaskDO();
     task.setId(TASK_ID);
     task.setTenantId(TENANT_ID);
     task.setProductId(PRODUCT_ID);
     task.setTriggerType("SYSTEM_EDIT");
     task.setBasedOnRevision(5L);
-    task.setIncludeSource(true);
+    task.setIncludeSource(includeSource);
     task.setStatus("pending");
     task.setUpdateTime(Instant.parse("2026-12-12T00:00:00Z"));
     return task;
@@ -391,18 +658,76 @@ class ProductSyncWorkerTest {
   }
 
   private static ProductSyncStateDO state() {
+    return state("[]");
+  }
+
+  private static ProductSyncStateDO state(String skusJson) {
     ProductSyncStateDO state = new ProductSyncStateDO();
     state.setProductId(PRODUCT_ID);
     state.setRevision(5L);
     state.setSourceSyncedRevision(4L);
     state.setCopySyncedRevision(4L);
-    state.setRemoteSnapshot(baseline());
+    state.setRemoteSnapshot(
+        "{\"name\":\"t169_系统名\",\"images\":[\"https://img.test/a.jpg\"],"
+            + "\"price\":\"20.00\",\"status\":1,\"skus\":"
+            + skusJson
+            + "}");
     return state;
   }
 
-  private static String baseline() {
-    return "{\"name\":\"t169_系统名\",\"images\":[\"https://img.test/a.jpg\"],"
-        + "\"price\":\"20.00\",\"stock\":5,\"status\":1,\"skus\":[]}";
+  private static RemoteItem remoteWithSkus(long shopId, String itemId, List<RemoteSku> skus) {
+    return new RemoteItem(
+        shopId,
+        itemId,
+        "t169_系统名",
+        new BigDecimal("20.00"),
+        List.of("https://img.test/a.jpg"),
+        true,
+        null,
+        skus,
+        true,
+        null);
+  }
+
+  private static RemoteSku remoteSku(List<Long> attributeIds, List<ItemAttribute> attributes) {
+    return remoteSku(9001L, attributeIds, attributes);
+  }
+
+  private static RemoteSku remoteSku(
+      Long skuId, List<Long> attributeIds, List<ItemAttribute> attributes) {
+    return new RemoteSku(skuId, attributeIds, attributes, new BigDecimal("10.00"), 1);
+  }
+
+  private static ItemAttribute attr(String name, String value) {
+    return new ItemAttribute(name, value);
+  }
+
+  private static ProductSkuDO skuRow(long id, String attrKey, String price, int stock) {
+    ProductSkuDO row = new ProductSkuDO();
+    row.setId(id);
+    row.setProductId(PRODUCT_ID);
+    row.setAttrKey(attrKey);
+    row.setAttrValues("[" + attrKeyEntries(attrKey) + "]");
+    row.setPrice(new BigDecimal(price));
+    row.setStock(stock);
+    row.setSort(0);
+    return row;
+  }
+
+  private static String attrKeyEntries(String attrKey) {
+    StringBuilder out = new StringBuilder();
+    for (String pair : attrKey.split(";")) {
+      String[] parts = pair.split(":", 2);
+      if (!out.isEmpty()) {
+        out.append(',');
+      }
+      out.append("{\"attrTitle\":\"")
+          .append(parts[0])
+          .append("\",\"attrValue\":\"")
+          .append(parts[1])
+          .append("\"}");
+    }
+    return out.toString();
   }
 
   private static RemoteItem remote(String name) {

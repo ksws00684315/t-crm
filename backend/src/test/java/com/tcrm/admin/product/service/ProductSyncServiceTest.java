@@ -542,8 +542,93 @@ class ProductSyncServiceTest {
   }
 
   @Test
-  void shouldRejectTheEdit_whenTheProductHasSkusAndTheRequestCarriesModels() {
-    when(products.selectById(PRODUCT_ID)).thenReturn(editableProduct());
+  void shouldWriteModelValuesAndDeriveTheLowestItemPrice_whenTheProductHasSkus() {
+    ProductDO product = editableSkuProduct();
+    when(products.selectById(PRODUCT_ID)).thenReturn(product);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
+    ProductSkuDO red = existingSku(11L, "颜色:红色");
+    ProductSkuDO blue = existingSku(12L, "颜色:蓝色");
+    when(skus.selectList(any())).thenReturn(List.of(red, blue));
+
+    sync.edit(
+        PRODUCT_ID,
+        command(
+            "t168_旧名称",
+            List.of("https://img.test/old.jpg"),
+            "1.00",
+            null,
+            List.of(
+                new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), 2),
+                new EditProductCommand.EditSku(12L, new BigDecimal("7.50"), 0)),
+            null,
+            3L));
+
+    assertThat(capturedProductUpdate().getParamNameValuePairs().values())
+        .contains(new BigDecimal("7.50"));
+    ArgumentCaptor<ProductSkuDO> written = ArgumentCaptor.forClass(ProductSkuDO.class);
+    verify(skus, org.mockito.Mockito.times(2)).updateById(written.capture());
+    assertThat(written.getAllValues())
+        .extracting(ProductSkuDO::getPrice)
+        .containsExactly(new BigDecimal("9.00"), new BigDecimal("7.50"));
+    assertThat(written.getAllValues()).extracting(ProductSkuDO::getStock).containsExactly(2, 0);
+    ArgumentCaptor<ProductSyncTaskDO> task = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
+    verify(tasks).insert(task.capture());
+    assertThat(task.getValue().getBasedOnRevision()).isEqualTo(4L);
+  }
+
+  @Test
+  void shouldNotCreateATask_whenEveryModelValueIsUnchanged() {
+    ProductDO product = editableSkuProduct();
+    when(products.selectById(PRODUCT_ID)).thenReturn(product);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "颜色:红色")));
+
+    sync.edit(
+        PRODUCT_ID,
+        command(
+            "t168_旧名称",
+            List.of("https://img.test/old.jpg"),
+            "1.00",
+            null,
+            List.of(new EditProductCommand.EditSku(11L, new BigDecimal("10.00"), 1)),
+            null,
+            3L));
+
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+    verify(products).update(isNull(), any());
+    verify(skus).updateById(any(ProductSkuDO.class));
+  }
+
+  @Test
+  void shouldRejectModelEdits_whenAModelIsMissing() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(skus.selectList(any()))
+        .thenReturn(List.of(existingSku(11L, "颜色:红色"), existingSku(12L, "颜色:蓝色")));
+
+    assertThatThrownBy(
+            () ->
+                sync.edit(
+                    PRODUCT_ID,
+                    command(
+                        "t168_旧名称",
+                        List.of("https://img.test/old.jpg"),
+                        "10.00",
+                        null,
+                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), 2)),
+                        null,
+                        3L)))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining(ProductSyncService.SKU_MISSING);
+    verify(products, never()).update(isNull(), any());
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+  }
+
+  @Test
+  void shouldRejectModelEdits_whenTheIdIsNotOneOfTheProduct() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
     when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
     when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "颜色:红色")));
 
@@ -551,18 +636,82 @@ class ProductSyncServiceTest {
             () ->
                 sync.edit(
                     PRODUCT_ID,
-                    new EditProductCommand(
-                        "t169_新名称",
-                        null,
-                        null,
+                    command(
+                        "t168_旧名称",
                         List.of("https://img.test/old.jpg"),
-                        new BigDecimal("10.00"),
+                        "10.00",
                         null,
+                        List.of(new EditProductCommand.EditSku(99L, new BigDecimal("9.00"), 2)),
                         null,
-                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), 2)),
                         3L)))
         .isInstanceOf(BusinessException.class)
-        .hasMessageContaining(ProductSyncService.SKUS_UNSUPPORTED);
+        .hasMessageContaining(ProductSyncService.SKU_UNKNOWN);
+    verify(products, never()).update(isNull(), any());
+  }
+
+  @Test
+  void shouldRejectModelEdits_whenAPriceIsNegative() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "颜色:红色")));
+
+    assertThatThrownBy(
+            () ->
+                sync.edit(
+                    PRODUCT_ID,
+                    command(
+                        "t168_旧名称",
+                        List.of("https://img.test/old.jpg"),
+                        "10.00",
+                        null,
+                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("-1.00"), 2)),
+                        null,
+                        3L)))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining(ProductSyncService.SKU_PRICE_INVALID);
+  }
+
+  @Test
+  void shouldRejectModelEdits_whenAStockIsNegative() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "颜色:红色")));
+
+    assertThatThrownBy(
+            () ->
+                sync.edit(
+                    PRODUCT_ID,
+                    command(
+                        "t168_旧名称",
+                        List.of("https://img.test/old.jpg"),
+                        "10.00",
+                        null,
+                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), -1)),
+                        null,
+                        3L)))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining(ProductSyncService.SKU_STOCK_INVALID);
+  }
+
+  @Test
+  void shouldRejectModels_whenAProductWithoutSkusSubmitsThem() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+
+    assertThatThrownBy(
+            () ->
+                sync.edit(
+                    PRODUCT_ID,
+                    command(
+                        "t168_旧名称",
+                        List.of("https://img.test/old.jpg"),
+                        "10.00",
+                        1,
+                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), 2)),
+                        null,
+                        3L)))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining(ProductSyncService.SKUS_NOT_ALLOWED);
     verify(products, never()).update(isNull(), any());
   }
 
@@ -692,6 +841,12 @@ class ProductSyncServiceTest {
     product.setImageUrl("https://img.test/old.jpg");
     product.setPrice(new BigDecimal("10.00"));
     product.setStock(1);
+    return product;
+  }
+
+  private static ProductDO editableSkuProduct() {
+    ProductDO product = editableProduct();
+    product.setStock(null);
     return product;
   }
 
