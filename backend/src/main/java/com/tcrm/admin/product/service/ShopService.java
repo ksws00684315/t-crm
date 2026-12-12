@@ -285,6 +285,22 @@ public class ShopService implements ShopAccessApi, CopyTargetShopApi {
   }
 
   @Override
+  public Long findTenantIdByWeidianShopId(String weidianShopId) {
+    // System scope and why: see ShopAccessApi#findTenantIdByWeidianShopId.
+    return TenantScope.callSystem(
+        "weidian push: reverse lookup company by shop id before any company context exists",
+        () -> {
+          ShopDO shop =
+              shops.selectOne(
+                  new LambdaQueryWrapper<ShopDO>()
+                      .select(ShopDO::getTenantId)
+                      .eq(ShopDO::getWeidianShopId, weidianShopId)
+                      .last("LIMIT 1"));
+          return shop == null ? null : shop.getTenantId();
+        });
+  }
+
+  @Override
   public List<ShopAccessDTO> listShops() {
     return shops.selectList(new LambdaQueryWrapper<ShopDO>().orderByAsc(ShopDO::getId)).stream()
         .map(
