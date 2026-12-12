@@ -1,4 +1,4 @@
-import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus, { ElMessageBox } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { KeepAlive, h, type VNode } from "vue";
@@ -12,7 +12,8 @@ import {
   getSourceInventory,
   getSourceProduct,
   listSourceProducts,
-  takeSourceProductOffSale
+  takeSourceProductOffSale,
+  uploadSourceProductImage
 } from "@/api/product/source-product";
 import { i18n } from "@/locales";
 import { useUserStore } from "@/stores/user";
@@ -114,6 +115,7 @@ describe("Link management", () => {
     vi.mocked(getSourceProduct).mockResolvedValue(product);
     vi.mocked(listKolItems).mockResolvedValue({ items: [], page: 1, size: 10, total: "0" });
     vi.mocked(editSourceProduct).mockResolvedValue(null);
+    vi.mocked(uploadSourceProductImage).mockResolvedValue("https://example.com/new.png");
     vi.mocked(takeSourceProductOffSale).mockResolvedValue(null);
     vi.mocked(deleteSourceProduct).mockResolvedValue(null);
   });
@@ -142,7 +144,7 @@ describe("Link management", () => {
   it("saves the edited title, ordered gallery and SKU price and stock with the current revision", async () => {
     const originalImages = [
       "https://example.com/source.png",
-      ...Array.from({ length: 13 }, (_, i) => `https://example.com/image-${i}.png`)
+      ...Array.from({ length: 12 }, (_, i) => `https://example.com/image-${i}.png`)
     ];
     vi.mocked(getSourceProduct).mockResolvedValue({
       ...product,
@@ -171,17 +173,28 @@ describe("Link management", () => {
     );
     expect(page.get("textarea").attributes("maxlength")).toBe("100");
     await page.get("textarea").setValue(" 新标题 ");
-    async function addGalleryImage() {
-      await page.get(".source-gallery__add").trigger("click");
-      await flushPromises();
-      const dialog = new DOMWrapper(document.body).get(".el-message-box");
-      await dialog.get("input").setValue("https://example.com/new.png");
-      await dialog.get(".el-message-box__btns .el-button--primary").trigger("click");
-      await flushPromises();
-    }
-    await addGalleryImage();
+    const picker = page.get<HTMLInputElement>('input[type="file"]');
+    const openPicker = vi.spyOn(picker.element, "click");
+    await page.get(".source-gallery__add").trigger("click");
+    expect(openPicker).toHaveBeenCalledOnce();
+    expect(picker.element.multiple).toBe(true);
+    const files = [
+      new File(["image"], "new.png", { type: "image/png" }),
+      new File(["image"], "second.jpg", { type: "image/jpeg" })
+    ];
+    Object.defineProperty(picker.element, "files", {
+      configurable: true,
+      value: [...files, files[0]]
+    });
+    await picker.trigger("change");
+    expect(uploadSourceProductImage).not.toHaveBeenCalled();
+    Object.defineProperty(picker.element, "files", { value: files });
+    await picker.trigger("change");
+    await flushPromises();
+    expect(uploadSourceProductImage).toHaveBeenNthCalledWith(1, "31", files[0]);
+    expect(uploadSourceProductImage).toHaveBeenNthCalledWith(2, "31", files[1]);
     expect(page.find(".source-gallery__add").exists()).toBe(false);
-    await page.findAll(".source-gallery__remove")[13].trigger("click");
+    await page.findAll(".source-gallery__remove")[12].trigger("click");
     expect(page.find(".source-gallery__add").exists()).toBe(true);
     const skuTable = page.get(".el-table");
     await skuTable.get('input[inputmode="decimal"]').setValue("79.50");
@@ -195,7 +208,11 @@ describe("Link management", () => {
       name: "新标题",
       category: null,
       rate: null,
-      images: [...originalImages.slice(0, -1), "https://example.com/new.png"],
+      images: [
+        ...originalImages.slice(0, -1),
+        "https://example.com/new.png",
+        "https://example.com/new.png"
+      ],
       price: "79.50",
       stock: null,
       skus: [{ id: "5", price: "79.50", stock: 100 }],

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, Close, Picture, Plus } from "@element-plus/icons-vue";
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
+import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -11,6 +11,7 @@ import {
   getSourceInventory,
   getSourceProduct,
   refreshSourceProduct,
+  uploadSourceProductImage,
   type SourceProductDetail
 } from "@/api/product/source-product";
 import type { KolItemVO } from "@/api/types";
@@ -50,7 +51,11 @@ const hasVariantOptions = computed(() => {
 });
 const gallery = computed(() => (ready.value ? form.images : (inventory.value?.images ?? [])));
 const ready = computed(() => detail.value?.remoteLoaded === true && detail.value.revision != null);
-const editable = computed(() => ready.value && canEdit.value && !saving.value);
+const imageInput = ref<HTMLInputElement>();
+const uploadingImages = ref(false);
+const editable = computed(
+  () => ready.value && canEdit.value && !saving.value && !uploadingImages.value
+);
 const refreshing = ref(false);
 const variantCategories = computed(
   () => form.skus[0]?.attrValues.map(attr => attr.attrTitle) ?? []
@@ -205,21 +210,30 @@ function openChild(row: object): void {
   if (url?.startsWith("https://")) window.open(url, "_blank", "noopener,noreferrer");
 }
 
-async function addImage(): Promise<void> {
-  if (!editable.value || form.images.length >= 15) return;
-  const result = await ElMessageBox.prompt(
-    t("productLinks.imageAddress"),
-    t("productLinks.addImage"),
-    {
-      confirmButtonText: t("productLinks.addImage"),
-      cancelButtonText: t("common.cancel"),
-      inputValidator: value =>
-        (value.trim().length <= 512 && IMAGE_URL.test(value.trim())) ||
-        t("productLinks.invalidImage")
+async function uploadImages(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = "";
+  if (!editable.value || !files.length) return;
+  if (files.length > 15 - form.images.length) {
+    ElMessage.error(t("productLinks.invalidImageCount"));
+    return;
+  }
+  if (files.some(file => file.size > 2 * 1024 * 1024)) {
+    ElMessage.error(t("productLinks.imageTooLarge"));
+    return;
+  }
+  uploadingImages.value = true;
+  try {
+    for (const file of files) {
+      try {
+        form.images.push(await uploadSourceProductImage(props.productId, file));
+      } catch (error) {
+        notifyError(error);
+      }
     }
-  ).catch(() => null);
-  if (result && editable.value && form.images.length < 15) {
-    form.images.push(result.value.trim());
+  } finally {
+    uploadingImages.value = false;
   }
 }
 
@@ -291,15 +305,23 @@ onMounted(loadDetail);
   <div v-loading="loading" class="link-page">
     <header class="link-header">
       <div>
-        <el-button link type="primary" :icon="ArrowLeft" :disabled="saving" @click="goBack">
+        <el-button
+          link
+          type="primary"
+          :icon="ArrowLeft"
+          :disabled="saving || uploadingImages"
+          @click="goBack"
+        >
           {{ t("productLinks.backToList") }}
         </el-button>
         <h1>{{ t(editing ? "productLinks.editTitle" : "productLinks.detailTitle") }}</h1>
       </div>
       <div v-if="detail" class="link-header__actions">
         <template v-if="editing">
-          <el-button :disabled="saving" @click="cancel">{{ t("common.cancel") }}</el-button>
-          <el-button type="primary" :loading="saving" :disabled="!ready || !canEdit" @click="save">
+          <el-button :disabled="saving || uploadingImages" @click="cancel">{{
+            t("common.cancel")
+          }}</el-button>
+          <el-button type="primary" :loading="saving" :disabled="!editable" @click="save">
             {{ t("common.save") }}
           </el-button>
         </template>
@@ -340,7 +362,15 @@ onMounted(loadDetail);
               </el-button>
             </el-form-item>
             <el-form-item :label="t('productLinks.productImages')">
-              <div v-loading="remoteLoading" class="source-gallery">
+              <input
+                ref="imageInput"
+                type="file"
+                accept="image/jpeg,image/png"
+                multiple
+                hidden
+                @change="uploadImages"
+              />
+              <div v-loading="remoteLoading || uploadingImages" class="source-gallery">
                 <div v-for="(url, index) in gallery" :key="index" class="source-gallery__tile">
                   <el-image
                     :src="url"
@@ -366,7 +396,7 @@ onMounted(loadDetail);
                   class="source-gallery__add"
                   :aria-label="t('productLinks.addImage')"
                   :disabled="!editable"
-                  @click="addImage"
+                  @click="imageInput?.click()"
                 >
                   <el-icon><Plus /></el-icon>
                 </button>

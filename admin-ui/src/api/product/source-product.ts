@@ -111,3 +111,9 @@ export function refreshSourceProduct(id: string): Promise<SourceProductDetail> {
 export function editSourceProduct(id: string, data: SourceProductEdit): Promise<null> {
   return http.request({ method: "put", url: `/product/products/${id}`, data });
 }
+
+export function uploadSourceProductImage(id: string, file: File): Promise<string> {
+  const data = new FormData();
+  data.append("file", file);
+  return http.request({ method: "post", url: `/product/products/${id}/images`, data });
+}
