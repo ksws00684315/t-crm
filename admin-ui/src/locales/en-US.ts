@@ -944,6 +944,7 @@ const enUS: MessageSchema = {
     PRODUCT_WEIDIAN_ID_EXISTS: "This Weidian item ID already exists in the shop.",
     PRODUCT_CODE_IMMUTABLE: "The product code cannot be changed after it is created.",
     PRODUCT_IS_EXCLUSIVE_ITEM: "This Weidian item ID is an exclusive item and cannot be a product.",
+    PRODUCT_REMOTE_NOT_FOUND: "This product was not found in Weidian. Check its Weidian item ID.",
     ORDER_SYNC_RUNNING: "Order synchronization is already running for this shop.",
     LINK_REBUILD_RUNNING: "A tracking-link index rebuild is already running. Try again later.",
     PAYOUT_ACCOUNT_LIMIT: "The configured payout account limit has been reached.",
