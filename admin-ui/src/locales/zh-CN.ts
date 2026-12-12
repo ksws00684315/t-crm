@@ -798,7 +798,14 @@ const zhCN = {
     localOnly: "保存后将更新 CRM 商品档案。微店同步待接口接入后启用。",
     detailFailed: "母链接详情加载失败",
     retry: "重试",
-    saved: "已保存到 CRM"
+    syncBaseline: "同步基线",
+    refreshForEdit: "从微店读取后编辑",
+    imageAddress: "输入 HTTPS 图片地址",
+    addImage: "添加图片",
+    invalidImage: "请输入有效的 HTTPS 图片地址",
+    invalidImageCount: "请保留 1–15 张商品图片",
+    invalidPriceStock: "请输入有效价格和非负整数库存，价格最多保留两位小数",
+    saved: "已保存，变更将通过同步任务处理"
   },
   route: {
     login: "登录",
@@ -951,6 +958,11 @@ const zhCN = {
     PRODUCT_WEIDIAN_ID_EXISTS: "该店铺下微店商品 ID 已存在",
     PRODUCT_CODE_IMMUTABLE: "原商品编码创建后不可修改",
     PRODUCT_IS_EXCLUSIVE_ITEM: "该微店商品 ID 已是专属商品，不能登记为原商品",
+    PRODUCT_REMOTE_NOT_FOUND: "微店中找不到该原商品，请核对微店商品 ID",
+    PRODUCT_REMOTE_NOT_LOADED: "该原商品尚未从微店刷新，请先从微店刷新后再操作",
+    PRODUCT_REVISION_CONFLICT: "该原商品已被修改，请刷新后再保存",
+    PRODUCT_SYNC_RUNNING: "该原商品正在同步，请稍后重试",
+    PRODUCT_SYNC_NOT_IN_CONFLICT: "该原商品当前没有待处理的同步冲突",
     ORDER_SYNC_RUNNING: "该店铺的订单同步正在进行，请稍后重试。",
     LINK_REBUILD_RUNNING: "链接索引正在重建，请稍后再试",
     PAYOUT_ACCOUNT_LIMIT: "已达到系统配置的收款账户数量上限",

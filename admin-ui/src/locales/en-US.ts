@@ -852,7 +852,15 @@ const enUS: MessageSchema = {
       "Saving updates the CRM catalogue. Weidian sync will be available after integration.",
     detailFailed: "Could not load source link details",
     retry: "Retry",
-    saved: "Saved to CRM"
+    syncBaseline: "Sync baseline",
+    refreshForEdit: "Load from Weidian to edit",
+    imageAddress: "Enter an HTTPS image URL",
+    addImage: "Add image",
+    invalidImage: "Enter a valid HTTPS image URL",
+    invalidImageCount: "Keep 1–15 product images",
+    invalidPriceStock:
+      "Enter a valid price with up to two decimals and a nonnegative whole stock quantity",
+    saved: "Saved. Changes are processed through sync tasks."
   },
   route: {
     login: "Sign in",
@@ -1023,6 +1031,11 @@ const enUS: MessageSchema = {
     PRODUCT_WEIDIAN_ID_EXISTS: "This Weidian item ID already exists in the shop.",
     PRODUCT_CODE_IMMUTABLE: "The product code cannot be changed after it is created.",
     PRODUCT_IS_EXCLUSIVE_ITEM: "This Weidian item ID is an exclusive item and cannot be a product.",
+    PRODUCT_REMOTE_NOT_FOUND: "This product was not found in Weidian. Check its Weidian item ID.",
+    PRODUCT_REMOTE_NOT_LOADED: "Refresh this product from Weidian before editing or syncing it.",
+    PRODUCT_REVISION_CONFLICT: "This product was changed elsewhere. Reload before saving.",
+    PRODUCT_SYNC_RUNNING: "This product is already syncing. Try again later.",
+    PRODUCT_SYNC_NOT_IN_CONFLICT: "This product has no sync conflict waiting for a decision.",
     ORDER_SYNC_RUNNING: "Order synchronization is already running for this shop.",
     LINK_REBUILD_RUNNING: "A tracking-link index rebuild is already running. Try again later.",
     PAYOUT_ACCOUNT_LIMIT: "The configured payout account limit has been reached.",

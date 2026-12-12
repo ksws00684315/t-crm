@@ -52,6 +52,43 @@ class WeidianBusinessApiClientTest {
     api.saveItemDetail(1, null);
     api.itemOnSale(1, new WeidianBusinessApi.ItemOnSaleRequest("3", "onsale"));
     api.deleteItem(1, new WeidianBusinessApi.DeleteItemRequest("3"));
+    api.updateItem(
+        1,
+        new WeidianBusinessApi.UpdateItemRequest(
+            3L,
+            "n",
+            null,
+            null,
+            1,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(4),
+            null,
+            null,
+            null,
+            null,
+            null));
+    api.updateItemStock(
+        1,
+        new WeidianBusinessApi.ItemStockUpdateRequest(
+            "set", List.of(new WeidianBusinessApi.ItemStockUpdate("3", null, 1))));
+    api.addItemSku(
+        1,
+        new WeidianBusinessApi.AddItemSkuRequest(
+            "3",
+            List.of(),
+            List.of(new WeidianBusinessApi.AddItemSku("t", "1", "1", List.of(), null, null))));
+    api.deleteItemSku(1, new WeidianBusinessApi.DeleteItemSkuRequest("3", List.of("4")));
 
     verify(client)
         .call(
@@ -71,6 +108,113 @@ class WeidianBusinessApiClientTest {
     verify(client).call(eq(1L), eq("vdian.item.saveItemDetail"), eq("1.0"), isNull());
     verify(client).call(eq(1L), eq("weidian.item.onSale"), eq("1.0"), any());
     verify(client).call(eq(1L), eq("vdian.item.delete"), eq("1.0"), any());
+    verify(client).call(eq(1L), eq("vdian.item.update"), eq("1.5"), any());
+    verify(client).call(eq(1L), eq("vdian.item.stock.update"), eq("1.0"), any());
+    verify(client).call(eq(1L), eq("vdian.item.sku.add"), eq("1.1"), any());
+    verify(client).call(eq(1L), eq("vdian.item.sku.delete"), eq("1.1"), any());
+  }
+
+  @Test
+  void shouldReadItemForSyncWithSameMethodAndVersion() {
+    when(client.call(anyLong(), anyString(), anyString(), nullable(Object.class)))
+        .thenReturn(
+            JsonMapper.builder().build().readTree("{\"itemid\":\"3\",\"item_name\":\"n\"}"));
+
+    api.itemForSync(1, new WeidianBusinessApi.ItemRequest("3", null, null));
+
+    verify(client)
+        .call(1, "vdian.item.get", "1.1", new WeidianBusinessApi.ItemRequest("3", null, null));
+  }
+
+  @Test
+  void shouldMarkFrequencyLimitRetryable_forSyncReadOnly() {
+    doThrow(new WeidianApiException(10004, "Weidian API error 10004", false))
+        .when(client)
+        .call(anyLong(), anyString(), anyString(), nullable(Object.class));
+
+    assertThatThrownBy(
+            () -> api.itemForSync(1, new WeidianBusinessApi.ItemRequest("3", null, null)))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> {
+              assertThat(error.statusCode()).isEqualTo(10004);
+              assertThat(error.retryable()).isTrue();
+            });
+
+    assertThatThrownBy(() -> api.item(1, new WeidianBusinessApi.ItemRequest("3", null, null)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.WEIDIAN_API_FAILED));
+  }
+
+  @Test
+  void shouldTolerateMissingResultOnlyForStockUpdate() {
+    doThrow(
+            new WeidianApiException(
+                WeidianApiException.MISSING_RESULT,
+                "Weidian API response is missing result",
+                false))
+        .when(client)
+        .call(anyLong(), anyString(), anyString(), nullable(Object.class));
+
+    var stock =
+        api.updateItemStock(
+            1,
+            new WeidianBusinessApi.ItemStockUpdateRequest(
+                "set", List.of(new WeidianBusinessApi.ItemStockUpdate("3", null, 1))));
+    assertThat(stock.result()).isNull();
+
+    assertThatThrownBy(() -> api.updateItem(1, updateRequest()))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> assertThat(error.statusCode()).isEqualTo(WeidianApiException.MISSING_RESULT));
+    assertThatThrownBy(
+            () ->
+                api.addItemSku(
+                    1,
+                    new WeidianBusinessApi.AddItemSkuRequest(
+                        "3",
+                        List.of(),
+                        List.of(
+                            new WeidianBusinessApi.AddItemSku(
+                                "t", "1", "1", List.of(), null, null)))))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> assertThat(error.statusCode()).isEqualTo(WeidianApiException.MISSING_RESULT));
+    assertThatThrownBy(
+            () ->
+                api.deleteItemSku(
+                    1, new WeidianBusinessApi.DeleteItemSkuRequest("3", List.of("4"))))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> assertThat(error.statusCode()).isEqualTo(WeidianApiException.MISSING_RESULT));
+  }
+
+  private static WeidianBusinessApi.UpdateItemRequest updateRequest() {
+    return new WeidianBusinessApi.UpdateItemRequest(
+        3L,
+        "n",
+        null,
+        null,
+        1,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        List.of(),
+        List.of(4),
+        null,
+        null,
+        null,
+        null,
+        null);
   }
 
   @Test

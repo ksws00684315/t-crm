@@ -113,6 +113,23 @@ class WeidianBusinessApiParserTest {
   }
 
   @Test
+  void shouldParseUpdateItemOfficialExample_232_v1_5() throws IOException {
+    var parsed = parser.updateItem(result("update-item-232-v1.5.json"));
+
+    assertThat(parsed.url()).isEqualTo("https://weidian.com/item/?itemID=2531274017");
+    assertThat(parsed.status()).isEqualTo(1);
+    assertThat(parsed.raw().get("validateInfo")).isNotNull();
+  }
+
+  @Test
+  void shouldParseUpdateItem_withoutResultOrStatus() {
+    var parsed = parser.updateItem(json.readTree("{}"));
+
+    assertThat(parsed.url()).isNull();
+    assertThat(parsed.status()).isNull();
+  }
+
+  @Test
   void shouldParseAddItemOfficialExample_231_v1_5() throws IOException {
     var parsed = parser.addItem(result("add-item-231-v1.5.json"));
 

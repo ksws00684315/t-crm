@@ -90,6 +90,8 @@ final class KolPromotionSupport {
     map.put("remark", kol.getRemark());
     map.put("socialAccounts", kol.getSocialAccounts());
     map.put("reviewStatus", kol.getReviewStatus());
+    map.put("bdDiscord", kol.getBdDiscord());
+    map.put("bdWhatsapp", kol.getBdWhatsapp());
     return map;
   }
 

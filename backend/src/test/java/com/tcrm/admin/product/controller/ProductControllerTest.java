@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,6 +17,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tcrm.admin.AdminMvcSupport;
 import com.tcrm.admin.product.service.ProductDTO;
 import com.tcrm.admin.product.service.ProductService;
+import com.tcrm.admin.product.service.ProductSkuDTO;
+import com.tcrm.admin.product.service.ProductSyncService;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.security.api.DataScope;
 import com.tcrm.admin.security.api.Role;
@@ -33,12 +36,13 @@ import org.springframework.test.web.servlet.MockMvc;
 class ProductControllerTest {
   private static final String BASE = "/admin-api/product/products";
   private final ProductService products = mock(ProductService.class);
+  private final ProductSyncService sync = mock(ProductSyncService.class);
   private final CurrentUserContext current = mock(CurrentUserContext.class);
   private MockMvc mvc;
 
   @BeforeEach
   void setup() {
-    mvc = AdminMvcSupport.build(current, new ProductController(products));
+    mvc = AdminMvcSupport.build(current, new ProductController(products, sync));
   }
 
   private String as(Role role, DataScope scope) {
@@ -56,10 +60,23 @@ class ProductControllerTest {
         "鞋",
         "类",
         "https://a.com/x.png",
+        List.of("https://a.com/x.png"),
         new BigDecimal("12.50"),
         "CNY",
         new BigDecimal("0.1550"),
         1,
+        5,
+        3L,
+        true,
+        "SYNCED",
+        2,
+        0,
+        null,
+        Instant.parse("2026-01-01T00:00:00Z"),
+        null,
+        List.of(
+            new ProductSkuDTO(
+                11L, List.of(new ProductSkuDTO.AttrValue("颜色", "黑色")), "12.50", 5, null, null)),
         Instant.parse("2026-01-01T00:00:00Z"),
         Instant.parse("2026-01-01T00:00:00Z"),
         0L);
@@ -77,15 +94,51 @@ class ProductControllerTest {
   }
 
   @Test
+  void shouldReturnDetailWithSyncFields_whenRead() throws Exception {
+    when(products.get(1L)).thenReturn(sample());
+    mvc.perform(
+            get(BASE + "/1").header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.syncStatus").value("SYNCED"))
+        .andExpect(jsonPath("$.data.remoteLoaded").value(true))
+        .andExpect(jsonPath("$.data.skus[0].attrValues[0].attrTitle").value("颜色"));
+  }
+
+  @Test
+  void shouldRefresh_whenStaffOwnHasProductEdit() throws Exception {
+    when(sync.refresh(1L)).thenReturn(sample());
+    mvc.perform(
+            post(BASE + "/1/remote-refreshes")
+                .header(
+                    AdminMvcSupport.TOKEN_HEADER,
+                    AdminMvcSupport.actAs(
+                        current, 1L, Role.STAFF, DataScope.OWN, java.util.Set.of("product:edit"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.syncStatus").value("SYNCED"));
+    verify(sync).refresh(1L);
+  }
+
+  @Test
+  void shouldReturn403_whenStaffLacksProductEditForRefresh() throws Exception {
+    String token =
+        AdminMvcSupport.actAs(
+            current, 1L, Role.STAFF, DataScope.ALL, java.util.Set.of("product:view"));
+    mvc.perform(post(BASE + "/1/remote-refreshes").header(AdminMvcSupport.TOKEN_HEADER, token))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(sync);
+  }
+
+  @Test
   void shouldEdit_whenOperatorAll() throws Exception {
     mvc.perform(
             put(BASE + "/1")
                 .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"name\":\"鞋\",\"category\":null,\"imageUrl\":null,\"price\":\"12.50\",\"rate\":null}"))
+                    "{\"name\":\"鞋\",\"category\":null,\"images\":[\"https://a.com/x.png\"],"
+                        + "\"price\":\"12.50\",\"rate\":null,\"expectedRevision\":3}"))
         .andExpect(status().isOk());
-    verify(products).update(eq(1L), any());
+    verify(sync).edit(eq(1L), any());
   }
 
   @Test
@@ -153,9 +206,11 @@ class ProductControllerTest {
             put(BASE + "/1")
                 .header(AdminMvcSupport.TOKEN_HEADER, token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"鞋\",\"price\":\"1.00\"}"))
+                .content(
+                    "{\"name\":\"鞋\",\"images\":[\"https://a.com/x.png\"],"
+                        + "\"price\":\"1.00\",\"expectedRevision\":3}"))
         .andExpect(status().isForbidden());
-    verifyNoInteractions(products);
+    verifyNoInteractions(sync);
   }
 
   @Test
@@ -167,8 +222,10 @@ class ProductControllerTest {
                     AdminMvcSupport.actAs(
                         current, 1L, Role.STAFF, DataScope.OWN, java.util.Set.of("product:edit")))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"鞋\",\"price\":\"1.00\"}"))
+                .content(
+                    "{\"name\":\"鞋\",\"images\":[\"https://a.com/x.png\"],"
+                        + "\"price\":\"1.00\",\"expectedRevision\":3}"))
         .andExpect(status().isOk());
-    verify(products).update(eq(1L), any());
+    verify(sync).edit(eq(1L), any());
   }
 }

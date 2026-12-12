@@ -139,7 +139,22 @@ describe("Link management", () => {
     page.unmount();
   });
 
-  it("shows the Weidian gallery and category and saves only the title", async () => {
+  it("saves the edited title, ordered gallery and SKU price and stock with the current revision", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [
+        {
+          id: "5",
+          attrValues: [{ attrTitle: "Color", attrValue: "White" }],
+          price: "12.00",
+          stock: 5,
+          imageUrl: null
+        }
+      ]
+    });
     const page = await openPage(["product:view", "product:edit"]);
     await page.get('[data-test="source-product-edit"]').trigger("click");
     await flushPromises();
@@ -147,14 +162,36 @@ describe("Link management", () => {
     expect(page.text()).toContain("型号/价格");
     expect(page.text()).toContain("测试详情");
     expect(page.text()).toContain("服装鞋包 > 服装 > 男装");
-    expect(page.get(".source-gallery img").attributes("src")).toBe("https://example.com/source.png");
+    expect(page.get(".source-gallery img").attributes("src")).toBe(
+      "https://example.com/source.png"
+    );
     expect(page.get("textarea").attributes("maxlength")).toBe("100");
     await page.get("textarea").setValue(" 新标题 ");
+    await page
+      .get('input[placeholder="输入 HTTPS 图片地址"]')
+      .setValue("https://example.com/new.png");
+    await page
+      .findAll("button")
+      .find(button => button.text() === "添加图片")
+      ?.trigger("click");
+    const skuTable = page.get(".el-table");
+    await skuTable.get('input[inputmode="decimal"]').setValue("79.50");
+    await skuTable.get('input[role="spinbutton"]').setValue("100");
+    await skuTable.get('input[role="spinbutton"]').trigger("change");
     const save = page.findAll("button").find(button => button.text() === "保存");
     expect(save).toBeDefined();
     await save?.trigger("click");
     await flushPromises();
-    expect(editSourceProduct).toHaveBeenCalledWith("31", { name: "新标题", titleOnly: true });
+    expect(editSourceProduct).toHaveBeenCalledWith("31", {
+      name: "新标题",
+      category: null,
+      rate: null,
+      images: ["https://example.com/source.png", "https://example.com/new.png"],
+      price: "79.50",
+      stock: null,
+      skus: [{ id: "5", price: "79.50", stock: 100 }],
+      expectedRevision: "9"
+    });
     expect(listSourceProducts).toHaveBeenCalledTimes(2);
     page.unmount();
   });

@@ -133,7 +133,7 @@ git archive --format=tar.gz --prefix=t-crm/ -o t-crm-v{版本}-src.tar.gz v{版�
 【强制】代理只读取 `deploy/.env.local`，不得修改；后台和 Vite 使用任务分配的端口，不得占用负责人的端口（以启动说明为准）。
 【强制】测试账号和测试数据统一加任务前缀 `tNN_`（例如用户名 `t34_bd01`、邮箱 `t34_…@example.com`）；收尾时只删除自己创建的数据，并把改过的系统配置恢复默认。
 【强制】不得停止、删除或重建共享中间件的容器和数据卷，不得执行 `down -v`，不得为任务另起 `docker-compose.dev.yml` 项目；不得重建负责人的预览（`tcrm-preview`），除非负责人明确要求。
-【强制】自动化集成测试仍使用 Testcontainers 临时容器，不连接共享中间件。
+【强制】本机不运行集成测试，也不为验证启动任何 Testcontainers 或临时 PostgreSQL / Redis 容器（2026-12-12 负责人决定：本机资源有限，不允许同时起多个验证库）。需要集成验证时，把改动合入 `preview` 分支，由架构负责人在常驻的 `tcrm-preview` 上用预览库验证；CI 仍按第 8 节执行 `-Pdocker-it`。
 【强制】分支上的迁移会进入共享库。已在共享库执行过的迁移，在合并前被修改的，由架构负责人在合并后备份并修正 `flyway_schema_history` 的校验和；代理不得自行修改共享库的迁移记录。
 
 ### 9.3 任务 Docker 资源清理

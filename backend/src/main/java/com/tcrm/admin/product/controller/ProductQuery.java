@@ -8,11 +8,16 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
 
+/**
+ * List query. {@code syncStatus} is one of the seven interface values; {@code NOT_TRACKED} means
+ * the product has no sync state row (ADR-041 §3).
+ */
 public record ProductQuery(
     @Size(max = 64) String keyword,
     @Size(max = 200) String name,
@@ -26,6 +31,9 @@ public record ProductQuery(
     @Min(1) Long shopId,
     @Min(0) @Max(1) Integer status,
     @Size(max = ProductRules.MAX_CATEGORY) String category,
+    @Pattern(
+            regexp = "\\s*(NOT_TRACKED|SYNCED|PENDING|SYNCING|PARTIAL_FAILED|FAILED|CONFLICT)?\\s*")
+        String syncStatus,
     @Min(1) @Max(PageResult.MAX_PAGE) Integer page,
     @Min(1) @Max(100) Integer size) {
   ProductFilterDTO toFilter() {
@@ -34,6 +42,7 @@ public record ProductQuery(
         shopId,
         status,
         category,
+        syncStatus == null || syncStatus.isBlank() ? null : syncStatus.strip(),
         page == null ? 1 : page,
         size == null ? 20 : size,
         name,

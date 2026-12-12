@@ -24,8 +24,8 @@ defineOptions({ name: "KolProfileDialog" });
  *
  * Task 156: the dialog opens as a read-only detail view once the profile has been filled in —
  * Edit switches the three groups to the form. The inviter comes from the current BD and stays
- * read-only. Business Discord and WhatsApp accounts are recorded per creator and can only be
- * changed through the ordinary edit endpoint.
+ * read-only. Business Discord and WhatsApp accounts are recorded per creator; review mode edits
+ * them too (task 176), edit mode through the ordinary edit endpoint.
  */
 const props = defineProps<{
   modelValue: boolean;
@@ -59,7 +59,6 @@ const form = ref({
 
 const socialHomepage = computed(() => form.value.socialUrl);
 const profileEditable = computed(() => Boolean(props.review) || editing.value);
-const inviterEditable = computed(() => !props.review && editing.value);
 const title = computed(() =>
   props.review
     ? t("kol.reviewTitle", { code: props.kol?.kolCode ?? "" })
@@ -233,7 +232,9 @@ async function submit() {
         primaryPlatform: form.value.platform.trim() || null,
         primaryHandle: form.value.handle.trim() || null,
         country: kol.country,
-        remark: kol.remark
+        remark: kol.remark,
+        bdDiscord: form.value.bdDiscord.trim() || null,
+        bdWhatsapp: form.value.bdWhatsapp.trim() || null
       });
       ElMessage.success(t("kol.reviewApproved"));
     } else {
@@ -447,7 +448,7 @@ async function submit() {
 
       <section
         class="creator-config-section profile-section profile-section--inviter"
-        :data-test="inviterEditable ? undefined : 'inviter-view'"
+        :data-test="profileEditable ? undefined : 'inviter-view'"
       >
         <h2 class="profile-section__title creator-config-section-title">
           {{ t("kol.tabInviter") }}
@@ -461,7 +462,7 @@ async function submit() {
         </el-form-item>
         <el-form-item :label="t('kol.profileBusinessDiscord')">
           <el-input
-            v-if="inviterEditable"
+            v-if="profileEditable"
             v-model="form.bdDiscord"
             data-test="profile-bd-discord"
             maxlength="64"
@@ -474,7 +475,7 @@ async function submit() {
         </el-form-item>
         <el-form-item :label="t('kol.profileBusinessWhatsapp')">
           <el-input
-            v-if="inviterEditable"
+            v-if="profileEditable"
             v-model="form.bdWhatsapp"
             data-test="profile-bd-whatsapp"
             maxlength="64"

@@ -237,6 +237,18 @@ public class ShopService implements ShopAccessApi, CopyTargetShopApi {
     return shop;
   }
 
+  /**
+   * Shop with this Weidian id in the current company, enabled or not. Used by the Weidian change
+   * flow: a push row names the Weidian shop id, and its product may live in a disabled shop that
+   * the worker still has to locate before failing the push.
+   */
+  public ShopDO findByWeidianId(String weidianShopId) {
+    return shops.selectOne(
+        new LambdaQueryWrapper<ShopDO>()
+            .eq(ShopDO::getWeidianShopId, weidianShopId)
+            .last("LIMIT 1"));
+  }
+
   /** Alive shop by weidian shop id (enabled), or Chinese failure reason for import. */
   public ShopDO findEnabledByWeidianId(String weidianShopId) {
     return shops.selectOne(
@@ -282,6 +294,22 @@ public class ShopService implements ShopAccessApi, CopyTargetShopApi {
             shop.getWeidianShopId(),
             shop.getStatus(),
             shop.getShopCode());
+  }
+
+  @Override
+  public Long findTenantIdByWeidianShopId(String weidianShopId) {
+    // System scope and why: see ShopAccessApi#findTenantIdByWeidianShopId.
+    return TenantScope.callSystem(
+        "weidian push: reverse lookup company by shop id before any company context exists",
+        () -> {
+          ShopDO shop =
+              shops.selectOne(
+                  new LambdaQueryWrapper<ShopDO>()
+                      .select(ShopDO::getTenantId)
+                      .eq(ShopDO::getWeidianShopId, weidianShopId)
+                      .last("LIMIT 1"));
+          return shop == null ? null : shop.getTenantId();
+        });
   }
 
   @Override

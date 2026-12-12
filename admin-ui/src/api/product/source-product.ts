@@ -19,6 +19,32 @@ export interface SourceProduct {
   updateTime: string | null;
 }
 
+export interface SourceProductDetail extends SourceProduct {
+  images?: string[];
+  stock?: number | null;
+  rate?: string | null;
+  revision?: string | null;
+  remoteLoaded?: boolean;
+  skus?: Array<{
+    id: string;
+    attrValues: Array<{ attrTitle: string; attrValue: string }>;
+    price: string;
+    stock: number;
+    imageUrl: string | null;
+  }>;
+}
+
+export interface SourceProductEdit {
+  name: string;
+  category: string | null;
+  rate: string | null;
+  images: string[];
+  price: string;
+  stock?: number | null;
+  skus?: Array<{ id: string; price: string; stock: number }>;
+  expectedRevision: string;
+}
+
 export interface SourceProductQuery {
   name?: string;
   itemId?: string;
@@ -74,13 +100,14 @@ export function listSourceProducts(query: SourceProductQuery): Promise<PageResul
   return http.request({ method: "get", url: "/product/products", params: query });
 }
 
-export function getSourceProduct(id: string): Promise<SourceProduct> {
+export function getSourceProduct(id: string): Promise<SourceProductDetail> {
   return http.request({ method: "get", url: `/product/products/${id}` });
 }
 
-export function editSourceProduct(
-  id: string,
-  data: { name: string; imageUrl?: string | null; titleOnly?: boolean }
-): Promise<null> {
-  return http.request({ method: "patch", url: `/product/products/${id}`, data });
+export function refreshSourceProduct(id: string): Promise<SourceProductDetail> {
+  return http.request({ method: "post", url: `/product/products/${id}/remote-refreshes` });
+}
+
+export function editSourceProduct(id: string, data: SourceProductEdit): Promise<null> {
+  return http.request({ method: "put", url: `/product/products/${id}`, data });
 }

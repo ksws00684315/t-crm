@@ -140,6 +140,8 @@ public class KolPromotionService {
                       .set(KolDO::getPhone, blankToNull(command.phone()))
                       .set(KolDO::getWhatsapp, blankToNull(command.whatsapp()))
                       .set(KolDO::getDiscord, blankToNull(command.discord()))
+                      .set(KolDO::getBdDiscord, blankToNull(command.bdDiscord()))
+                      .set(KolDO::getBdWhatsapp, blankToNull(command.bdWhatsapp()))
                       .set(KolDO::getCountry, country(command.country()))
                       .set(KolDO::getRemark, blankToNull(command.remark()))
                       .set(
@@ -558,5 +560,7 @@ public class KolPromotionService {
       String primaryHandle,
       String country,
       String remark,
-      String discord) {}
+      String discord,
+      String bdDiscord,
+      String bdWhatsapp) {}
 }

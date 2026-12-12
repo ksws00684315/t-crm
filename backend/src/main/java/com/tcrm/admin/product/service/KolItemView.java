@@ -28,4 +28,7 @@ public record KolItemView(
     BigDecimal payAmount,
     String status,
     String cleanupStatus,
-    Instant createTime) {}
+    Instant createTime,
+    String syncStatus,
+    Instant syncedAt,
+    String syncError) {}

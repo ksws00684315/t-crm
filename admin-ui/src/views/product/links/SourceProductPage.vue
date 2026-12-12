@@ -10,7 +10,8 @@ import {
   getSourceDetailBlocks,
   getSourceInventory,
   getSourceProduct,
-  type SourceProduct
+  refreshSourceProduct,
+  type SourceProductDetail
 } from "@/api/product/source-product";
 import type { KolItemVO } from "@/api/types";
 import CopyText from "@/components/CopyText.vue";
@@ -30,7 +31,7 @@ const route = useRoute();
 const tabs = useTabsStore();
 const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
-const detail = ref<SourceProduct | null>(null);
+const detail = ref<SourceProductDetail | null>(null);
 const inventory = ref<Awaited<ReturnType<typeof getSourceInventory>>>(null);
 const modelType = computed(() => {
   if (!inventory.value) return undefined;
@@ -47,7 +48,15 @@ const hasVariantOptions = computed(() => {
     variants.every(row => row.options?.length === categories.length && row.options.every(Boolean))
   );
 });
-const gallery = computed(() => inventory.value?.images?.slice(0, 15) ?? []);
+const gallery = computed(() => (ready.value ? form.images : (inventory.value?.images ?? [])));
+const ready = computed(() => detail.value?.remoteLoaded === true && detail.value.revision != null);
+const editable = computed(() => ready.value && canEdit.value && !saving.value);
+const refreshing = ref(false);
+const imageAddress = ref("");
+const variantCategories = computed(
+  () => form.skus[0]?.attrValues.map(attr => attr.attrTitle) ?? []
+);
+
 const blocks = ref<Awaited<ReturnType<typeof getSourceDetailBlocks>>>(null);
 const remoteLoading = ref(false);
 const productName = computed(() => detail.value?.name ?? "");
@@ -56,7 +65,13 @@ const detailFailed = ref(false);
 const editing = ref(false);
 const saving = ref(false);
 const formRef = ref<FormInstance>();
-const form = reactive({ name: "" });
+const form = reactive({
+  name: "",
+  images: [] as string[],
+  price: "",
+  stock: null as number | null,
+  skus: [] as NonNullable<SourceProductDetail["skus"]>
+});
 const fieldErrors = ref<Record<string, string>>({});
 const children = ref<KolItemVO[]>([]);
 const childPage = ref(1);
@@ -103,6 +118,11 @@ function openEdit(): void {
 function beginEdit(): void {
   if (!detail.value || !canEdit.value) return;
   form.name = detail.value.name;
+  form.images = [...(detail.value.images ?? [])];
+  form.price = detail.value.price ?? "";
+  form.stock = detail.value.stock ?? null;
+  form.skus = (detail.value.skus ?? []).map(sku => ({ ...sku }));
+  imageAddress.value = "";
   fieldErrors.value = {};
   editing.value = true;
 }
@@ -187,14 +207,68 @@ function openChild(row: object): void {
   if (url?.startsWith("https://")) window.open(url, "_blank", "noopener,noreferrer");
 }
 
+function addImage(): void {
+  const url = imageAddress.value.trim();
+  if (!editable.value || form.images.length >= 15) return;
+  if (url.length > 512 || !IMAGE_URL.test(url)) {
+    ElMessage.error(t("productLinks.invalidImage"));
+    return;
+  }
+  form.images.push(url);
+  imageAddress.value = "";
+}
+
+async function refreshBaseline(): Promise<void> {
+  if (!canEdit.value || refreshing.value) return;
+  refreshing.value = true;
+  try {
+    detail.value = await refreshSourceProduct(props.productId);
+    beginEdit();
+    void loadRemote();
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    refreshing.value = false;
+  }
+}
+
 async function save(): Promise<void> {
-  if (!canEdit.value || !formRef.value || saving.value) return;
+  if (!editable.value || !formRef.value || detail.value?.revision == null) return;
+  const product = detail.value;
+  const expectedRevision = detail.value.revision;
   saving.value = true;
   fieldErrors.value = {};
   form.name = form.name.trim();
   try {
     if (!(await formRef.value.validate().catch(() => false))) return;
-    await editSourceProduct(props.productId, { name: form.name, titleOnly: true });
+    const entries = form.skus.length ? form.skus : [form];
+    if (!form.images.length || form.images.length > 15) {
+      ElMessage.error(t("productLinks.invalidImageCount"));
+      return;
+    }
+    if (
+      entries.some(
+        entry =>
+          !/^\d{1,12}(?:\.\d{1,2})?$/.test(entry.price.trim()) ||
+          entry.stock == null ||
+          !Number.isInteger(entry.stock) ||
+          entry.stock < 0 ||
+          entry.stock > 2147483647
+      )
+    ) {
+      ElMessage.error(t("productLinks.invalidPriceStock"));
+      return;
+    }
+    await editSourceProduct(props.productId, {
+      name: form.name,
+      category: product.category,
+      rate: product.rate ?? null,
+      images: form.images,
+      price: (form.skus[0]?.price ?? form.price).trim(),
+      stock: form.skus.length ? null : form.stock,
+      skus: form.skus.map(({ id, price, stock }) => ({ id, price: price.trim(), stock })),
+      expectedRevision
+    });
     ElMessage.success(t("productLinks.saved"));
     goBack();
   } catch (error) {
@@ -220,7 +294,7 @@ onMounted(loadDetail);
       <div v-if="detail" class="link-header__actions">
         <template v-if="editing">
           <el-button :disabled="saving" @click="cancel">{{ t("common.cancel") }}</el-button>
-          <el-button type="primary" :loading="saving" :disabled="!canEdit" @click="save">
+          <el-button type="primary" :loading="saving" :disabled="!ready || !canEdit" @click="save">
             {{ t("common.save") }}
           </el-button>
         </template>
@@ -255,24 +329,52 @@ onMounted(loadDetail);
             :disabled="saving"
             @submit.prevent="save"
           >
+            <el-form-item v-if="!ready" :label="t('productLinks.syncBaseline')">
+              <el-button :loading="refreshing" :disabled="!canEdit" @click="refreshBaseline">
+                {{ t("productLinks.refreshForEdit") }}
+              </el-button>
+            </el-form-item>
             <el-form-item :label="t('productLinks.productImages')">
               <div v-loading="remoteLoading" class="source-gallery">
-                <el-image
-                  v-for="(url, index) in gallery"
-                  :key="index"
-                  :src="url"
-                  :preview-src-list="gallery"
-                  :initial-index="index"
-                  preview-teleported
-                  fit="cover"
-                />
-                <span v-if="!remoteLoading && !inventory?.images?.length">—</span>
+                <div v-for="(url, index) in gallery" :key="index">
+                  <el-image
+                    :src="url"
+                    :preview-src-list="gallery"
+                    :initial-index="index"
+                    preview-teleported
+                    fit="cover"
+                  />
+                  <el-button
+                    v-if="ready"
+                    link
+                    type="danger"
+                    :disabled="!editable"
+                    @click="form.images.splice(index, 1)"
+                  >
+                    {{ t("common.delete") }}
+                  </el-button>
+                </div>
+                <span v-if="!remoteLoading && !gallery.length">—</span>
               </div>
+              <el-input
+                v-if="ready && form.images.length < 15"
+                v-model="imageAddress"
+                :disabled="!editable"
+                :placeholder="t('productLinks.imageAddress')"
+                maxlength="512"
+              >
+                <template #append
+                  ><el-button :disabled="!editable || !imageAddress.trim()" @click="addImage">{{
+                    t("productLinks.addImage")
+                  }}</el-button></template
+                >
+              </el-input>
               <div class="gallery-hint">{{ t("productLinks.galleryHint") }}</div>
             </el-form-item>
             <el-form-item :label="t('productLinks.title')" prop="name" :error="fieldErrors.name">
               <el-input
                 v-model="form.name"
+                :disabled="!editable"
                 class="source-title-input"
                 type="textarea"
                 :rows="2"
@@ -305,15 +407,73 @@ onMounted(loadDetail);
           >
           <el-form label-position="left" label-width="112px">
             <el-form-item :label="t('productLinks.modelType')">
-              <el-radio-group :model-value="modelType" disabled>
+              <el-radio-group
+                :model-value="ready ? (form.skus.length ? 'multiple' : 'single') : modelType"
+                disabled
+              >
                 <el-radio value="single">{{ t("productLinks.singleModel") }}</el-radio>
                 <el-radio value="multiple">{{ t("productLinks.multilevel") }}</el-radio>
               </el-radio-group>
             </el-form-item>
           </el-form>
           <h3>{{ t("productLinks.priceAndStock") }}</h3>
-          <p class="gallery-hint">{{ t("productLinks.variantReadOnly") }}</p>
-          <el-table v-if="inventory?.variants.length" :data="inventory.variants" stripe>
+          <el-table v-if="ready && form.skus.length" :data="form.skus" row-key="id" stripe>
+            <el-table-column
+              v-for="category in variantCategories"
+              :key="category"
+              :label="category"
+              min-width="104"
+            >
+              <template #default="{ row }">{{
+                row.attrValues.find((attr: { attrTitle: string }) => attr.attrTitle === category)
+                  ?.attrValue ?? "—"
+              }}</template>
+            </el-table-column>
+            <el-table-column :label="t('productLinks.variantImage')" width="100">
+              <template #default="{ row }">
+                <el-image
+                  v-if="row.imageUrl"
+                  :src="row.imageUrl"
+                  :preview-src-list="[row.imageUrl]"
+                  preview-teleported
+                  fit="cover"
+                  class="variant-image"
+                />
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('productLinks.price')" min-width="130">
+              <template #default="{ row }"
+                ><el-input v-model="row.price" inputmode="decimal" :disabled="!editable"
+              /></template>
+            </el-table-column>
+            <el-table-column :label="t('productLinks.stock')" min-width="140">
+              <template #default="{ row }"
+                ><el-input-number
+                  v-model="row.stock"
+                  :min="0"
+                  :max="2147483647"
+                  :step="1"
+                  :precision="0"
+                  :disabled="!editable"
+              /></template>
+            </el-table-column>
+          </el-table>
+          <el-form v-else-if="ready" inline>
+            <el-form-item :label="t('productLinks.price')"
+              ><el-input v-model="form.price" inputmode="decimal" :disabled="!editable"
+            /></el-form-item>
+            <el-form-item :label="t('productLinks.stock')"
+              ><el-input-number
+                v-model="form.stock"
+                :min="0"
+                :max="2147483647"
+                :step="1"
+                :precision="0"
+                :disabled="!editable"
+            /></el-form-item>
+          </el-form>
+          <el-table v-else-if="inventory?.variants.length" :data="inventory.variants" stripe>
             <template v-if="hasVariantOptions">
               <el-table-column
                 v-for="(category, index) in inventory.categories"
