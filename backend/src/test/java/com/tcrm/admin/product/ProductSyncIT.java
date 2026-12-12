@@ -12,6 +12,7 @@ import com.tcrm.admin.CompanySessions;
 import com.tcrm.admin.FakeWeidian;
 import com.tcrm.admin.WeidianTestProperties;
 import com.tcrm.admin.product.service.ProductSyncWorker;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -505,6 +506,402 @@ class ProductSyncIT {
   }
 
   @Test
+  void shouldPushModelPricesAndStocksToTheSourceAndEveryCopy() throws Exception {
+    long sourceShop = createShop("t170_型号源店", "170001");
+    authorize(sourceShop, "170001");
+    WEIDIAN.allowWrite("vdian.item.update");
+    ObjectNode sourceItem =
+        skuItem(
+            "171001",
+            "170001",
+            "t170_带型号",
+            new long[] {101, 102},
+            new String[] {"红色", "蓝色"},
+            new long[] {201, 202},
+            new String[] {"S", "M"},
+            new String[] {"9001", "9002"},
+            new String[] {"101-201", "102-202"},
+            new String[] {"20.00", "25.00"},
+            new int[] {3, 4});
+    long productId = insertProduct(sourceShop, "171001", "t170_带型号", "https://img.test/old.jpg");
+    JsonNode refreshed = refresh(productId);
+    assertThat(refreshed.path("price").asText()).isEqualTo("20.00");
+    long redId = refreshed.path("skus").get(0).path("id").asLong();
+    long blueId = refreshed.path("skus").get(1).path("id").asLong();
+
+    long copyShop = createShop("t170_型号副本店", "170002");
+    authorize(copyShop, "170002");
+    ObjectNode copyItem =
+        skuItem(
+            "7001",
+            "170002",
+            "t170_带型号",
+            new long[] {301, 302},
+            new String[] {"红色", "蓝色"},
+            new long[] {401, 402},
+            new String[] {"S", "M"},
+            // Attribute order differs from the source; matching is by name and value.
+            new String[] {"8001", "8002"},
+            new String[] {"401-301", "402-302"},
+            new String[] {"20.00", "25.00"},
+            new int[] {3, 4});
+    insertCopy(productId, copyShop, "7001", 1700001L);
+
+    editSkuRequest(
+            productId,
+            refreshed.path("revision").asLong(),
+            "t170_带型号",
+            List.of("https://wd-test.geilicdn.com/171001-a.jpg"),
+            "1.00",
+            List.of(skuEdit(redId, "18.00", 9), skuEdit(blueId, "30.00", 0)))
+        .andExpect(status().isOk());
+
+    JsonNode edited = detail(productId);
+    assertThat(edited.path("price").asText()).isEqualTo("18.00");
+    assertThat(edited.path("skus").get(0).path("price").asText()).isEqualTo("18.00");
+    assertThat(edited.path("skus").get(0).path("stock").asInt()).isEqualTo(9);
+    assertThat(edited.path("skus").get(1).path("price").asText()).isEqualTo("30.00");
+
+    long taskId = pendingTaskId(productId);
+    worker.processTask(taskId);
+
+    assertThat(taskStatus(taskId)).isEqualTo("completed");
+    assertThat(WEIDIAN.count("vdian.item.update")).isEqualTo(2);
+    assertThat(WEIDIAN.count("vdian.item.sku.add")).isZero();
+    assertThat(WEIDIAN.count("vdian.item.sku.delete")).isZero();
+    assertThat(skuPrices(sourceItem)).containsExactly("18.00", "30.00");
+    assertThat(skuStocks(sourceItem)).containsExactly(9, 0);
+    assertThat(skuPrices(copyItem)).containsExactly("18.00", "30.00");
+    assertThat(skuStocks(copyItem)).containsExactly(9, 0);
+    assertThat(stateString(productId, "sync_status")).isEqualTo("SYNCED");
+  }
+
+  @Test
+  void shouldAddAndDeleteModelsOnTheCopy_usingItsOwnAttributeIds() throws Exception {
+    long sourceShop = createShop("t170_增减源店", "170011");
+    authorize(sourceShop, "170011");
+    WEIDIAN.allowWrite("vdian.item.update", "vdian.item.sku.add", "vdian.item.sku.delete");
+    skuItem(
+        "172001",
+        "170011",
+        "t170_增减型号",
+        new long[] {101, 102},
+        new String[] {"红色", "蓝色"},
+        new long[] {201, 202},
+        new String[] {"S", "M"},
+        new String[] {"9001", "9002"},
+        new String[] {"101-201", "102-202"},
+        new String[] {"20.00", "25.00"},
+        new int[] {3, 4});
+    long productId = insertProduct(sourceShop, "172001", "t170_增减型号", "https://img.test/old.jpg");
+    JsonNode refreshed = refresh(productId);
+    long redId = refreshed.path("skus").get(0).path("id").asLong();
+    long blueId = refreshed.path("skus").get(1).path("id").asLong();
+
+    long copyShop = createShop("t170_增减副本店", "170012");
+    authorize(copyShop, "170012");
+    ObjectNode copyItem =
+        skuItem(
+            "7002",
+            "170012",
+            "t170_增减型号",
+            new long[] {301, 302, 303},
+            new String[] {"红色", "蓝色", "绿色"},
+            new long[] {401, 402, 403},
+            new String[] {"S", "M", "L"},
+            new String[] {"8001", "8003"},
+            new String[] {"401-301", "403-303"},
+            new String[] {"20.00", "12.00"},
+            new int[] {3, 6});
+    insertCopy(productId, copyShop, "7002", 1700002L);
+
+    editSkuRequest(
+            productId,
+            refreshed.path("revision").asLong(),
+            "t170_增减型号",
+            List.of("https://wd-test.geilicdn.com/172001-a.jpg"),
+            "20.00",
+            List.of(skuEdit(redId, "15.00", 5), skuEdit(blueId, "26.00", 2)))
+        .andExpect(status().isOk());
+
+    long taskId = pendingTaskId(productId);
+    worker.processTask(taskId);
+
+    assertThat(taskStatus(taskId)).isEqualTo("completed");
+    assertThat(WEIDIAN.count("vdian.item.update")).isEqualTo(2);
+    assertThat(WEIDIAN.count("vdian.item.sku.add")).isEqualTo(1);
+    assertThat(WEIDIAN.count("vdian.item.sku.delete")).isEqualTo(1);
+
+    FakeWeidian.Call add =
+        WEIDIAN.calls().stream()
+            .filter(call -> "vdian.item.sku.add".equals(call.method()))
+            .findFirst()
+            .orElseThrow();
+    JsonNode added = add.param().path("skus").get(0);
+    // The copy's own ids: 蓝色=302, M=402, not the source's 102/202.
+    assertThat(added.path("attr_ids").get(0).asLong()).isEqualTo(302L);
+    assertThat(added.path("attr_ids").get(1).asLong()).isEqualTo(402L);
+    assertThat(added.path("price").asText()).isEqualTo("26.00");
+    assertThat(added.path("stock").asInt()).isEqualTo(2);
+
+    JsonNode copySkus = copyItem.path("skus");
+    assertThat(copySkus).hasSize(2);
+    List<String> attrIds = new ArrayList<>();
+    copySkus.forEach(sku -> attrIds.add(sku.path("attr_ids").asText()));
+    assertThat(attrIds).containsExactly("401-301", "302-402");
+    assertThat(skuPrices(copyItem)).containsExactly("15.00", "26.00");
+    assertThat(skuStocks(copyItem)).containsExactly(5, 2);
+
+    JsonNode items = taskItems(taskId);
+    assertThat(items.get(1).path("status").asText()).isEqualTo("success");
+    assertThat(items.get(1).path("remark").isNull()).isTrue();
+  }
+
+  @Test
+  void shouldRecordAnUnmatchableCopyModelInTheRemark_andKeepTheDetailSuccessful() throws Exception {
+    long sourceShop = createShop("t170_备注源店", "170021");
+    authorize(sourceShop, "170021");
+    WEIDIAN.allowWrite("vdian.item.update");
+    skuItem(
+        "173001",
+        "170021",
+        "t170_备注型号",
+        new long[] {101},
+        new String[] {"红色"},
+        new long[] {201},
+        new String[] {"S"},
+        new String[] {"9001"},
+        new String[] {"101-201"},
+        new String[] {"20.00"},
+        new int[] {3});
+    long productId = insertProduct(sourceShop, "173001", "t170_备注型号", "https://img.test/old.jpg");
+    JsonNode refreshed = refresh(productId);
+    long redId = refreshed.path("skus").get(0).path("id").asLong();
+
+    long copyShop = createShop("t170_备注副本店", "170022");
+    authorize(copyShop, "170022");
+    // The second SKU names attribute 999, which the item's attrList does not resolve.
+    ObjectNode copyItem =
+        skuItem(
+            "7003",
+            "170022",
+            "t170_备注型号",
+            new long[] {301},
+            new String[] {"红色"},
+            new long[] {401},
+            new String[] {"S"},
+            new String[] {"8001", "8002"},
+            new String[] {"401-301", "401-999"},
+            new String[] {"20.00", "10.00"},
+            new int[] {3, 1});
+    insertCopy(productId, copyShop, "7003", 1700003L);
+
+    editSkuRequest(
+            productId,
+            refreshed.path("revision").asLong(),
+            "t170_备注型号",
+            List.of("https://wd-test.geilicdn.com/173001-a.jpg"),
+            "20.00",
+            List.of(skuEdit(redId, "18.00", 4)))
+        .andExpect(status().isOk());
+
+    long taskId = pendingTaskId(productId);
+    worker.processTask(taskId);
+
+    assertThat(taskStatus(taskId)).isEqualTo("completed");
+    assertThat(WEIDIAN.count("vdian.item.sku.delete")).isZero();
+    JsonNode copy = taskItems(taskId).get(1);
+    assertThat(copy.path("status").asText()).isEqualTo("success");
+    assertThat(copy.path("remark").asText()).contains("无法对应的型号");
+    assertThat(copyItem.path("skus")).hasSize(2);
+  }
+
+  @Test
+  void shouldFailTheCopyDetail_whenWeidianRefusesTheModelAdd() throws Exception {
+    long sourceShop = createShop("t170_拒绝源店", "170031");
+    authorize(sourceShop, "170031");
+    WEIDIAN.allowWrite("vdian.item.update", "vdian.item.sku.add");
+    WEIDIAN.stub(
+        "vdian.item.sku.add",
+        "{\"status\":{\"status_code\":200056,\"status_reason\":\"rejected\"}}");
+    skuItem(
+        "174001",
+        "170031",
+        "t170_拒绝型号",
+        new long[] {101, 102},
+        new String[] {"红色", "蓝色"},
+        new long[] {201, 202},
+        new String[] {"S", "M"},
+        new String[] {"9001", "9002"},
+        new String[] {"101-201", "102-202"},
+        new String[] {"20.00", "25.00"},
+        new int[] {3, 4});
+    long productId = insertProduct(sourceShop, "174001", "t170_拒绝型号", "https://img.test/old.jpg");
+    JsonNode refreshed = refresh(productId);
+    long redId = refreshed.path("skus").get(0).path("id").asLong();
+    long blueId = refreshed.path("skus").get(1).path("id").asLong();
+
+    long copyShop = createShop("t170_拒绝副本店", "170032");
+    authorize(copyShop, "170032");
+    skuItem(
+        "7004",
+        "170032",
+        "t170_拒绝型号",
+        new long[] {301, 302},
+        new String[] {"红色", "蓝色"},
+        new long[] {401, 402},
+        new String[] {"S", "M"},
+        new String[] {"8001"},
+        new String[] {"401-301"},
+        new String[] {"20.00"},
+        new int[] {3});
+    insertCopy(productId, copyShop, "7004", 1700004L);
+
+    editSkuRequest(
+            productId,
+            refreshed.path("revision").asLong(),
+            "t170_拒绝型号",
+            List.of("https://wd-test.geilicdn.com/174001-a.jpg"),
+            "20.00",
+            List.of(skuEdit(redId, "15.00", 5), skuEdit(blueId, "26.00", 2)))
+        .andExpect(status().isOk());
+
+    long taskId = pendingTaskId(productId);
+    worker.processTask(taskId);
+
+    assertThat(taskStatus(taskId)).isEqualTo("partial_failed");
+    JsonNode copy = taskItems(taskId).get(1);
+    assertThat(copy.path("status").asText()).isEqualTo("failed");
+    assertThat(copy.path("errorMessage").asText()).contains("型号结构不一致，需要人工处理");
+    assertThat(WEIDIAN.count("vdian.item.sku.add")).isEqualTo(1);
+  }
+
+  @Test
+  void shouldStopOnAConflict_whenTheSourceModelStructureChangedInWeidian() throws Exception {
+    long shopId = createShop("t170_型号冲突店", "170041");
+    authorize(shopId, "170041");
+    WEIDIAN.allowWrite("vdian.item.update");
+    ObjectNode item =
+        skuItem(
+            "175001",
+            "170041",
+            "t170_型号冲突",
+            new long[] {101, 102},
+            new String[] {"红色", "蓝色"},
+            new long[] {201, 202},
+            new String[] {"S", "M"},
+            new String[] {"9001", "9002"},
+            new String[] {"101-201", "102-202"},
+            new String[] {"20.00", "25.00"},
+            new int[] {3, 4});
+    long productId = insertProduct(shopId, "175001", "t170_型号冲突", "https://img.test/old.jpg");
+    JsonNode refreshed = refresh(productId);
+    long redId = refreshed.path("skus").get(0).path("id").asLong();
+
+    // The operator deletes a model in Weidian after the system refresh.
+    ((ArrayNode) item.get("skus")).remove(1);
+    editSkuRequest(
+            productId,
+            refreshed.path("revision").asLong(),
+            "t170_型号冲突",
+            List.of("https://wd-test.geilicdn.com/175001-a.jpg"),
+            "20.00",
+            List.of(skuEdit(redId, "18.00", 5)))
+        .andExpect(status().isOk());
+
+    long taskId = pendingTaskId(productId);
+    worker.processTask(taskId);
+
+    assertThat(taskStatus(taskId)).isEqualTo("conflict");
+    assertThat(WEIDIAN.count("vdian.item.update")).isZero();
+    assertThat(stateString(productId, "sync_status")).isEqualTo("CONFLICT");
+  }
+
+  @Test
+  void shouldRejectInvalidModelEdits() throws Exception {
+    long shopId = createShop("t170_校验店", "170051");
+    authorize(shopId, "170051");
+    skuItem(
+        "176001",
+        "170051",
+        "t170_校验型号",
+        new long[] {101, 102},
+        new String[] {"红色", "蓝色"},
+        new long[] {201, 202},
+        new String[] {"S", "M"},
+        new String[] {"9001", "9002"},
+        new String[] {"101-201", "102-202"},
+        new String[] {"20.00", "25.00"},
+        new int[] {3, 4});
+    WEIDIAN.simpleItem("176002", "170051", "t170_无型号", "10.00", 3, true).putArray("skus");
+    long productId = insertProduct(shopId, "176001", "t170_校验型号", "https://img.test/old.jpg");
+    long plainId = insertProduct(shopId, "176002", "t170_无型号", "https://img.test/old.jpg");
+    JsonNode refreshed = refresh(productId);
+    long revision = refreshed.path("revision").asLong();
+    long redId = refreshed.path("skus").get(0).path("id").asLong();
+    long blueId = refreshed.path("skus").get(1).path("id").asLong();
+    long plainRevision = refresh(plainId).path("revision").asLong();
+
+    editSkuRequest(
+            productId,
+            revision,
+            "t170_校验型号",
+            List.of("https://wd-test.geilicdn.com/176001-a.jpg"),
+            "20.00",
+            List.of(skuEdit(redId, "18.00", 5)))
+        .andExpect(status().isBadRequest());
+
+    editSkuRequest(
+            productId,
+            revision,
+            "t170_校验型号",
+            List.of("https://wd-test.geilicdn.com/176001-a.jpg"),
+            "20.00",
+            List.of(
+                skuEdit(redId, "18.00", 5),
+                skuEdit(blueId, "26.00", 2),
+                skuEdit(99999999L, "1.00", 1)))
+        .andExpect(status().isBadRequest());
+
+    editSkuRequest(
+            productId,
+            revision,
+            "t170_校验型号",
+            List.of("https://wd-test.geilicdn.com/176001-a.jpg"),
+            "20.00",
+            List.of(skuEdit(redId, "-1.00", 5), skuEdit(blueId, "26.00", 2)))
+        .andExpect(status().isBadRequest());
+
+    editSkuRequest(
+            productId,
+            revision,
+            "t170_校验型号",
+            List.of("https://wd-test.geilicdn.com/176001-a.jpg"),
+            "20.00",
+            List.of(skuEdit(redId, "18.00", -1), skuEdit(blueId, "26.00", 2)))
+        .andExpect(status().isBadRequest());
+
+    editSkuRequest(
+            plainId,
+            plainRevision,
+            "t170_无型号",
+            List.of("https://wd-test.geilicdn.com/176002-a.jpg"),
+            "10.00",
+            List.of(skuEdit(redId, "18.00", 5)))
+        .andExpect(status().isBadRequest());
+
+    assertThat(detail(productId).path("revision").asLong()).isEqualTo(revision);
+    assertThat(pendingTaskId(productId)).isEqualTo(-1L);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id IN (?, ?)",
+                Integer.class,
+                productId,
+                plainId))
+        .isZero();
+  }
+
+  @Test
   void shouldStopOnAConflict_andResolveWithTheSystemDecision() throws Exception {
     long shopId = createShop("t169_冲突店", "169003");
     authorize(shopId, "169003");
@@ -853,6 +1250,103 @@ class ProductSyncIT {
             .header(TOKEN, adminToken)
             .contentType(MediaType.APPLICATION_JSON)
             .content(body.toString()));
+  }
+
+  private ResultActions editSkuRequest(
+      long productId,
+      long revision,
+      String name,
+      List<String> images,
+      String price,
+      List<JsonNode> skus)
+      throws Exception {
+    var body = json.createObjectNode();
+    body.put("name", name);
+    body.put("price", price);
+    body.put("expectedRevision", revision);
+    var list = body.putArray("images");
+    images.forEach(list::add);
+    var models = body.putArray("skus");
+    skus.forEach(models::add);
+    return mvc.perform(
+        put(BASE + "/" + productId)
+            .header(TOKEN, adminToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body.toString()));
+  }
+
+  private ObjectNode skuEdit(long id, String price, int stock) {
+    ObjectNode sku = json.createObjectNode();
+    sku.put("id", id);
+    sku.put("price", price);
+    sku.put("stock", stock);
+    return sku;
+  }
+
+  private static List<String> skuPrices(ObjectNode item) {
+    List<String> prices = new ArrayList<>();
+    item.path("skus").forEach(sku -> prices.add(sku.path("price").asText()));
+    return prices;
+  }
+
+  private static List<Integer> skuStocks(ObjectNode item) {
+    List<Integer> stocks = new ArrayList<>();
+    item.path("skus").forEach(sku -> stocks.add(sku.path("stock").asInt()));
+    return stocks;
+  }
+
+  private JsonNode taskItems(long taskId) throws Exception {
+    MvcResult result =
+        mvc.perform(
+                get("/admin-api/product/sync-tasks/" + taskId + "/items").header(TOKEN, adminToken))
+            .andExpect(status().isOk())
+            .andReturn();
+    return json.readTree(result.getResponse().getContentAsString()).path("data").path("items");
+  }
+
+  /**
+   * Registers a two-group item with the given attribute ids and models, the shape task 170 needs to
+   * build items whose attribute ids differ between the source and the copy.
+   */
+  private ObjectNode skuItem(
+      String itemId,
+      String sellerId,
+      String name,
+      long[] colorIds,
+      String[] colors,
+      long[] sizeIds,
+      String[] sizes,
+      String[] skuIds,
+      String[] attrIds,
+      String[] prices,
+      int[] stocks) {
+    ObjectNode item = json.createObjectNode();
+    item.put("itemid", itemId);
+    item.put("item_name", name);
+    item.put("seller_id", sellerId);
+    item.put("stock", 0);
+    item.put("status", "onsale");
+    item.putArray("imgs").add("https://wd-test.geilicdn.com/" + itemId + "-a.jpg");
+    item.putArray("itemDeliveryDTOs").addObject().put("deliveryId", 4).put("deliveryName", "快递发货");
+    item.putObject("itemTemplateInfo").put("template_id", 0).put("template_name", "默认运费模版");
+    ArrayNode attrList = item.putArray("attrList");
+    ArrayNode colorValues = attrList.addObject().put("attrTitle", "颜色").putArray("attrValues");
+    for (int i = 0; i < colorIds.length; i++) {
+      colorValues.addObject().put("attrId", colorIds[i]).put("attrValue", colors[i]).put("img", "");
+    }
+    ArrayNode sizeValues = attrList.addObject().put("attrTitle", "尺寸").putArray("attrValues");
+    for (int i = 0; i < sizeIds.length; i++) {
+      sizeValues.addObject().put("attrId", sizeIds[i]).put("attrValue", sizes[i]).put("img", "");
+    }
+    ArrayNode skus = item.putArray("skus");
+    for (int i = 0; i < skuIds.length; i++) {
+      skus.addObject()
+          .put("id", skuIds[i])
+          .put("attr_ids", attrIds[i])
+          .put("price", prices[i])
+          .put("stock", stocks[i]);
+    }
+    return WEIDIAN.item(itemId, item.toString());
   }
 
   private JsonNode detail(long productId) throws Exception {

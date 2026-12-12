@@ -26,6 +26,7 @@ import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TransactionalEvents;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -49,11 +50,15 @@ public class ProductSyncService {
   static final String WEIDIAN_MISSING = "微店中找不到该商品";
   static final String CONFLICT_FOUND = "检测到双向冲突，等待运营处理";
   static final String DECISION_INVALID = "决定只能是 SYSTEM 或 WEIDIAN";
-  static final String SKUS_UNSUPPORTED = "有型号商品的型号暂不支持在系统内修改";
   static final String STOCK_UNSUPPORTED = "有型号商品的库存按型号维护";
-  static final String PRICE_UNSUPPORTED = "有型号商品暂不支持修改商品级价格";
   static final String SKUS_NOT_ALLOWED = "无型号商品不能提交型号";
   static final String STOCK_REQUIRED = "无型号商品必须填写库存";
+  static final String SKUS_REQUIRED = "有型号商品必须提交全部型号";
+  static final String SKU_UNKNOWN = "型号不属于该商品，不能借编辑接口增删型号";
+  static final String SKU_DUPLICATE = "型号重复";
+  static final String SKU_MISSING = "缺少型号，必须提交该商品的全部型号";
+  static final String SKU_PRICE_INVALID = "型号价格必须大于等于 0";
+  static final String SKU_STOCK_INVALID = "型号库存必须是大于等于 0 的整数";
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -530,6 +535,7 @@ public class ProductSyncService {
   private void writeEdit(
       ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c, Instant now) {
     List<String> images = c.images();
+    boolean hasSkus = !skuRows.isEmpty();
     LambdaUpdateWrapper<ProductDO> update =
         new LambdaUpdateWrapper<ProductDO>()
             .eq(ProductDO::getId, product.getId())
@@ -541,13 +547,40 @@ public class ProductSyncService {
                 JSON.writeValueAsString(images),
                 "typeHandler=" + JsonbStringTypeHandler.class.getName())
             .set(ProductDO::getImageUrl, images.getFirst())
-            .set(ProductDO::getPrice, c.price())
+            // The item-level price follows the models, the same rule as a refresh (ADR-041 §4).
+            .set(ProductDO::getPrice, hasSkus ? lowestSkuPrice(c.skus()) : c.price())
             .set(ProductDO::getUpdateBy, current.id())
             .set(ProductDO::getUpdateTime, now);
-    if (skuRows.isEmpty()) {
+    if (!hasSkus) {
       update.set(ProductDO::getStock, c.stock());
     }
     products.update(null, update);
+    if (hasSkus) {
+      writeSkuEdit(skuRows, c.skus(), now);
+    }
+  }
+
+  /** Writes the submitted price and stock of every model; ids were validated before this call. */
+  private void writeSkuEdit(
+      List<ProductSkuDO> skuRows, List<EditProductCommand.EditSku> edits, Instant now) {
+    Map<Long, EditProductCommand.EditSku> byId = new HashMap<>();
+    for (EditProductCommand.EditSku edit : edits) {
+      byId.put(edit.id(), edit);
+    }
+    for (ProductSkuDO row : skuRows) {
+      EditProductCommand.EditSku edit = byId.get(row.getId());
+      row.setPrice(edit.price());
+      row.setStock(edit.stock());
+      row.setUpdateTime(now);
+      skus.updateById(row);
+    }
+  }
+
+  private static BigDecimal lowestSkuPrice(List<EditProductCommand.EditSku> edits) {
+    return edits.stream()
+        .map(EditProductCommand.EditSku::price)
+        .min(Comparator.naturalOrder())
+        .orElseThrow();
   }
 
   private void validateEdit(ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c) {
@@ -558,17 +591,10 @@ public class ProductSyncService {
       throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, "缺少修订号", null);
     }
     if (!skuRows.isEmpty()) {
-      // Task 170 adds model editing; this round only pushes name, images and status for these.
-      if (c.skus() != null) {
-        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKUS_UNSUPPORTED, null);
-      }
       if (c.stock() != null) {
         throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, STOCK_UNSUPPORTED, null);
       }
-      if (c.price() != null
-          && (product.getPrice() == null || c.price().compareTo(product.getPrice()) != 0)) {
-        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, PRICE_UNSUPPORTED, null);
-      }
+      validateSkuEdit(skuRows, c.skus());
       return;
     }
     if (c.skus() != null) {
@@ -580,9 +606,40 @@ public class ProductSyncService {
   }
 
   /**
-   * True when the edit changes a synchronised field (name, image list, price, stock). Category and
-   * rate are system-only fields and never create a task (ADR-041 §1). A product with SKUs keeps its
-   * price on the models, so only the name and the image list count here.
+   * Model edits cannot add or delete a model (ADR-041 §1): every current row must be named exactly
+   * once, and every submitted id must belong to this product.
+   */
+  private void validateSkuEdit(List<ProductSkuDO> skuRows, List<EditProductCommand.EditSku> edits) {
+    if (edits == null || edits.isEmpty()) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKUS_REQUIRED, null);
+    }
+    Set<Long> current = new HashSet<>();
+    for (ProductSkuDO row : skuRows) {
+      current.add(row.getId());
+    }
+    Set<Long> seen = new HashSet<>();
+    for (EditProductCommand.EditSku edit : edits) {
+      if (edit == null || edit.id() == null || !current.contains(edit.id())) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_UNKNOWN, null);
+      }
+      if (!seen.add(edit.id())) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_DUPLICATE, null);
+      }
+      if (edit.price() == null || edit.price().signum() < 0) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_PRICE_INVALID, null);
+      }
+      if (edit.stock() == null || edit.stock() < 0) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_STOCK_INVALID, null);
+      }
+    }
+    if (seen.size() != current.size()) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_MISSING, null);
+    }
+  }
+
+  /**
+   * True when the edit changes a synchronised field (name, image list, price, stock or a model's
+   * price/stock). Category and rate are system-only fields and never create a task (ADR-041 §1).
    */
   private boolean syncFieldsChanged(
       ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c) {
@@ -593,6 +650,18 @@ public class ProductSyncService {
       return true;
     }
     if (!skuRows.isEmpty()) {
+      Map<Long, EditProductCommand.EditSku> edits = new HashMap<>();
+      for (EditProductCommand.EditSku edit : c.skus()) {
+        edits.put(edit.id(), edit);
+      }
+      for (ProductSkuDO row : skuRows) {
+        EditProductCommand.EditSku edit = edits.get(row.getId());
+        if (edit == null
+            || edit.price().compareTo(row.getPrice()) != 0
+            || !Objects.equals(edit.stock(), row.getStock())) {
+          return true;
+        }
+      }
       return false;
     }
     if (c.price() != null
