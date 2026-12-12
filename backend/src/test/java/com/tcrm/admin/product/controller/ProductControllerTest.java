@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -83,6 +84,31 @@ class ProductControllerTest {
                     "{\"name\":\"鞋\",\"category\":null,\"imageUrl\":null,\"price\":\"12.50\",\"rate\":null}"))
         .andExpect(status().isOk());
     verify(products).update(eq(1L), any());
+  }
+
+  @Test
+  void shouldEditPresentationWithoutRequiringPrice() throws Exception {
+    mvc.perform(
+            patch(BASE + "/1")
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"新标题\",\"imageUrl\":null}"))
+        .andExpect(status().isOk());
+    verify(products).updatePresentation(1L, "新标题", null);
+  }
+
+  @Test
+  void shouldRejectPresentationEditWithoutProductEditPermission() throws Exception {
+    String token =
+        AdminMvcSupport.actAs(
+            current, 1L, Role.STAFF, DataScope.ALL, java.util.Set.of("product:view"));
+    mvc.perform(
+            patch(BASE + "/1")
+                .header(AdminMvcSupport.TOKEN_HEADER, token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"新标题\",\"imageUrl\":null}"))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(products);
   }
 
   @Test

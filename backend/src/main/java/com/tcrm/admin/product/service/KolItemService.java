@@ -80,6 +80,7 @@ public class KolItemService {
             .eq(linkCode != null, KolItemDO::getLinkCode, linkCode)
             .in(kolIds != null, KolItemDO::getKolId, kolIds == null ? List.of() : kolIds)
             .eq(filter.shopId() != null, KolItemDO::getShopId, filter.shopId())
+            .eq(filter.sourceProductId() != null, KolItemDO::getProductId, filter.sourceProductId())
             .eq(filter.targetItemId() != null, KolItemDO::getWeidianItemId, filter.targetItemId());
     String source =
         "SELECT 1 FROM crm_product p WHERE p.id = crm_kol_item.product_id"

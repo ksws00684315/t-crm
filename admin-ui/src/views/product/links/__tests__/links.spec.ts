@@ -1,0 +1,147 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import ElementPlus from "element-plus";
+import { createPinia, setActivePinia } from "pinia";
+import { KeepAlive, h, type VNode } from "vue";
+import { RouterView, createMemoryHistory, createRouter } from "vue-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listKolItems } from "@/api/product/kol-item";
+import { listShops } from "@/api/product/shop";
+import {
+  editSourceProduct,
+  getSourceProduct,
+  listSourceProducts
+} from "@/api/product/source-product";
+import { i18n } from "@/locales";
+import { useUserStore } from "@/stores/user";
+import LinksPage from "../index.vue";
+import SourceProductPage from "../SourceProductPage.vue";
+
+vi.mock("@/api/product/kol-item");
+vi.mock("@/api/product/shop");
+vi.mock("@/api/product/source-product");
+
+const product = {
+  id: "31",
+  productCode: "P000031",
+  shopId: "3",
+  shopName: "来源店",
+  weidianShopId: "321",
+  weidianItemId: "123456",
+  name: "测试母链接",
+  category: null,
+  imageUrl: "https://example.com/original.png",
+  price: "12.00",
+  priceCurrency: "CNY",
+  status: 1 as const,
+  updateTime: null
+};
+
+async function openPage(permissions: string[]) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useUserStore().user = {
+    id: "1",
+    username: "operator",
+    nickname: "运营",
+    email: null,
+    role: "STAFF",
+    postTemplate: "OPERATOR",
+    permissions,
+    dataScope: "ALL",
+    tenantId: "1",
+    tenantName: "默认公司",
+    status: 1,
+    lastLoginTime: null,
+    createTime: "2026-12-12T00:00:00Z"
+  };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/product/links", name: "ProductLinks", component: LinksPage },
+      {
+        path: "/product/links/:id",
+        name: "ProductLinkDetail",
+        component: SourceProductPage,
+        props: route => ({
+          productId: String(route.params.id),
+          startInEdit: route.query.edit === "1"
+        })
+      }
+    ]
+  });
+  await router.push("/product/links");
+  const root = {
+    render: () =>
+      h(RouterView, null, {
+        default: ({ Component }: { Component?: VNode }) => h(KeepAlive, null, () => Component)
+      })
+  };
+  const wrapper = mount(root, {
+    attachTo: document.body,
+    global: { plugins: [pinia, ElementPlus, i18n, router] }
+  });
+  await flushPromises();
+  return wrapper;
+}
+
+describe("Link management", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    i18n.global.locale.value = "zh-CN";
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [product],
+      page: 1,
+      size: 20,
+      total: "1"
+    });
+    vi.mocked(listShops).mockResolvedValue([]);
+    vi.mocked(getSourceProduct).mockResolvedValue(product);
+    vi.mocked(listKolItems).mockResolvedValue({ items: [], page: 1, size: 10, total: "0" });
+    vi.mocked(editSourceProduct).mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("loads a read-only detail and queries only links for the selected CRM product", async () => {
+    const page = await openPage(["product:view"]);
+    expect(page.find('[data-test="source-product-edit"]').exists()).toBe(false);
+    await page.get('[data-test="source-product-detail"]').trigger("click");
+    await flushPromises();
+    expect(getSourceProduct).toHaveBeenCalledWith("31");
+    expect(listKolItems).toHaveBeenCalledWith({
+      sourceProductId: "31",
+      page: 1,
+      size: 10,
+      status: "ENABLED"
+    });
+    expect(document.body.textContent).toContain("关联的有效子链接");
+    page.unmount();
+  });
+
+  it("saves the title and clears the main image without sending the other catalogue fields", async () => {
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    await page.get("textarea").setValue(" 新标题 ");
+    await page.get('input[placeholder="https://"]').setValue("");
+    const save = page.findAll("button").find(button => button.text() === "保存");
+    expect(save).toBeDefined();
+    await save?.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).toHaveBeenCalledWith("31", { name: "新标题", imageUrl: null });
+    expect(listSourceProducts).toHaveBeenCalledTimes(2);
+    page.unmount();
+  });
+
+  it("applies the off-sale status segment to the next query", async () => {
+    const page = await openPage(["product:view"]);
+    await page.get('input[value="off"]').setValue(true);
+    await flushPromises();
+    expect(listSourceProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 0, page: 1 })
+    );
+    page.unmount();
+  });
+});

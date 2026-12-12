@@ -144,6 +144,31 @@ export const routes: RouteRecordRaw[] = [
             }
           },
           {
+            path: "links",
+            name: "ProductLinks",
+            component: () => import("@/views/product/links/index.vue"),
+            meta: {
+              title: "route.productLinks",
+              permission: "product:view",
+              componentName: "ProductLinksPage"
+            }
+          },
+          {
+            path: "links/:id",
+            name: "ProductLinkDetail",
+            component: () => import("@/views/product/links/SourceProductPage.vue"),
+            props: route => ({
+              productId: String(route.params.id),
+              startInEdit: route.query.edit === "1"
+            }),
+            meta: {
+              title: "productLinks.detailTitle",
+              permission: "product:view",
+              hideInMenu: true,
+              noTab: true
+            }
+          },
+          {
             path: "copy-tokens",
             name: "CopyTokenList",
             component: () => import("@/views/product/copy-token/index.vue"),
