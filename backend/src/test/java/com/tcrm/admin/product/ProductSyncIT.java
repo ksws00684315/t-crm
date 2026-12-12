@@ -729,7 +729,7 @@ class ProductSyncIT {
         productId,
         shopId,
         weidianItemId,
-        "KPL-169-" + kolId);
+        String.format("KPL-%012X", kolId));
   }
 
   private JsonNode refresh(long productId) throws Exception {
