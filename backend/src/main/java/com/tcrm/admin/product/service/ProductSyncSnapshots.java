@@ -175,8 +175,22 @@ final class ProductSyncSnapshots {
     return JSON.writeValueAsString(snapshot);
   }
 
+  /**
+   * True when the read values the baseline holds are unchanged, ignoring every stock (ADR-041 §9
+   * row 6): an order may decrease stock and cause a push, while copies must only take stock changes
+   * made in the system. Everything else, including model prices and model structure, still counts.
+   */
+  static boolean matchesBaselineIgnoringStock(String baselineJson, RemoteItem remote) {
+    return matchesBaseline(baselineJson, remote, true);
+  }
+
   /** True when the read values the baseline holds are unchanged; absent fields are not compared. */
   static boolean matchesBaseline(String baselineJson, RemoteItem remote) {
+    return matchesBaseline(baselineJson, remote, false);
+  }
+
+  private static boolean matchesBaseline(
+      String baselineJson, RemoteItem remote, boolean ignoreStock) {
     if (baselineJson == null || baselineJson.isBlank()) {
       return true;
     }
@@ -202,7 +216,7 @@ final class ProductSyncSnapshots {
       }
     }
     Integer stock = effectiveStock(remote);
-    if (baseline.has(STOCK) && stock != null) {
+    if (!ignoreStock && baseline.has(STOCK) && stock != null) {
       JsonNode node = baseline.get(STOCK);
       if (node.isNull() || node.asInt() != stock) {
         return false;
@@ -218,7 +232,7 @@ final class ProductSyncSnapshots {
     if (baseline.has(SKUS) && complete(remote.skus())) {
       List<SkuSnapshot> read = skuSnapshots(remote.skus(), List.of());
       // An incomplete SKU read cannot prove a change; the model dimension stays out (ADR-041 §9 3).
-      if (read != null && !sameSkus(baseline.get(SKUS), read)) {
+      if (read != null && !sameSkus(baseline.get(SKUS), read, ignoreStock)) {
         return false;
       }
     }
@@ -284,7 +298,7 @@ final class ProductSyncSnapshots {
     return !byKey.isEmpty();
   }
 
-  private static boolean sameSkus(JsonNode baseline, List<SkuSnapshot> read) {
+  private static boolean sameSkus(JsonNode baseline, List<SkuSnapshot> read, boolean ignoreStock) {
     if (!baseline.isArray()) {
       return true;
     }
@@ -302,9 +316,11 @@ final class ProductSyncSnapshots {
     }
     for (SkuSnapshot snapshot : read) {
       String[] values = stored.remove(snapshot.attrKey());
-      if (values == null
-          || !java.util.Objects.equals(values[0], snapshot.price())
-          || !java.util.Objects.equals(
+      if (values == null || !java.util.Objects.equals(values[0], snapshot.price())) {
+        return false;
+      }
+      if (!ignoreStock
+          && !java.util.Objects.equals(
               values[1], snapshot.stock() == null ? null : snapshot.stock().toString())) {
         return false;
       }

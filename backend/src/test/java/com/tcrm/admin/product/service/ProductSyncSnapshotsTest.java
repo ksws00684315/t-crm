@@ -2,7 +2,9 @@ package com.tcrm.admin.product.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -82,7 +84,7 @@ class ProductSyncSnapshotsTest {
       List<String> images,
       Integer stock,
       Boolean onSale,
-      List<com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku> skus) {
+      List<RemoteSku> skus) {
     return new RemoteItem(
         SHOP_ID,
         "9001",
@@ -94,5 +96,44 @@ class ProductSyncSnapshotsTest {
         skus,
         true,
         null);
+  }
+
+  @Test
+  void shouldTreatAStockOnlyChangeAsUnchanged_whenComparingForTheWeidianFlow() {
+    RemoteItem before = item("t169_名称", "20.00", null, 10, true, List.of());
+    String baseline = ProductSyncSnapshots.of(before, List.of());
+    RemoteItem after = item("t169_名称", "20.00", null, 4, true, List.of());
+
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, after)).isFalse();
+    assertThat(ProductSyncSnapshots.matchesBaselineIgnoringStock(baseline, after)).isTrue();
+  }
+
+  @Test
+  void shouldTreatASkuStockOnlyChangeAsUnchanged_whenComparingForTheWeidianFlow() {
+    String baseline = ProductSyncSnapshots.of(itemWithSku("20.00", 3), List.of());
+    RemoteItem stockChanged = itemWithSku("20.00", 1);
+
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, stockChanged)).isFalse();
+    assertThat(ProductSyncSnapshots.matchesBaselineIgnoringStock(baseline, stockChanged)).isTrue();
+  }
+
+  @Test
+  void shouldStillDetectASkuPriceChange_whenIgnoringStock() {
+    String baseline = ProductSyncSnapshots.of(itemWithSku("20.00", 3), List.of());
+
+    assertThat(ProductSyncSnapshots.matchesBaselineIgnoringStock(baseline, itemWithSku("21.00", 3)))
+        .isFalse();
+  }
+
+  private static RemoteItem itemWithSku(String price, int stock) {
+    RemoteSku sku =
+        new RemoteSku(
+            null,
+            List.of(101L),
+            List.of(new ItemAttribute("颜色", "红色")),
+            new BigDecimal(price),
+            stock);
+    return new RemoteItem(
+        SHOP_ID, "9001", "t169_带型号", null, null, true, null, List.of(sku), true, null);
   }
 }
