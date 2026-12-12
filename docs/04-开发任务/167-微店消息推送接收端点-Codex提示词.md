@@ -80,7 +80,7 @@
 
 ## 5. 检查与复核
 
-- 检查子代理在工作树中执行：`mvn -q spotless:check`、`mvn -B verify`、`mvn -B verify -Pdocker-it`（JDK 21）。`ApiCatalogConsistencyTest` 在 `mvn verify` 里运行，设计说明书与控制器的路径必须双向一致
+- 检查子代理在工作树中执行：`mvn -q spotless:check`、`mvn -B verify`（JDK 21；本机不跑 `-Pdocker-it`、不启动容器，集成验证在改动合入 `preview` 分支后由架构负责人在预览库完成）。`ApiCatalogConsistencyTest` 在 `mvn verify` 里运行，设计说明书与控制器的路径必须双向一致
 - 改动了 `application.yml`、`deploy/` 下的文件或启动时的初始化逻辑时，按 skill `$preview-verify` 用独立预览启动一次，不要动负责人的 `tcrm-preview`
 - 复核子代理只读，对照 ADR-041 第 5 节「接收」的五条、设计说明书 §5.2 的收件箱表和 §6.2 的推送接口一行逐条输出复核表，格式按规范 12 第 4 节
 - 没有界面改动，不做浏览器验收
