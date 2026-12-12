@@ -241,15 +241,25 @@ describe("creator profile dialog read-only switch and grouped inviter informatio
     wrapper.unmount();
   });
 
-  it("keeps the inviter group read-only while reviewing", async () => {
+  it("edits the business accounts while reviewing and sends them for approval", async () => {
     signIn("SUPER_ADMIN");
+    vi.mocked(kolApi.reviewKol).mockReset().mockResolvedValue(null);
     const wrapper = await openDialog({ reviewStatus: "PENDING" }, true);
 
-    // Review saves through the review endpoint, which carries no inviter accounts.
-    expect(inputOf("profile-name").disabled).toBe(false);
-    expect(document.body.querySelector('[data-test="profile-bd-discord"]')).toBeNull();
-    expect(element("profile-bd-discord-view").text()).toContain("bd5#0001");
-    expect(document.body.querySelector('[data-test="profile-save"]')).not.toBeNull();
+    // The inviter name stays read-only; the business accounts are stored per creator (task 176).
+    expect(element("profile-inviter").text()).toBe("BD Five");
+    expect(inputOf("profile-bd-discord").disabled).toBe(false);
+    expect(inputOf("profile-bd-discord").value).toBe("bd5#0001");
+    expect(inputOf("profile-bd-whatsapp").value).toBe("+447700900123");
+    await element("profile-bd-discord").setValue("bd9#0001");
+    await element("profile-bd-whatsapp").setValue("+447700900999");
+    await element("profile-save").trigger("click");
+    await flushPromises();
+
+    expect(kolApi.reviewKol).toHaveBeenCalledWith(
+      kol.id,
+      expect.objectContaining({ bdDiscord: "bd9#0001", bdWhatsapp: "+447700900999" })
+    );
     wrapper.unmount();
   });
 

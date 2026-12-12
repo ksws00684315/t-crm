@@ -207,6 +207,7 @@ class LinkIT {
     changeStatus("/admin-api/kol/kols/" + kolId + "/status", 1);
     syncIndex();
     assertThat(field(kolCode, productCode)).endsWith("\"status\":1}");
+    seedProductBaseline(productId);
     changeStatus("/admin-api/product/products/" + productId + "/status", 0);
     syncIndex();
     assertThat(field(kolCode, productCode)).endsWith("\"status\":0}");
@@ -871,6 +872,17 @@ class LinkIT {
         Long.class,
         kolCode,
         productCode);
+  }
+
+  /** On/off sale requires a Weidian baseline (ADR-041 §4), so seed one for the imported product. */
+  private void seedProductBaseline(long productId) {
+    jdbc.update(
+        "INSERT INTO crm_product_sync_state(id, tenant_id, product_id, revision,"
+            + " source_synced_revision, copy_synced_revision, remote_snapshot, sync_status,"
+            + " copy_total, copy_failed, create_time, update_time)"
+            + " VALUES (?, 1, ?, 1, 1, 1, '{}'::jsonb, 'SYNCED', 0, 0, now(), now())",
+        productId + 3_000_000,
+        productId);
   }
 
   private void changeStatus(String path, int status) throws Exception {

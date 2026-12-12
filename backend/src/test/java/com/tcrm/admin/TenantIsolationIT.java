@@ -603,8 +603,13 @@ class TenantIsolationIT {
     return Map.of("name", "Nope", "email", "nope@example.com", "country", "US");
   }
 
-  private Map<String, String> productEdit() {
-    return Map.of("name", "Nope", "price", "1.00");
+  private Map<String, Object> productEdit() {
+    return Map.of(
+        "name", "Nope",
+        "price", "1.00",
+        "images", List.of("https://img.test/nope.jpg"),
+        "stock", 1,
+        "expectedRevision", "1");
   }
 
   private Map<String, String> userEdit() {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -24,9 +25,12 @@ import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
 import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
+import com.tcrm.admin.product.mapper.ProductSyncTaskItemMapper;
+import com.tcrm.admin.product.mapper.ProductSyncTaskMapper;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
+import com.tcrm.admin.product.model.ProductSyncTaskDO;
 import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
@@ -52,6 +56,8 @@ class ProductSyncServiceTest {
   private final ProductMapper products = mock(ProductMapper.class);
   private final ProductSkuMapper skus = mock(ProductSkuMapper.class);
   private final ProductSyncStateMapper states = mock(ProductSyncStateMapper.class);
+  private final ProductSyncTaskMapper tasks = mock(ProductSyncTaskMapper.class);
+  private final ProductSyncTaskItemMapper taskItems = mock(ProductSyncTaskItemMapper.class);
   private final KolItemMapper kolItems = mock(KolItemMapper.class);
   private final ShopService shops = mock(ShopService.class);
   private final WeidianItemCopyApi copies = mock(WeidianItemCopyApi.class);
@@ -72,12 +78,16 @@ class ProductSyncServiceTest {
 
   @BeforeEach
   void setUp() {
+    ProductSyncTasks book = new ProductSyncTasks(tasks, taskItems, states, kolItems);
     sync =
         new ProductSyncService(
             products,
             skus,
             states,
+            tasks,
+            taskItems,
             kolItems,
+            book,
             shops,
             copies,
             weidian,
@@ -91,6 +101,13 @@ class ProductSyncServiceTest {
     when(current.id()).thenReturn(ACTOR);
     when(skus.selectList(any())).thenReturn(List.of());
     when(states.selectOne(any())).thenReturn(null);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(null);
+    when(tasks.insert(any(ProductSyncTaskDO.class)))
+        .thenAnswer(
+            invocation -> {
+              invocation.getArgument(0, ProductSyncTaskDO.class).setId(500L);
+              return 1;
+            });
     when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(0);
     when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remoteItem(null, List.of())));
   }
@@ -129,7 +146,7 @@ class ProductSyncServiceTest {
     assertThat(state.getValue().getRevision()).isEqualTo(1L);
     assertThat(state.getValue().getSourceSyncedRevision()).isEqualTo(1L);
     assertThat(state.getValue().getCopySyncedRevision()).isEqualTo(1L);
-    assertThat(state.getValue().getSyncStatus()).isEqualTo(ProductSyncService.SYNCED);
+    assertThat(state.getValue().getSyncStatus()).isEqualTo(ProductSyncTasks.SYNCED);
     assertThat(state.getValue().getLastSyncedAt()).isNotNull();
     assertThat(state.getValue().getRemoteSnapshot())
         .contains("\"name\":\"t168_新名称\"")
@@ -325,7 +342,8 @@ class ProductSyncServiceTest {
     verify(skus, never()).deleteById(anyLong());
     String snapshot = snapshotJson();
     assertThat(snapshot).doesNotContain("\"skus\"");
-    assertThat(snapshot).contains("\"stock\":null");
+    // A field Weidian did not return is not part of the baseline (ADR-041 §9 row 3).
+    assertThat(snapshot).doesNotContain("\"stock\"");
     assertThat(capturedProductUpdate().getSqlSet()).doesNotContain("stock=");
   }
 
@@ -353,9 +371,8 @@ class ProductSyncServiceTest {
     state.setSourceSyncedRevision(4L);
     state.setCopySyncedRevision(4L);
     state.setCopyFailed(3);
-    state.setSyncStatus(ProductSyncService.SYNCED);
-    when(states.selectOne(any())).thenReturn(state);
-    when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(2);
+    state.setSyncStatus(ProductSyncTasks.SYNCED);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(state);
 
     sync.refresh(PRODUCT_ID);
 
@@ -365,7 +382,7 @@ class ProductSyncServiceTest {
     assertThat(updated.getValue().getRevision()).isEqualTo(5L);
     assertThat(updated.getValue().getSourceSyncedRevision()).isEqualTo(5L);
     assertThat(updated.getValue().getCopySyncedRevision()).isEqualTo(5L);
-    assertThat(updated.getValue().getCopyTotal()).isEqualTo(2);
+    assertThat(updated.getValue().getCopyTotal()).isZero();
     assertThat(updated.getValue().getCopyFailed()).isZero();
   }
 
@@ -381,7 +398,9 @@ class ProductSyncServiceTest {
     ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
     verify(states).insert(state.capture());
     assertThat(state.getValue().getRevision()).isEqualTo(1L);
-    assertThat(state.getValue().getRemoteSnapshot()).contains("\"name\":null");
+    String snapshot = state.getValue().getRemoteSnapshot();
+    assertThat(snapshot).contains("\"images\":[]");
+    assertThat(snapshot).doesNotContain("\"name\"", "\"price\"", "\"stock\"", "\"status\"");
   }
 
   @Test
@@ -455,6 +474,236 @@ class ProductSyncServiceTest {
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.WEIDIAN_SHOP_NOT_AUTHORIZED);
     verify(weidian, never()).probe(anyLong(), any());
+  }
+
+  @Test
+  void shouldBumpTheRevisionAndCreateTheTask_whenASyncFieldChanges() {
+    ProductDO product = editableProduct();
+    when(products.selectById(PRODUCT_ID)).thenReturn(product);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
+
+    sync.edit(
+        PRODUCT_ID,
+        command("t169_新名称", List.of("https://img.test/new.jpg"), "10.00", 1, null, null, 3L));
+
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> guard = ArgumentCaptor.forClass(Wrapper.class);
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), guard.capture());
+    assertThat(
+            guard.getAllValues().stream()
+                .map(row -> ((LambdaUpdateWrapper<?>) row).getParamNameValuePairs().values())
+                .toList())
+        .anySatisfy(values -> assertThat(values).contains(4L));
+    ArgumentCaptor<ProductSyncTaskDO> task = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
+    verify(tasks).insert(task.capture());
+    assertThat(task.getValue().getTriggerType()).isEqualTo("SYSTEM_EDIT");
+    assertThat(task.getValue().getBasedOnRevision()).isEqualTo(4L);
+    assertThat(task.getValue().getIncludeSource()).isTrue();
+    verify(products).update(isNull(), any());
+  }
+
+  @Test
+  void shouldRejectTheEdit_whenTheRevisionIsStale() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(0);
+
+    assertThatThrownBy(
+            () ->
+                sync.edit(
+                    PRODUCT_ID,
+                    command(
+                        "t169_新名称",
+                        List.of("https://img.test/new.jpg"),
+                        "10.00",
+                        1,
+                        null,
+                        null,
+                        2L)))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_REVISION_CONFLICT);
+    verify(products, never()).update(isNull(), any());
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+  }
+
+  @Test
+  void shouldNotCreateATask_whenOnlyTheCategoryChanges() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
+
+    sync.edit(
+        PRODUCT_ID,
+        command("t168_旧名称", List.of("https://img.test/old.jpg"), "10.00", 1, null, "上装", 3L));
+
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+    verify(products).update(isNull(), any());
+  }
+
+  @Test
+  void shouldRejectTheEdit_whenTheProductHasSkusAndTheRequestCarriesModels() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "颜色:红色")));
+
+    assertThatThrownBy(
+            () ->
+                sync.edit(
+                    PRODUCT_ID,
+                    new EditProductCommand(
+                        "t169_新名称",
+                        null,
+                        null,
+                        List.of("https://img.test/old.jpg"),
+                        new BigDecimal("10.00"),
+                        null,
+                        null,
+                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), 2)),
+                        3L)))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining(ProductSyncService.SKUS_UNSUPPORTED);
+    verify(products, never()).update(isNull(), any());
+  }
+
+  @Test
+  void shouldRejectTheEdit_whenTheProductHasNoBaseline() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(null);
+
+    assertThatThrownBy(
+            () ->
+                sync.edit(
+                    PRODUCT_ID,
+                    command(
+                        "t169_新名称",
+                        List.of("https://img.test/new.jpg"),
+                        "10.00",
+                        1,
+                        null,
+                        null,
+                        1L)))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
+  }
+
+  @Test
+  void shouldRejectTheWeidianDecision_whenTheProductIsNotInConflict() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(product());
+    when(states.selectOne(any())).thenReturn(syncState(3));
+
+    assertThatThrownBy(() -> sync.resolveConflict(PRODUCT_ID, "WEIDIAN"))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_SYNC_NOT_IN_CONFLICT);
+    verify(weidian, never()).probe(anyLong(), anyString());
+    verify(copies, never()).isShopAuthorized(anyLong());
+  }
+
+  @Test
+  void shouldRefuseTheRefresh_whenATaskAppearedWhileReadingWeidian() {
+    ProductSyncTaskDO active = new ProductSyncTaskDO();
+    active.setId(9L);
+    when(tasks.selectOne(any())).thenReturn(null, active);
+
+    assertThatThrownBy(() -> sync.refresh(PRODUCT_ID))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_SYNC_RUNNING);
+    verify(products, never()).update(isNull(), any());
+    verify(states, never()).insert(any(ProductSyncStateDO.class));
+  }
+
+  @Test
+  void shouldPublishNoStatusEvent_whenTheStatusDidNotChange() {
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+
+    sync.updateStatus(PRODUCT_ID, 1);
+
+    verify(events, never()).publishEvent(any());
+    verify(products, never()).update(isNull(), any());
+  }
+
+  @Test
+  void shouldDecideTheStatusChangeOnTheRowReadUnderTheLock() {
+    ProductDO stale = product();
+    stale.setStatus(0);
+    ProductDO fresh = product();
+    fresh.setStatus(1);
+    when(products.selectById(PRODUCT_ID)).thenReturn(stale, fresh);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+
+    sync.updateStatus(PRODUCT_ID, 1);
+
+    verify(states, never()).update(isNull(), any());
+    verify(events, never()).publishEvent(any());
+  }
+
+  @Test
+  void shouldDecideTheEditOnTheRowReadUnderTheLock() {
+    ProductDO stale = editableProduct();
+    stale.setName("t168_旧名称");
+    ProductDO fresh = editableProduct();
+    fresh.setName("t168_新名称");
+    when(products.selectById(PRODUCT_ID)).thenReturn(stale, fresh);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
+
+    sync.edit(
+        PRODUCT_ID, command("t168_新名称", List.of("https://img.test/old.jpg"), "10.00", 1, null, 3L));
+
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+    assertThat(stateGuardValues()).contains(3L);
+  }
+
+  @SuppressWarnings("unchecked")
+  private java.util.Collection<Object> stateGuardValues() {
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> captured = ArgumentCaptor.forClass(Wrapper.class);
+    verify(states).update(isNull(), captured.capture());
+    return ((LambdaUpdateWrapper<?>) captured.getValue()).getParamNameValuePairs().values();
+  }
+
+  private static EditProductCommand command(
+      String name,
+      List<String> images,
+      String price,
+      Integer stock,
+      String category,
+      Long revision) {
+    return command(name, images, price, stock, null, category, revision);
+  }
+
+  private static EditProductCommand command(
+      String name,
+      List<String> images,
+      String price,
+      Integer stock,
+      List<EditProductCommand.EditSku> skus,
+      String category,
+      Long revision) {
+    return new EditProductCommand(
+        name, category, null, images, new BigDecimal(price), null, stock, skus, revision);
+  }
+
+  private static ProductDO editableProduct() {
+    ProductDO product = product();
+    product.setImages("[]");
+    product.setImageUrl("https://img.test/old.jpg");
+    product.setPrice(new BigDecimal("10.00"));
+    product.setStock(1);
+    return product;
+  }
+
+  private static ProductSyncStateDO syncState(long revision) {
+    ProductSyncStateDO state = new ProductSyncStateDO();
+    state.setProductId(PRODUCT_ID);
+    state.setRevision(revision);
+    state.setSourceSyncedRevision(revision);
+    state.setCopySyncedRevision(revision);
+    state.setRemoteSnapshot("{}");
+    state.setSyncStatus(ProductSyncTasks.SYNCED);
+    return state;
   }
 
   @SuppressWarnings("unchecked")

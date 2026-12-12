@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tcrm.admin.CompanySessions;
 import com.tcrm.admin.FakeWeidian;
 import com.tcrm.admin.WeidianTestProperties;
+import com.tcrm.admin.product.service.ProductSyncWorker;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -26,7 +27,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -85,18 +86,24 @@ class ProductSyncIT {
   private final MockMvc mvc;
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
+  private final ProductSyncWorker worker;
 
   @Autowired
-  ProductSyncIT(MockMvc mvc, JdbcTemplate jdbc, ObjectMapper json) {
+  ProductSyncIT(MockMvc mvc, JdbcTemplate jdbc, ObjectMapper json, ProductSyncWorker worker) {
     this.mvc = mvc;
     this.jdbc = jdbc;
     this.json = json;
+    this.worker = worker;
   }
 
   private String adminToken;
 
   @BeforeEach
   void resetData() throws Exception {
+    // The worker runs synchronously in these tests; the scheduled poll would race the assertions.
+    worker.setScheduled(false);
+    jdbc.update("DELETE FROM crm_product_sync_task_item");
+    jdbc.update("DELETE FROM crm_product_sync_task");
     jdbc.update("DELETE FROM crm_product_sync_state");
     jdbc.update("DELETE FROM crm_product_sku");
     jdbc.update("DELETE FROM crm_kol_item");
@@ -112,6 +119,10 @@ class ProductSyncIT {
 
   @AfterEach
   void assertNoUnexpectedWeidianCall() {
+    // No leftover task may be picked up by the poll once it is re-enabled for the next class.
+    jdbc.update("DELETE FROM crm_product_sync_task_item");
+    jdbc.update("DELETE FROM crm_product_sync_task");
+    worker.setScheduled(true);
     WEIDIAN.assertProtocol();
   }
 
@@ -177,9 +188,9 @@ class ProductSyncIT {
   }
 
   @Test
-  void shouldFollowTheEditedCover_whenTheImageChanges() throws Exception {
-    long shopId = createShop("t168_图片店");
-    authorize(shopId);
+  void shouldKeepTheImageList_whenOnlySystemFieldsChange() throws Exception {
+    long shopId = createShop("t168_图片店", SHOP_WEIDIAN_ID);
+    authorize(shopId, SHOP_WEIDIAN_ID);
     long productId = insertProduct(shopId, "910008", "t168_图片商品", "https://img.test/old.jpg");
     WEIDIAN.simpleItem("910008", SHOP_WEIDIAN_ID, "t168_图片商品", "20.00", 7, false).putArray("skus");
     mvc.perform(post(BASE + "/" + productId + "/remote-refreshes").header(TOKEN, adminToken))
@@ -189,15 +200,38 @@ class ProductSyncIT {
     assertThat(refreshed.path("imageUrl").asText())
         .isEqualTo("https://wd-test.geilicdn.com/910008-a.jpg");
 
-    // A name-only edit (same cover) keeps the refreshed image list.
-    mvc.perform(editBody(productId, refreshed.path("imageUrl").asText()))
+    // Same synchronised values, new category: no revision bump, no task, the list is kept.
+    editRequest(
+            productId,
+            refreshed.path("revision").asLong(),
+            "t168_图片商品",
+            List.of("https://wd-test.geilicdn.com/910008-a.jpg"),
+            "20.00",
+            7,
+            "上装")
         .andExpect(status().isOk());
     JsonNode kept = detail(productId);
     assertThat(kept.path("images").get(0).asText())
         .isEqualTo("https://wd-test.geilicdn.com/910008-a.jpg");
+    assertThat(kept.path("revision").asText()).isEqualTo(refreshed.path("revision").asText());
+    assertThat(kept.path("syncStatus").asText()).isEqualTo("SYNCED");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id = ?",
+                Integer.class,
+                productId))
+        .isZero();
 
-    // Changing the cover clears the refreshed list so list and detail show the edited image.
-    mvc.perform(editBody(productId, "https://img.test/new.jpg")).andExpect(status().isOk());
+    // A new image list is a synchronised change: the cover follows the first element.
+    editRequest(
+            productId,
+            kept.path("revision").asLong(),
+            "t168_图片商品",
+            List.of("https://img.test/new.jpg"),
+            "20.00",
+            7,
+            null)
+        .andExpect(status().isOk());
     JsonNode edited = detail(productId);
     assertThat(edited.path("imageUrl").asText()).isEqualTo("https://img.test/new.jpg");
     assertThat(edited.path("images")).hasSize(1);
@@ -205,22 +239,10 @@ class ProductSyncIT {
     assertThat(
             jdbc.queryForObject(
                 "SELECT images::text FROM crm_product WHERE id = ?", String.class, productId))
-        .isEqualTo("[]");
-
-    // Clearing the cover leaves no image at all: the fallback list is empty too.
-    mvc.perform(editBody(productId, "")).andExpect(status().isOk());
-    JsonNode cleared = detail(productId);
-    assertThat(cleared.path("imageUrl").isNull()).isTrue();
-    assertThat(cleared.path("images")).hasSize(0);
-    assertThat(
-            jdbc.queryForObject(
-                "SELECT image_url FROM crm_product WHERE id = ?", String.class, productId))
-        .isNull();
-    assertThat(
-            jdbc.queryForObject(
-                "SELECT images::text FROM crm_product WHERE id = ?", String.class, productId))
-        .isEqualTo("[]");
-    assertThat(listOne("SYNCED").path("images")).hasSize(0);
+        .isEqualTo("[\"https://img.test/new.jpg\"]");
+    assertThat(edited.path("revision").asText())
+        .isEqualTo(Long.toString(kept.path("revision").asLong() + 1));
+    assertThat(edited.path("syncStatus").asText()).isEqualTo("SYNCING");
   }
 
   @Test
@@ -408,6 +430,371 @@ class ProductSyncIT {
         .andExpect(jsonPath("$.data.skus").isEmpty());
   }
 
+  @Test
+  void shouldPushTheEditToTheSourceAndEveryCopy_whenTheWorkerRuns() throws Exception {
+    long sourceShop = createShop("t169_源店", "169001");
+    authorize(sourceShop, "169001");
+    WEIDIAN.allowWrite("vdian.item.update", "vdian.item.stock.update");
+    ObjectNode sourceItem = WEIDIAN.simpleItem("9001", "169001", "t169_旧名称", "10.00", 3, true);
+    sourceItem.putArray("skus");
+    long productId = insertProduct(sourceShop, "9001", "t169_旧名称", "https://img.test/old.jpg");
+    long revision = refresh(productId).path("revision").asLong();
+
+    long copyShop = createShop("t169_副本店", "169002");
+    authorize(copyShop, "169002");
+    ObjectNode copyItem = WEIDIAN.simpleItem("7001", "169002", "t169_旧名称", "10.00", 3, true);
+    copyItem.putArray("skus");
+    insertCopy(productId, copyShop, "7001", 1690001L);
+
+    editRequest(
+            productId, revision, "t169_新名称", List.of("https://img.test/new.jpg"), "12.50", 8, null)
+        .andExpect(status().isOk());
+
+    long taskId = pendingTaskId(productId);
+    assertThat(taskId).isPositive();
+    worker.processTask(taskId);
+
+    assertThat(WEIDIAN.count("vdian.item.update")).isEqualTo(2);
+    assertThat(WEIDIAN.count("vdian.item.stock.update")).isEqualTo(2);
+    assertThat(taskStatus(taskId)).isEqualTo("completed");
+    assertThat(stateLong(productId, "source_synced_revision")).isEqualTo(revision + 1);
+    assertThat(stateLong(productId, "copy_synced_revision")).isEqualTo(revision + 1);
+    assertThat(stateString(productId, "sync_status")).isEqualTo("SYNCED");
+    assertThat(sourceItem.path("item_name").asText()).isEqualTo("t169_新名称");
+    assertThat(sourceItem.path("stock").asInt()).isEqualTo(8);
+    assertThat(copyItem.path("item_name").asText()).isEqualTo("t169_新名称");
+    assertThat(copyItem.path("stock").asInt()).isEqualTo(8);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'name' FROM crm_product_sync_state WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("t169_新名称");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT pushed_revision FROM crm_product_sync_task_item"
+                    + " WHERE task_id = ? AND target_type = 'SOURCE'",
+                Long.class,
+                taskId))
+        .isEqualTo(revision + 1);
+
+    MvcResult itemsResult =
+        mvc.perform(
+                get("/admin-api/product/sync-tasks/" + taskId + "/items").header(TOKEN, adminToken))
+            .andExpect(status().isOk())
+            .andReturn();
+    JsonNode items =
+        json.readTree(itemsResult.getResponse().getContentAsString()).path("data").path("items");
+    assertThat(items).hasSize(2);
+    assertThat(items.get(0).path("targetType").asText()).isEqualTo("SOURCE");
+    assertThat(items.get(1).path("targetType").asText()).isEqualTo("COPY");
+    assertThat(items.get(1).path("status").asText()).isEqualTo("success");
+
+    // The creator-item list filtered by source item shows the last result of each copy.
+    MvcResult listing =
+        mvc.perform(
+                get("/admin-api/product/kol-items")
+                    .param("sourceItemId", "9001")
+                    .header(TOKEN, adminToken))
+            .andExpect(status().isOk())
+            .andReturn();
+    JsonNode row =
+        json.readTree(listing.getResponse().getContentAsString()).path("data").path("items").get(0);
+    assertThat(row.path("syncStatus").asText()).isEqualTo("success");
+    assertThat(row.path("syncedAt").isNull()).isFalse();
+  }
+
+  @Test
+  void shouldStopOnAConflict_andResolveWithTheSystemDecision() throws Exception {
+    long shopId = createShop("t169_冲突店", "169003");
+    authorize(shopId, "169003");
+    WEIDIAN.allowWrite("vdian.item.update", "vdian.item.stock.update");
+    ObjectNode item = WEIDIAN.simpleItem("9201", "169003", "t169_旧名称", "10.00", 3, true);
+    item.putArray("skus");
+    long productId = insertProduct(shopId, "9201", "t169_旧名称", "https://img.test/old.jpg");
+    long revision = refresh(productId).path("revision").asLong();
+
+    // Weidian changed after the refresh, so the system edit cannot be pushed without a decision.
+    item.put("item_name", "t169_微店改名");
+    editRequest(
+            productId,
+            revision,
+            "t169_系统改名",
+            List.of("https://wd-test.geilicdn.com/9201-a.jpg"),
+            "10.00",
+            3,
+            null)
+        .andExpect(status().isOk());
+    long taskId = pendingTaskId(productId);
+    worker.processTask(taskId);
+
+    assertThat(taskStatus(taskId)).isEqualTo("conflict");
+    assertThat(stateString(productId, "sync_status")).isEqualTo("CONFLICT");
+    assertThat(WEIDIAN.count("vdian.item.update")).isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'name' FROM crm_product_sync_task_item"
+                    + " WHERE task_id = ? AND target_type = 'SOURCE'",
+                String.class,
+                taskId))
+        .isEqualTo("t169_微店改名");
+
+    MvcResult detailResult =
+        mvc.perform(get("/admin-api/product/sync-tasks/" + taskId).header(TOKEN, adminToken))
+            .andExpect(status().isOk())
+            .andReturn();
+    JsonNode detail = json.readTree(detailResult.getResponse().getContentAsString()).path("data");
+    assertThat(detail.path("conflict").path("system").path("name").asText()).isEqualTo("t169_系统改名");
+    assertThat(detail.path("conflict").path("weidian").path("name").asText())
+        .isEqualTo("t169_微店改名");
+
+    mvc.perform(
+            post(BASE + "/" + productId + "/sync-conflict/resolutions")
+                .header(TOKEN, adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"SYSTEM\"}"))
+        .andExpect(status().isOk());
+    long next = pendingTaskId(productId);
+    assertThat(next).isPositive().isNotEqualTo(taskId);
+
+    mvc.perform(
+            post(BASE + "/" + productId + "/sync-conflict/resolutions")
+                .header(TOKEN, adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"SYSTEM\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_SYNC_NOT_IN_CONFLICT"));
+
+    worker.processTask(next);
+
+    assertThat(taskStatus(next)).isEqualTo("completed");
+    assertThat(item.path("item_name").asText()).isEqualTo("t169_系统改名");
+  }
+
+  @Test
+  void shouldRejectTheWeidianDecision_whenTheProductHasNoConflict() throws Exception {
+    long shopId = createShop("t169_无冲突店", "169007");
+    authorize(shopId, "169007");
+    WEIDIAN.simpleItem("9601", "169007", "t169_无冲突", "10.00", 1, true).putArray("skus");
+    long productId = insertProduct(shopId, "9601", "t169_无冲突", "https://img.test/a.jpg");
+    refresh(productId);
+    long probes = WEIDIAN.count("vdian.item.get");
+
+    mvc.perform(
+            post(BASE + "/" + productId + "/sync-conflict/resolutions")
+                .header(TOKEN, adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"WEIDIAN\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_SYNC_NOT_IN_CONFLICT"));
+
+    assertThat(WEIDIAN.count("vdian.item.get")).isEqualTo(probes);
+  }
+
+  @Test
+  void shouldRecordTheOldRevisionAndContinue_whenEditedDuringThePush() throws Exception {
+    long sourceShop = createShop("t169_推送编辑源店", "169008");
+    authorize(sourceShop, "169008");
+    WEIDIAN.allowWrite("vdian.item.update", "vdian.item.stock.update");
+    WEIDIAN.simpleItem("9701", "169008", "t169_推送编辑", "10.00", 1, true).putArray("skus");
+    long productId = insertProduct(sourceShop, "9701", "t169_推送编辑", "https://img.test/a.jpg");
+    long revision = refresh(productId).path("revision").asLong();
+    long copyShop = createShop("t169_推送编辑副本店", "169009");
+    authorize(copyShop, "169009");
+    WEIDIAN.simpleItem("7701", "169009", "t169_推送编辑", "10.00", 1, true).putArray("skus");
+    insertCopy(productId, copyShop, "7701", 1700001L);
+
+    editRequest(
+            productId, revision, "t169_推送编辑二", List.of("https://img.test/a.jpg"), "10.00", 1, null)
+        .andExpect(status().isOk());
+    long taskId = pendingTaskId(productId);
+    long editedRevision = stateLong(productId, "revision");
+
+    // The operator edits again while the source push is running: the revision moves on mid-push.
+    boolean[] bumped = {false};
+    WEIDIAN.onUpdate(
+        () -> {
+          if (!bumped[0]) {
+            bumped[0] = true;
+            jdbc.update(
+                "UPDATE crm_product_sync_state SET revision = revision + 1 WHERE product_id = ?",
+                productId);
+          }
+        });
+    worker.processTask(taskId);
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT pushed_revision FROM crm_product_sync_task_item"
+                    + " WHERE task_id = ? AND target_type = 'SOURCE'",
+                Long.class,
+                taskId))
+        .isEqualTo(editedRevision);
+    assertThat(stateLong(productId, "revision")).isEqualTo(editedRevision + 1);
+    assertThat(pendingTaskId(productId)).isPositive().isNotEqualTo(taskId);
+  }
+
+  @Test
+  void shouldRejectEditsWithoutABaselineOrWithAStaleRevision() throws Exception {
+    long shopId = createShop("t169_基线店", "169004");
+    authorize(shopId, "169004");
+    WEIDIAN.simpleItem("9301", "169004", "t169_无基线", "10.00", 1, true).putArray("skus");
+    long productId = insertProduct(shopId, "9301", "t169_无基线", "https://img.test/a.jpg");
+
+    editRequest(productId, 1, "t169_改名", List.of("https://img.test/a.jpg"), "10.00", 1, null)
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_REMOTE_NOT_LOADED"));
+
+    refresh(productId);
+    editRequest(productId, 99, "t169_改名", List.of("https://img.test/a.jpg"), "10.00", 1, null)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_REVISION_CONFLICT"));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id = ?",
+                Integer.class,
+                productId))
+        .isZero();
+  }
+
+  @Test
+  void shouldReturn409_whenARefreshOrManualSyncRunsDuringATask() throws Exception {
+    long shopId = createShop("t169_进行中店", "169005");
+    authorize(shopId, "169005");
+    WEIDIAN.simpleItem("9401", "169005", "t169_进行中", "10.00", 1, true).putArray("skus");
+    long productId = insertProduct(shopId, "9401", "t169_进行中", "https://img.test/a.jpg");
+    long revision = refresh(productId).path("revision").asLong();
+    editRequest(
+            productId, revision, "t169_进行中二", List.of("https://img.test/a.jpg"), "10.00", 1, null)
+        .andExpect(status().isOk());
+
+    mvc.perform(post(BASE + "/" + productId + "/remote-refreshes").header(TOKEN, adminToken))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_SYNC_RUNNING"));
+    mvc.perform(post(BASE + "/" + productId + "/syncs").header(TOKEN, adminToken))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_SYNC_RUNNING"))
+        .andExpect(jsonPath("$.data").doesNotExist());
+  }
+
+  @Test
+  void shouldAcceptManualSyncAndRetry() throws Exception {
+    long shopId = createShop("t169_手动店", "169006");
+    authorize(shopId, "169006");
+    WEIDIAN.allowWrite("vdian.item.update", "vdian.item.stock.update");
+    WEIDIAN.simpleItem("9501", "169006", "t169_手动", "10.00", 1, true).putArray("skus");
+    long productId = insertProduct(shopId, "9501", "t169_手动", "https://img.test/a.jpg");
+    long revision = refresh(productId).path("revision").asLong();
+
+    mvc.perform(post(BASE + "/" + productId + "/syncs").header(TOKEN, adminToken))
+        .andExpect(status().isAccepted());
+    long manual = pendingTaskId(productId);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT trigger_type FROM crm_product_sync_task WHERE id = ?",
+                String.class,
+                manual))
+        .isEqualTo("MANUAL");
+    worker.processTask(manual);
+    assertThat(taskStatus(manual)).isEqualTo("completed");
+
+    jdbc.update(
+        "INSERT INTO crm_product_sync_task(id, tenant_id, product_id, trigger_type,"
+            + " based_on_revision, include_source, status, total_count, success_count,"
+            + " fail_count, skip_count, create_time, update_time, finished_at, error_message)"
+            + " VALUES (169999001, 1, ?, 'MANUAL', ?, TRUE, 'failed', 1, 0, 1, 0, now(), now(),"
+            + " now(), '微店接口调用失败')",
+        productId,
+        revision);
+    jdbc.update(
+        "INSERT INTO crm_product_sync_task_item(id, tenant_id, task_id, product_id, target_type,"
+            + " shop_id, weidian_item_id, status, attempts, next_attempt_at, error_message,"
+            + " finished_at, create_time, update_time)"
+            + " VALUES (169999002, 1, 169999001, ?, 'SOURCE', ?, '9501', 'failed', 1, now(),"
+            + " '微店接口调用失败', now(), now(), now())",
+        productId,
+        shopId);
+
+    mvc.perform(post("/admin-api/product/sync-tasks/169999001/retries").header(TOKEN, adminToken))
+        .andExpect(status().isAccepted());
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id = ?"
+                    + " AND status = 'pending' AND include_source = TRUE",
+                Integer.class,
+                productId))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void shouldHideAnotherCompanysSyncTask() throws Exception {
+    long shopId = createShop("t169_隔离店", "169007");
+    authorize(shopId, "169007");
+    WEIDIAN.simpleItem("9601", "169007", "t169_隔离", "10.00", 1, true).putArray("skus");
+    long productId = insertProduct(shopId, "9601", "t169_隔离", "https://img.test/a.jpg");
+    long revision = refresh(productId).path("revision").asLong();
+    editRequest(
+            productId, revision, "t169_隔离二", List.of("https://img.test/a.jpg"), "10.00", 1, null)
+        .andExpect(status().isOk());
+    long taskId = pendingTaskId(productId);
+    var other =
+        CompanySessions.openCompany(
+            mvc,
+            json,
+            PASSWORD,
+            "t169-" + UUID.randomUUID().toString().substring(0, 8),
+            "t169-admin-" + UUID.randomUUID().toString().substring(0, 8));
+
+    mvc.perform(get("/admin-api/product/sync-tasks/" + taskId).header(TOKEN, other.token()))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.errorCode").value("COMMON_NOT_FOUND"));
+    mvc.perform(get(BASE + "/" + productId + "/sync-tasks").header(TOKEN, other.token()))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_NOT_FOUND"));
+  }
+
+  private long pendingTaskId(long productId) {
+    Long id =
+        jdbc.queryForObject(
+            "SELECT id FROM crm_product_sync_task WHERE product_id = ?"
+                + " AND status IN ('pending', 'processing') ORDER BY id DESC LIMIT 1",
+            Long.class,
+            productId);
+    return id == null ? -1L : id;
+  }
+
+  private String taskStatus(long taskId) {
+    return jdbc.queryForObject(
+        "SELECT status FROM crm_product_sync_task WHERE id = ?", String.class, taskId);
+  }
+
+  private long stateLong(long productId, String column) {
+    return jdbc.queryForObject(
+        "SELECT " + column + " FROM crm_product_sync_state WHERE product_id = ?",
+        Long.class,
+        productId);
+  }
+
+  private String stateString(long productId, String column) {
+    return jdbc.queryForObject(
+        "SELECT " + column + " FROM crm_product_sync_state WHERE product_id = ?",
+        String.class,
+        productId);
+  }
+
+  private void insertCopy(long productId, long shopId, String weidianItemId, long kolId) {
+    jdbc.update(
+        "INSERT INTO crm_kol_item(id, tenant_id, kol_id, product_id, shop_id, weidian_item_id,"
+            + " link_code, source, valid_from, create_time, update_time)"
+            + " VALUES (?, 1, ?, ?, ?, ?, ?, 'IMPORT', now(), now(), now())",
+        productId + 700000L + kolId % 1000,
+        kolId,
+        productId,
+        shopId,
+        weidianItemId,
+        String.format("KPL-%012X", kolId));
+  }
+
   private JsonNode refresh(long productId) throws Exception {
     MvcResult result =
         mvc.perform(post(BASE + "/" + productId + "/remote-refreshes").header(TOKEN, adminToken))
@@ -440,11 +827,32 @@ class ProductSyncIT {
         .get(0);
   }
 
-  private MockHttpServletRequestBuilder editBody(long productId, String imageUrl) {
-    return put(BASE + "/" + productId)
-        .header(TOKEN, adminToken)
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("{\"name\":\"t168_改名\",\"imageUrl\":\"" + imageUrl + "\",\"price\":\"20.00\"}");
+  private ResultActions editRequest(
+      long productId,
+      long revision,
+      String name,
+      List<String> images,
+      String price,
+      Integer stock,
+      String category)
+      throws Exception {
+    var body = json.createObjectNode();
+    body.put("name", name);
+    body.put("price", price);
+    body.put("expectedRevision", revision);
+    if (stock != null) {
+      body.put("stock", stock);
+    }
+    if (category != null) {
+      body.put("category", category);
+    }
+    var list = body.putArray("images");
+    images.forEach(list::add);
+    return mvc.perform(
+        put(BASE + "/" + productId)
+            .header(TOKEN, adminToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body.toString()));
   }
 
   private JsonNode detail(long productId) throws Exception {
@@ -456,6 +864,10 @@ class ProductSyncIT {
   }
 
   private long createShop(String name) throws Exception {
+    return createShop(name, SHOP_WEIDIAN_ID);
+  }
+
+  private long createShop(String name, String weidianShopId) throws Exception {
     MvcResult result =
         mvc.perform(
                 post("/admin-api/product/shops")
@@ -465,7 +877,7 @@ class ProductSyncIT {
                         "{\"shopName\":\""
                             + name
                             + "\",\"channel\":\"WEIDIAN\",\"weidianShopId\":\""
-                            + SHOP_WEIDIAN_ID
+                            + weidianShopId
                             + "\"}"))
             .andExpect(status().isOk())
             .andReturn();
@@ -473,9 +885,13 @@ class ProductSyncIT {
         json.readTree(result.getResponse().getContentAsString()).path("data").path("id").asText());
   }
 
-  /** Self-use credentials make the fake the token endpoint; no OAuth browser round trip. */
   private void authorize(long shopId) throws Exception {
-    WEIDIAN.stubItemList(SHOP_WEIDIAN_ID);
+    authorize(shopId, SHOP_WEIDIAN_ID);
+  }
+
+  /** Self-use credentials make the fake the token endpoint; no OAuth browser round trip. */
+  private void authorize(long shopId, String weidianShopId) throws Exception {
+    WEIDIAN.stubItemList(weidianShopId);
     mvc.perform(
             put("/admin-api/integration/weidian/shops/" + shopId + "/self-use")
                 .header(TOKEN, adminToken)

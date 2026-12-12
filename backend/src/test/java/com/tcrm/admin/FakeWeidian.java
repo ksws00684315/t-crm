@@ -60,8 +60,10 @@ public final class FakeWeidian {
   private final Map<String, ConcurrentLinkedDeque<String>> once = new ConcurrentHashMap<>();
   private final List<Call> calls = new CopyOnWriteArrayList<>();
   private final Set<String> unexpected = ConcurrentHashMap.newKeySet();
+  private final Set<String> allowedWrites = ConcurrentHashMap.newKeySet();
   private final Map<String, ObjectNode> items = new ConcurrentHashMap<>();
   private volatile String openid = "0";
+  private volatile Runnable updateHook;
 
   private FakeWeidian(HttpServer server, ExecutorService executor) {
     this.server = server;
@@ -103,7 +105,14 @@ public final class FakeWeidian {
     calls.clear();
     unexpected.clear();
     items.clear();
+    allowedWrites.clear();
+    updateHook = null;
     openid = "0";
+  }
+
+  /** Runs once per allowed {@code vdian.item.update}, the way a concurrent edit would land. */
+  public void onUpdate(Runnable hook) {
+    updateHook = hook;
   }
 
   /**
@@ -217,8 +226,18 @@ public final class FakeWeidian {
   }
 
   /**
-   * Fails when an unstubbed method was called, a write method was called, {@code ctx} was sent, a
-   * page was larger than 100, or a settlement window was longer than 89 days.
+   * Allows these write methods and simulates them on the registered items, for the source-product
+   * sync task whose whole job is to push items. Without it {@link #assertProtocol()} still rejects
+   * every write, so a copy or cleanup flow cannot write by accident.
+   */
+  public void allowWrite(String... methods) {
+    allowedWrites.addAll(List.of(methods));
+  }
+
+  /**
+   * Fails when an unstubbed method was called, a write method that was not allowed was called,
+   * {@code ctx} was sent, a page was larger than 100, or a settlement window was longer than 89
+   * days.
    */
   public void assertProtocol() {
     assertThat(unexpected).as("unstubbed Weidian methods").isEmpty();
@@ -226,7 +245,9 @@ public final class FakeWeidian {
       if (!"/api".equals(call.path()) || call.param() == null) {
         continue;
       }
-      assertThat(call.method()).isNotIn(WRITE_METHODS);
+      if (!allowedWrites.contains(call.method())) {
+        assertThat(call.method()).isNotIn(WRITE_METHODS);
+      }
       assertThat(call.param().toString()).doesNotContain("\"ctx\"");
       assertPage(call);
       assertWindow(call);
@@ -307,6 +328,9 @@ public final class FakeWeidian {
     if (body == null) {
       body = sticky.get(method);
     }
+    if (body == null && allowedWrites.contains(method)) {
+      return simulateWrite(method, param);
+    }
     if (body == null) {
       unexpected.add(method);
       return ERROR;
@@ -320,6 +344,52 @@ public final class FakeWeidian {
       }
     }
     return body;
+  }
+
+  /**
+   * Applies an allowed write to the registered item so a follow-up {@code vdian.item.get} reads
+   * what was pushed, the way the real API behaves. Unknown write methods still fail the protocol.
+   */
+  private String simulateWrite(String method, JsonNode param) {
+    switch (method) {
+      case "vdian.item.update" -> {
+        Runnable hook = updateHook;
+        if (hook != null) {
+          hook.run();
+        }
+        ObjectNode item = items.get(param.path("itemId").asText());
+        if (item != null) {
+          if (param.hasNonNull("itemName")) {
+            item.put("item_name", param.get("itemName").asText());
+          }
+          if (param.hasNonNull("price")) {
+            item.put("price", param.get("price").asText());
+          }
+          if (param.hasNonNull("status")) {
+            item.put("status", param.get("status").asInt() == 1 ? "onsale" : "offsale");
+          }
+          if (param.path("imgs").isArray() && !param.path("imgs").isEmpty()) {
+            ArrayNode imgs = item.putArray("imgs");
+            param.path("imgs").forEach(image -> imgs.add(image.path("url").asText()));
+          }
+        }
+        return "{\"status\":{\"status_code\":0},\"result\":{}}";
+      }
+      case "vdian.item.stock.update" -> {
+        for (JsonNode row : param.path("items")) {
+          ObjectNode item = items.get(row.path("item_id").asText());
+          if (item != null && row.hasNonNull("stock")) {
+            item.put("stock", row.get("stock").asInt());
+          }
+        }
+        // doc 108 answers with no result on success.
+        return "{\"status\":{\"status_code\":0}}";
+      }
+      default -> {
+        unexpected.add(method);
+        return ERROR;
+      }
+    }
   }
 
   private String poll(String key) {

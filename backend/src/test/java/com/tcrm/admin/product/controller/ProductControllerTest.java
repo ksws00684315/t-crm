@@ -132,9 +132,10 @@ class ProductControllerTest {
                 .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"name\":\"鞋\",\"category\":null,\"imageUrl\":null,\"price\":\"12.50\",\"rate\":null}"))
+                    "{\"name\":\"鞋\",\"category\":null,\"images\":[\"https://a.com/x.png\"],"
+                        + "\"price\":\"12.50\",\"rate\":null,\"expectedRevision\":3}"))
         .andExpect(status().isOk());
-    verify(products).update(eq(1L), any());
+    verify(sync).edit(eq(1L), any());
   }
 
   @Test
@@ -146,9 +147,11 @@ class ProductControllerTest {
             put(BASE + "/1")
                 .header(AdminMvcSupport.TOKEN_HEADER, token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"鞋\",\"price\":\"1.00\"}"))
+                .content(
+                    "{\"name\":\"鞋\",\"images\":[\"https://a.com/x.png\"],"
+                        + "\"price\":\"1.00\",\"expectedRevision\":3}"))
         .andExpect(status().isForbidden());
-    verifyNoInteractions(products);
+    verifyNoInteractions(sync);
   }
 
   @Test
@@ -160,8 +163,10 @@ class ProductControllerTest {
                     AdminMvcSupport.actAs(
                         current, 1L, Role.STAFF, DataScope.OWN, java.util.Set.of("product:edit")))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"鞋\",\"price\":\"1.00\"}"))
+                .content(
+                    "{\"name\":\"鞋\",\"images\":[\"https://a.com/x.png\"],"
+                        + "\"price\":\"1.00\",\"expectedRevision\":3}"))
         .andExpect(status().isOk());
-    verify(products).update(eq(1L), any());
+    verify(sync).edit(eq(1L), any());
   }
 }

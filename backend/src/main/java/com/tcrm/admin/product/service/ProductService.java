@@ -1,26 +1,20 @@
 package com.tcrm.admin.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
 import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
 import com.tcrm.admin.product.mapper.ShopMapper;
-import com.tcrm.admin.product.model.JsonbStringTypeHandler;
 import com.tcrm.admin.product.model.ProductCopyTotal;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ShopDO;
-import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
-import com.tcrm.admin.shared.TransactionalEvents;
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -29,9 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -55,8 +47,6 @@ public class ProductService {
   private final ProductSkuMapper skus;
   private final ProductSyncStateMapper syncStates;
   private final ProductCodeGenerator codes;
-  private final CurrentUserContext current;
-  private final ApplicationEventPublisher events;
 
   public ProductService(
       ProductMapper products,
@@ -64,17 +54,13 @@ public class ProductService {
       KolItemMapper kolItems,
       ProductSkuMapper skus,
       ProductSyncStateMapper syncStates,
-      ProductCodeGenerator codes,
-      CurrentUserContext current,
-      ApplicationEventPublisher events) {
+      ProductCodeGenerator codes) {
     this.products = products;
     this.shops = shops;
     this.kolItems = kolItems;
     this.skus = skus;
     this.syncStates = syncStates;
     this.codes = codes;
-    this.current = current;
-    this.events = events;
   }
 
   public PageResult<ProductDTO> page(ProductFilterDTO filter) {
@@ -118,51 +104,6 @@ public class ProductService {
         syncState(id),
         kolItems.countCurrentByProduct(id),
         skus(id));
-  }
-
-  /**
-   * Updates editable product fields only (name, category, image, price, rate). Uses a column
-   * whitelist so concurrent status changes cannot be overwritten.
-   */
-  public void update(Long id, EditProductCommand c) {
-    ProductDO product = require(id);
-    Instant now = Instant.now();
-    String imageUrl = ProductRules.blankToNull(c.imageUrl());
-    LambdaUpdateWrapper<ProductDO> update =
-        new LambdaUpdateWrapper<ProductDO>()
-            .eq(ProductDO::getId, id)
-            .set(ProductDO::getName, c.name().strip())
-            .set(ProductDO::getCategory, ProductRules.blankToNull(c.category()))
-            .set(ProductDO::getImageUrl, imageUrl)
-            .set(ProductDO::getPrice, c.price())
-            .set(ProductDO::getRate, c.rate())
-            .set(ProductDO::getUpdateBy, current.id())
-            .set(ProductDO::getUpdateTime, now);
-    if (!Objects.equals(ProductRules.blankToNull(product.getImageUrl()), imageUrl)) {
-      // The refreshed image list no longer matches the edited cover: clear it so the list and the
-      // detail fall back to the image address (ADR-041); other edits keep the refreshed list.
-      update.set(
-          ProductDO::getImages, "[]", "typeHandler=" + JsonbStringTypeHandler.class.getName());
-    }
-    products.update(null, update);
-  }
-
-  /**
-   * Puts the product on or off sale and publishes {@link ProductStatusChangedEvent} in this
-   * transaction; the link index is registered before commit and applied afterwards (task 06b).
-   */
-  @Transactional(rollbackFor = Exception.class)
-  public void updateStatus(Long id, int status) {
-    require(id);
-    Instant now = Instant.now();
-    products.update(
-        null,
-        new LambdaUpdateWrapper<ProductDO>()
-            .eq(ProductDO::getId, id)
-            .set(ProductDO::getStatus, status)
-            .set(ProductDO::getUpdateBy, current.id())
-            .set(ProductDO::getUpdateTime, now));
-    TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
   }
 
   ProductDO require(Long id) {

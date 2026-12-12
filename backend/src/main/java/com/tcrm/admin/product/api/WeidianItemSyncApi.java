@@ -59,6 +59,17 @@ public interface WeidianItemSyncApi {
   void updateStock(long shopId, String weidianItemId, int stock);
 
   /**
+   * True when a failure of one of the calls above may succeed on a later attempt: a Weidian status
+   * the caller may retry, a transport failure, or a frequency limit that outlasted the client's own
+   * retries. The sync worker backs off on these and records the others as a failed detail (ADR-041
+   * §4 step 3). Implemented where the Weidian failure types are visible, so {@code product} never
+   * depends on {@code integration}.
+   */
+  default boolean retryable(RuntimeException failure) {
+    return false;
+  }
+
+  /**
    * Calls {@code vdian.item.sku.add} 1.1 once. The attribute ids are looked up on {@code current}
    * (this target item), never taken from the source item.
    *

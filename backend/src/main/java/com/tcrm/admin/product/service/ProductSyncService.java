@@ -5,29 +5,33 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
-import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
 import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
+import com.tcrm.admin.product.mapper.ProductSyncTaskItemMapper;
+import com.tcrm.admin.product.mapper.ProductSyncTaskMapper;
 import com.tcrm.admin.product.model.JsonbStringTypeHandler;
+import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
+import com.tcrm.admin.product.model.ProductSyncTaskDO;
+import com.tcrm.admin.product.model.ProductSyncTaskItemDO;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TransactionalEvents;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -35,24 +39,31 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Source-product synchronisation (ADR-041 §7). This task implements "refresh from Weidian" only:
- * read the item through {@link WeidianItemSyncApi} outside any transaction, then write the
- * synchronised fields, the SKU rows and the sync baseline in one transaction. Creating sync tasks,
- * editing and pushing are later tasks.
+ * Source-product synchronisation (ADR-041 §3, §4, §6, §7). Reading Weidian and pushing it happen in
+ * the caller's transaction only after the Weidian call returned; task creation, the revision guard
+ * and the worker's bookkeeping run under the product's sync-state row lock.
  */
 @Service
 public class ProductSyncService {
-  /** Sync status after a refresh: both synced revisions equal the new revision (ADR-041 §3). */
-  static final String SYNCED = "SYNCED";
-
   static final String WEIDIAN_FAILED = "微店接口调用失败";
+  static final String WEIDIAN_MISSING = "微店中找不到该商品";
+  static final String CONFLICT_FOUND = "检测到双向冲突，等待运营处理";
+  static final String DECISION_INVALID = "决定只能是 SYSTEM 或 WEIDIAN";
+  static final String SKUS_UNSUPPORTED = "有型号商品的型号暂不支持在系统内修改";
+  static final String STOCK_UNSUPPORTED = "有型号商品的库存按型号维护";
+  static final String PRICE_UNSUPPORTED = "有型号商品暂不支持修改商品级价格";
+  static final String SKUS_NOT_ALLOWED = "无型号商品不能提交型号";
+  static final String STOCK_REQUIRED = "无型号商品必须填写库存";
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final ProductMapper products;
   private final ProductSkuMapper skus;
   private final ProductSyncStateMapper states;
+  private final ProductSyncTaskMapper tasks;
+  private final ProductSyncTaskItemMapper taskItems;
   private final KolItemMapper kolItems;
+  private final ProductSyncTasks taskBook;
   private final ShopService shops;
   private final WeidianItemCopyApi copies;
   private final WeidianItemSyncApi weidian;
@@ -65,7 +76,10 @@ public class ProductSyncService {
       ProductMapper products,
       ProductSkuMapper skus,
       ProductSyncStateMapper states,
+      ProductSyncTaskMapper tasks,
+      ProductSyncTaskItemMapper taskItems,
       KolItemMapper kolItems,
+      ProductSyncTasks taskBook,
       ShopService shops,
       WeidianItemCopyApi copies,
       WeidianItemSyncApi weidian,
@@ -76,7 +90,10 @@ public class ProductSyncService {
     this.products = products;
     this.skus = skus;
     this.states = states;
+    this.tasks = tasks;
+    this.taskItems = taskItems;
     this.kolItems = kolItems;
+    this.taskBook = taskBook;
     this.shops = shops;
     this.copies = copies;
     this.weidian = weidian;
@@ -88,60 +105,311 @@ public class ProductSyncService {
 
   /**
    * Reads the source product from Weidian and writes it into the system (ADR-041 §7). The Weidian
-   * call happens outside the transaction; the write and the baseline happen in one.
+   * call happens outside the transaction; the write, the baseline and the copy task happen in one.
+   * Copies get a task only when a synchronised field changed.
    *
    * @return the refreshed detail
-   * @throws BusinessException 404 when the product is not in the current company, 422 {@code
-   *     SHOP_DISABLED} / {@code WEIDIAN_SHOP_NOT_AUTHORIZED} / {@code PRODUCT_REMOTE_NOT_FOUND},
-   *     502 {@code WEIDIAN_API_FAILED} for any other Weidian failure
+   * @throws BusinessException 404 when the product is not in the current company, 409 {@code
+   *     PRODUCT_SYNC_RUNNING} while a task is unfinished, 422 {@code SHOP_DISABLED} / {@code
+   *     WEIDIAN_SHOP_NOT_AUTHORIZED} / {@code PRODUCT_REMOTE_NOT_FOUND}, 502 {@code
+   *     WEIDIAN_API_FAILED} for any other Weidian failure
    */
   public ProductDTO refresh(Long id) {
+    ProductDO product = require(id);
+    taskBook.requireNoActiveTask(id);
+    requireShop(product);
+    RemoteItem remote = read(product);
+    tx.executeWithoutResult(status -> refreshInTx(id, remote));
+    return productService.get(id);
+  }
+
+  /**
+   * Saves an operator edit and creates the sync task in the same transaction (ADR-041 §4 step 2).
+   * The revision is checked by a conditional update, never by reading it first. Only a change to a
+   * synchronised field bumps the revision and creates a task; a category or rate edit does not.
+   */
+  public void edit(Long id, EditProductCommand c) {
+    tx.executeWithoutResult(
+        status -> {
+          ProductDO product = products.selectById(id);
+          if (product == null) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+          }
+          ProductSyncStateDO state = states.lockByProduct(id);
+          requireBaseline(state);
+          // Decisions use the row read under the state lock, not the value from before it.
+          ProductDO locked = products.selectById(id);
+          if (locked == null) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+          }
+          List<ProductSkuDO> skuRows = skuRows(id);
+          validateEdit(locked, skuRows, c);
+          Instant now = Instant.now();
+          boolean syncChanged = syncFieldsChanged(locked, skuRows, c);
+          long revision = state.getRevision();
+          LambdaUpdateWrapper<ProductSyncStateDO> guard =
+              new LambdaUpdateWrapper<ProductSyncStateDO>()
+                  .eq(ProductSyncStateDO::getProductId, id)
+                  .eq(ProductSyncStateDO::getRevision, c.expectedRevision())
+                  .set(ProductSyncStateDO::getRevision, syncChanged ? revision + 1 : revision)
+                  .set(ProductSyncStateDO::getUpdateTime, now);
+          if (states.update(null, guard) != 1) {
+            throw new BusinessException(ErrorCode.PRODUCT_REVISION_CONFLICT);
+          }
+          writeEdit(locked, skuRows, c, now);
+          if (!syncChanged) {
+            return;
+          }
+          state.setRevision(revision + 1);
+          taskBook.createForRevision(locked, state, revision + 1, ProductSyncTasks.SYSTEM_EDIT);
+        });
+  }
+
+  /** On/off sale also synchronises the source item and every valid copy (ADR-041 §4 step 2). */
+  public void updateStatus(Long id, int newStatus) {
+    tx.executeWithoutResult(
+        status -> {
+          ProductDO product = products.selectById(id);
+          if (product == null) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+          }
+          ProductSyncStateDO state = states.lockByProduct(id);
+          requireBaseline(state);
+          // The change decision uses the row read under the state lock.
+          ProductDO locked = products.selectById(id);
+          if (locked == null) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+          }
+          Instant now = Instant.now();
+          boolean changed = !Objects.equals(locked.getStatus(), newStatus);
+          if (changed) {
+            long revision = state.getRevision() + 1;
+            states.update(
+                null,
+                new LambdaUpdateWrapper<ProductSyncStateDO>()
+                    .eq(ProductSyncStateDO::getProductId, id)
+                    .eq(ProductSyncStateDO::getRevision, state.getRevision())
+                    .set(ProductSyncStateDO::getRevision, revision)
+                    .set(ProductSyncStateDO::getUpdateTime, now));
+            products.update(
+                null,
+                new LambdaUpdateWrapper<ProductDO>()
+                    .eq(ProductDO::getId, id)
+                    .set(ProductDO::getStatus, newStatus)
+                    .set(ProductDO::getUpdateBy, current.id())
+                    .set(ProductDO::getUpdateTime, now));
+            state.setRevision(revision);
+            taskBook.createForRevision(locked, state, revision, ProductSyncTasks.SYSTEM_EDIT);
+            TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
+          }
+        });
+  }
+
+  /**
+   * Pushes the system values to the source item and every valid copy right away (ADR-041 §7).
+   * Requires a baseline and no unfinished task.
+   */
+  public void manualSync(Long id) {
+    ProductDO product = require(id);
+    tx.executeWithoutResult(
+        status -> {
+          ProductSyncStateDO state = states.lockByProduct(id);
+          requireBaseline(state);
+          taskBook.requireNoActiveTask(id);
+          if (taskBook.inConflict(state)) {
+            // A conflict waits for the operator's decision; nothing may be pushed until then.
+            throw new BusinessException(ErrorCode.COMMON_CONFLICT);
+          }
+          List<KolItemDO> copies = taskBook.currentCopies(id);
+          taskBook.create(product, state.getRevision(), ProductSyncTasks.MANUAL, true, copies);
+        });
+  }
+
+  /**
+   * Retries a failed or partly failed task: a new task contains the targets of its failed and
+   * skipped details, or every target when the revision moved on since (ADR-041 §7).
+   */
+  public void retry(Long taskId) {
+    tx.executeWithoutResult(
+        status -> {
+          ProductSyncTaskDO task = tasks.selectById(taskId);
+          if (task == null) {
+            throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
+          }
+          if (!ProductSyncTasks.TASK_PARTIAL_FAILED.equals(task.getStatus())
+              && !ProductSyncTasks.TASK_FAILED.equals(task.getStatus())) {
+            throw new BusinessException(ErrorCode.COMMON_CONFLICT);
+          }
+          ProductDO product = products.selectById(task.getProductId());
+          if (product == null) {
+            throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+          }
+          ProductSyncStateDO state = states.lockByProduct(product.getId());
+          requireBaseline(state);
+          taskBook.requireNoActiveTask(product.getId());
+          long revision = state.getRevision();
+          if (revision > task.getBasedOnRevision()) {
+            taskBook.create(
+                product,
+                revision,
+                ProductSyncTasks.MANUAL,
+                true,
+                taskBook.currentCopies(product.getId()));
+            return;
+          }
+          List<ProductSyncTaskItemDO> details = taskItems.listByTask(taskId);
+          boolean source =
+              details.stream()
+                  .anyMatch(
+                      row ->
+                          ProductSyncTasks.SOURCE.equals(row.getTargetType())
+                              && ProductSyncTasks.ITEM_FAILED.equals(row.getStatus()));
+          Set<Long> retried = new HashSet<>();
+          for (ProductSyncTaskItemDO row : details) {
+            if (ProductSyncTasks.COPY.equals(row.getTargetType())
+                && (ProductSyncTasks.ITEM_FAILED.equals(row.getStatus())
+                    || ProductSyncTasks.ITEM_SKIPPED.equals(row.getStatus()))
+                && row.getKolItemId() != null) {
+              retried.add(row.getKolItemId());
+            }
+          }
+          List<KolItemDO> copies =
+              taskBook.currentCopies(product.getId()).stream()
+                  .filter(copy -> retried.contains(copy.getId()))
+                  .toList();
+          if (!source && copies.isEmpty()) {
+            throw new BusinessException(ErrorCode.COMMON_CONFLICT);
+          }
+          taskBook.create(product, revision, ProductSyncTasks.MANUAL, source, copies);
+        });
+  }
+
+  /**
+   * Applies the operator's conflict decision (ADR-041 §6). {@code SYSTEM} re-reads Weidian into the
+   * baseline and pushes the system values without touching {@code source_synced_revision}; {@code
+   * WEIDIAN} is the same as a refresh.
+   */
+  public void resolveConflict(Long id, String decision) {
+    ProductDO product = require(id);
+    if (!"SYSTEM".equals(decision) && !"WEIDIAN".equals(decision)) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, DECISION_INVALID, null);
+    }
+    // Both decisions must be refused before any Weidian call when there is no conflict to resolve.
+    ProductSyncStateDO current =
+        states.selectOne(
+            new LambdaQueryWrapper<ProductSyncStateDO>()
+                .eq(ProductSyncStateDO::getProductId, product.getId()));
+    if (current == null || !taskBook.inConflict(current)) {
+      throw new BusinessException(ErrorCode.PRODUCT_SYNC_NOT_IN_CONFLICT);
+    }
+    if ("SYSTEM".equals(decision)) {
+      resolveWithSystem(product);
+      return;
+    }
+    requireShop(product);
+    RemoteItem remote = read(product);
+    tx.executeWithoutResult(status -> refreshInTx(id, remote));
+  }
+
+  private void resolveWithSystem(ProductDO product) {
+    requireShop(product);
+    RemoteItem remote = read(product);
+    String snapshot = ProductSyncSnapshots.of(remote, skuRows(product.getId()));
+    tx.executeWithoutResult(
+        status -> {
+          ProductSyncStateDO state = states.lockByProduct(product.getId());
+          if (!taskBook.inConflict(state)) {
+            throw new BusinessException(ErrorCode.PRODUCT_SYNC_NOT_IN_CONFLICT);
+          }
+          Instant now = Instant.now();
+          states.update(
+              null,
+              new LambdaUpdateWrapper<ProductSyncStateDO>()
+                  .eq(ProductSyncStateDO::getProductId, product.getId())
+                  .set(
+                      ProductSyncStateDO::getRemoteSnapshot,
+                      snapshot,
+                      "typeHandler=" + JsonbStringTypeHandler.class.getName())
+                  .set(ProductSyncStateDO::getSyncStatus, ProductSyncTasks.PENDING)
+                  .set(ProductSyncStateDO::getUpdateTime, now));
+          state.setRemoteSnapshot(snapshot);
+          state.setSyncStatus(ProductSyncTasks.PENDING);
+          Optional<Long> created =
+              taskBook.createForRevision(
+                  product, state, state.getRevision(), ProductSyncTasks.MANUAL);
+          if (created.isEmpty()
+              && state.getSourceSyncedRevision() >= state.getRevision()
+              && state.getCopySyncedRevision() >= state.getRevision()) {
+            states.update(
+                null,
+                new LambdaUpdateWrapper<ProductSyncStateDO>()
+                    .eq(ProductSyncStateDO::getProductId, product.getId())
+                    .set(ProductSyncStateDO::getSyncStatus, ProductSyncTasks.SYNCED)
+                    .set(ProductSyncStateDO::getUpdateTime, now));
+          }
+        });
+  }
+
+  private void refreshInTx(Long id, RemoteItem remote) {
     ProductDO product = products.selectById(id);
     if (product == null) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
-    shops.requireEnabled(product.getShopId());
-    if (!copies.isShopAuthorized(product.getShopId())) {
-      throw new BusinessException(ErrorCode.WEIDIAN_SHOP_NOT_AUTHORIZED);
-    }
-    RemoteItem remote = read(product);
-    tx.executeWithoutResult(status -> write(product, remote));
-    return productService.get(id);
+    ProductSyncStateDO state = states.lockByProduct(id);
+    // A task may have been created while this refresh was calling Weidian.
+    taskBook.requireNoActiveTask(id);
+    List<ProductSkuDO> skuRows = skuRows(id);
+    boolean changed = ProductSyncSnapshots.differsFromSystem(product, skuRows, remote);
+    write(product, remote);
+    saveRefreshedState(product, state, remote, changed);
   }
 
-  private RemoteItem read(ProductDO product) {
-    try {
-      return weidian
-          .probe(product.getShopId(), product.getWeidianItemId())
-          // Weidian answers item.get for other sellers' items too (task 137); such a snapshot
-          // must not be written into this company's product.
-          .filter(RemoteItem::sellerConfirmed)
-          .orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_REMOTE_NOT_FOUND));
-    } catch (BusinessException e) {
-      throw e;
-    } catch (RuntimeException e) {
-      // The port rethrows Weidian API and transport failures unchanged; both are 502 here.
-      throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, WEIDIAN_FAILED, null);
-    }
-  }
-
-  private void write(ProductDO product, RemoteItem remote) {
+  /**
+   * Writes the read values that are present and replaces the SKU rows, then advances {@code
+   * source_synced_revision} to the new revision and keeps the read values as the baseline. Copies
+   * get a task only when a synchronised field changed (ADR-041 §7).
+   */
+  private void saveRefreshedState(
+      ProductDO product, ProductSyncStateDO state, RemoteItem remote, boolean changed) {
     Instant now = Instant.now();
-    Long actor = current.id();
-    List<String> images = remote.images() == null ? List.of() : remote.images();
-    List<RemoteSku> remoteSkus = remote.skus();
-    BigDecimal price = effectivePrice(remote, remoteSkus);
-    // A SKU list Weidian did not return is not "no SKUs": neither the stock nor the SKU rows are
-    // touched, so an incomplete read cannot clear a product's models (ADR-041 §9 row 3).
-    Integer stock = remoteSkus == null ? null : remoteSkus.isEmpty() ? remote.stock() : null;
-    Integer status = remote.onSale() == null ? null : remote.onSale() ? 1 : 0;
-    boolean statusChanged = status != null && !status.equals(product.getStatus());
-
-    updateProduct(product, remote, images, price, stock, status, remoteSkus, actor, now);
-    List<SkuSnapshot> skuSnapshots = replaceSkus(product, remoteSkus, now);
-    saveState(product, remote, images, price, stock, status, skuSnapshots, now);
-    if (statusChanged) {
-      TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
+    boolean created = state == null;
+    if (created) {
+      state = new ProductSyncStateDO();
+      state.setTenantId(product.getTenantId());
+      state.setProductId(product.getId());
+      state.setCreateTime(now);
+    }
+    long revision = created ? 1 : state.getRevision() + 1;
+    int copies = kolItems.countCurrentByProduct(product.getId());
+    state.setRevision(revision);
+    state.setSourceSyncedRevision(revision);
+    // Without copies there is nothing to push, so the copy revision advances even when a field
+    // changed; with copies it stays behind until the copy task succeeds (ADR-041 §3).
+    boolean settled = !changed || copies == 0;
+    if (settled) {
+      state.setCopySyncedRevision(revision);
+    }
+    state.setRemoteSnapshot(
+        ProductSyncSnapshots.of(
+            remote,
+            skus.selectList(
+                new LambdaQueryWrapper<ProductSkuDO>()
+                    .eq(ProductSkuDO::getProductId, product.getId()))));
+    state.setSyncStatus(settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
+    state.setCopyFailed(0);
+    state.setCopyTotal(copies);
+    state.setLastError(null);
+    if (settled) {
+      state.setLastSyncedAt(now);
+    }
+    state.setUpdateTime(now);
+    if (created) {
+      states.insert(state);
+    } else {
+      states.updateById(state);
+    }
+    if (changed) {
+      taskBook.createForRevision(product, state, revision, ProductSyncTasks.REFRESH);
     }
   }
 
@@ -150,112 +418,79 @@ public class ProductSyncService {
    * instead of failing (ADR-041 §9 row 3). A product with SKUs keeps {@code stock} empty because
    * the stock lives on the SKU rows.
    */
-  private void updateProduct(
-      ProductDO product,
-      RemoteItem remote,
-      List<String> images,
-      BigDecimal price,
-      Integer stock,
-      Integer status,
-      List<RemoteSku> remoteSkus,
-      Long actor,
-      Instant now) {
+  private void write(ProductDO product, RemoteItem remote) {
+    Instant now = Instant.now();
+    Long actor = current.id();
+    List<String> images = ProductSyncSnapshots.images(remote);
+    List<RemoteSku> remoteSkus = remote.skus();
+    BigDecimal price = ProductSyncSnapshots.effectivePrice(remote);
+    // A SKU list Weidian did not return is not "no SKUs": neither the stock nor the SKU rows are
+    // touched, so an incomplete read cannot clear a product's models (ADR-041 §9 row 3).
+    Integer stock = ProductSyncSnapshots.effectiveStock(remote);
+    Integer status = ProductSyncSnapshots.status(remote);
+    boolean statusChanged = status != null && !status.equals(product.getStatus());
+
     boolean hasName = remote.name() != null && !remote.name().isBlank();
     boolean hasImages = !images.isEmpty();
     boolean hasStock = remoteSkus != null && (!remoteSkus.isEmpty() || stock != null);
-    if (!hasName && !hasImages && price == null && !hasStock && status == null) {
-      return;
-    }
-    LambdaUpdateWrapper<ProductDO> update =
-        new LambdaUpdateWrapper<ProductDO>().eq(ProductDO::getId, product.getId());
-    if (hasName) {
-      update.set(ProductDO::getName, remote.name().strip());
-    }
-    if (hasImages) {
-      update.set(
-          ProductDO::getImages,
-          JSON.writeValueAsString(images),
-          "typeHandler=" + JsonbStringTypeHandler.class.getName());
-      update.set(ProductDO::getImageUrl, images.getFirst());
-    }
-    if (price != null) {
-      update.set(ProductDO::getPrice, price);
-    }
-    if (remoteSkus != null && !remoteSkus.isEmpty()) {
-      update.set(ProductDO::getStock, null);
-    } else if (stock != null) {
-      update.set(ProductDO::getStock, stock);
-    }
-    if (status != null) {
-      update.set(ProductDO::getStatus, status);
-    }
-    update.set(ProductDO::getUpdateBy, actor).set(ProductDO::getUpdateTime, now);
-    products.update(null, update);
-  }
-
-  /** Lowest SKU price, the same rule as {@code WeidianItemCopyService.itemPrice}. */
-  private static BigDecimal effectivePrice(RemoteItem remote, List<RemoteSku> remoteSkus) {
-    if (remote.price() != null) {
-      return remote.price();
-    }
-    if (remoteSkus == null) {
-      return null;
-    }
-    BigDecimal lowest = null;
-    for (RemoteSku sku : remoteSkus) {
-      if (sku.price() != null && (lowest == null || sku.price().compareTo(lowest) < 0)) {
-        lowest = sku.price();
+    if (hasName || hasImages || price != null || hasStock || status != null) {
+      LambdaUpdateWrapper<ProductDO> update =
+          new LambdaUpdateWrapper<ProductDO>().eq(ProductDO::getId, product.getId());
+      if (hasName) {
+        update.set(ProductDO::getName, remote.name().strip());
       }
+      if (hasImages) {
+        update.set(
+            ProductDO::getImages,
+            JSON.writeValueAsString(images),
+            "typeHandler=" + JsonbStringTypeHandler.class.getName());
+        update.set(ProductDO::getImageUrl, images.getFirst());
+      }
+      if (price != null) {
+        update.set(ProductDO::getPrice, price);
+      }
+      if (remoteSkus != null && !remoteSkus.isEmpty()) {
+        update.set(ProductDO::getStock, null);
+      } else if (stock != null) {
+        update.set(ProductDO::getStock, stock);
+      }
+      if (status != null) {
+        update.set(ProductDO::getStatus, status);
+      }
+      update.set(ProductDO::getUpdateBy, actor).set(ProductDO::getUpdateTime, now);
+      products.update(null, update);
     }
-    return lowest;
+    replaceSkus(product, remoteSkus, now);
+    if (statusChanged) {
+      TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
+    }
   }
 
   /**
-   * Replaces the SKU rows of the product with the read ones, matched by {@code attr_key}, and
-   * returns the baseline entries of the SKUs actually written or kept. A SKU whose price or stock
-   * was not read is left out: its existing row stays as it was rather than being deleted or written
-   * with invented values.
-   *
-   * <p>When any read SKU is not storable because Weidian did not return every attribute of its
-   * combination, or returned a blank one (ADR-041 §9 row 3), the read result is incomplete and
-   * nothing is deleted: a truncated key would otherwise delete the real rows and write incomplete
-   * ones. A SKU list Weidian did not return at all ({@code null}) writes and deletes nothing and
-   * yields a null baseline list.
+   * Replaces the SKU rows of the product with the read ones, matched by {@code attr_key}. A SKU
+   * whose price or stock was not read keeps its existing row; an incomplete read (a missing
+   * attribute name or value, or a combination that cannot be keyed) deletes nothing.
    */
-  private List<SkuSnapshot> replaceSkus(
-      ProductDO product, List<RemoteSku> remoteSkus, Instant now) {
+  private void replaceSkus(ProductDO product, List<RemoteSku> remoteSkus, Instant now) {
     if (remoteSkus == null) {
-      return null;
+      return;
     }
-    List<ProductSkuDO> existing =
-        skus.selectList(
-            new LambdaQueryWrapper<ProductSkuDO>().eq(ProductSkuDO::getProductId, product.getId()));
+    List<ProductSkuDO> existing = skuRows(product.getId());
     Map<String, ProductSkuDO> byKey = new HashMap<>();
     for (ProductSkuDO row : existing) {
       byKey.putIfAbsent(row.getAttrKey(), row);
     }
     Set<String> seen = new HashSet<>();
-    List<SkuSnapshot> snapshots = new ArrayList<>();
     boolean allStorable = true;
     int sort = 0;
     for (RemoteSku sku : remoteSkus) {
-      if (!storable(sku)) {
+      if (!ProductSyncSnapshots.storable(sku)) {
         allStorable = false;
         continue;
       }
       String key = ProductSkuKey.of(sku.attributes());
       seen.add(key);
       if (sku.price() == null || sku.stock() == null) {
-        // The row (when present) is kept; the baseline records its effective values.
-        ProductSkuDO kept = byKey.get(key);
-        if (kept != null) {
-          snapshots.add(
-              new SkuSnapshot(
-                  key,
-                  ProductSkuKey.attrValues(sku.attributes()),
-                  ProductRules.priceText(kept.getPrice()),
-                  kept.getStock()));
-        }
         continue;
       }
       String attrValues = ProductSkuKey.attrValuesJson(sku.attributes());
@@ -266,11 +501,11 @@ public class ProductSyncService {
         row.setProductId(product.getId());
         row.setAttrKey(key);
         row.setCreateTime(now);
-        row.setUpdateTime(now);
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
         row.setSort(sort);
+        row.setUpdateTime(now);
         skus.insert(row);
       } else {
         row.setAttrValues(attrValues);
@@ -280,122 +515,140 @@ public class ProductSyncService {
         row.setUpdateTime(now);
         skus.updateById(row);
       }
-      snapshots.add(
-          new SkuSnapshot(
-              key,
-              ProductSkuKey.attrValues(sku.attributes()),
-              ProductRules.priceText(sku.price()),
-              sku.stock()));
       sort++;
     }
     if (!allStorable) {
-      // The read is incomplete, so the baseline must not claim a SKU set: like an unread list it
-      // omits the key entirely instead of recording an empty list the rows contradict.
-      return null;
+      return;
     }
     for (ProductSkuDO row : existing) {
       if (!seen.contains(row.getAttrKey())) {
         skus.deleteById(row.getId());
       }
     }
-    return snapshots;
+  }
+
+  private void writeEdit(
+      ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c, Instant now) {
+    List<String> images = c.images();
+    LambdaUpdateWrapper<ProductDO> update =
+        new LambdaUpdateWrapper<ProductDO>()
+            .eq(ProductDO::getId, product.getId())
+            .set(ProductDO::getName, c.name().strip())
+            .set(ProductDO::getCategory, ProductRules.blankToNull(c.category()))
+            .set(ProductDO::getRate, c.rate())
+            .set(
+                ProductDO::getImages,
+                JSON.writeValueAsString(images),
+                "typeHandler=" + JsonbStringTypeHandler.class.getName())
+            .set(ProductDO::getImageUrl, images.getFirst())
+            .set(ProductDO::getPrice, c.price())
+            .set(ProductDO::getUpdateBy, current.id())
+            .set(ProductDO::getUpdateTime, now);
+    if (skuRows.isEmpty()) {
+      update.set(ProductDO::getStock, c.stock());
+    }
+    products.update(null, update);
+  }
+
+  private void validateEdit(ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c) {
+    if (c.images() == null || c.images().isEmpty()) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, "至少需要一张图片", null);
+    }
+    if (c.expectedRevision() == null) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, "缺少修订号", null);
+    }
+    if (!skuRows.isEmpty()) {
+      // Task 170 adds model editing; this round only pushes name, images and status for these.
+      if (c.skus() != null) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKUS_UNSUPPORTED, null);
+      }
+      if (c.stock() != null) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, STOCK_UNSUPPORTED, null);
+      }
+      if (c.price() != null
+          && (product.getPrice() == null || c.price().compareTo(product.getPrice()) != 0)) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, PRICE_UNSUPPORTED, null);
+      }
+      return;
+    }
+    if (c.skus() != null) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKUS_NOT_ALLOWED, null);
+    }
+    if (c.stock() == null) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, STOCK_REQUIRED, null);
+    }
   }
 
   /**
-   * True when the combination can be keyed and stored exactly as read: every attribute id resolved
-   * to one non-blank name and one non-null value, and the key fits the column. Comparing only the
-   * counts would let a blank value slip through, because the key filters it out and shortens the
-   * key.
+   * True when the edit changes a synchronised field (name, image list, price, stock). Category and
+   * rate are system-only fields and never create a task (ADR-041 §1). A product with SKUs keeps its
+   * price on the models, so only the name and the image list count here.
    */
-  private static boolean storable(RemoteSku sku) {
-    if (sku.attributeIds() == null
-        || sku.attributes() == null
-        || sku.attributes().size() != sku.attributeIds().size()) {
+  private boolean syncFieldsChanged(
+      ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c) {
+    if (!c.name().strip().equals(product.getName())) {
+      return true;
+    }
+    if (!c.images().equals(ProductSyncSnapshots.images(product))) {
+      return true;
+    }
+    if (!skuRows.isEmpty()) {
       return false;
     }
-    for (ItemAttribute attribute : sku.attributes()) {
-      if (attribute == null
-          || attribute.name() == null
-          || attribute.name().isBlank()
-          || attribute.value() == null
-          || attribute.value().isBlank()) {
-        return false;
-      }
+    if (c.price() != null
+        && (product.getPrice() == null || c.price().compareTo(product.getPrice()) != 0)) {
+      return true;
     }
-    String key = ProductSkuKey.of(sku.attributes());
-    return !key.isEmpty() && key.length() <= ProductSkuKey.MAX_LENGTH;
+    return !Objects.equals(c.stock(), product.getStock());
   }
 
-  /**
-   * Writes the baseline: revision plus one, both synced revisions equal to it, the read values as
-   * {@code remote_snapshot}, status {@code SYNCED}. The row is created on the first refresh.
-   */
-  private void saveState(
-      ProductDO product,
-      RemoteItem remote,
-      List<String> images,
-      BigDecimal price,
-      Integer stock,
-      Integer status,
-      List<SkuSnapshot> skuSnapshots,
-      Instant now) {
-    ProductSyncStateDO state =
-        states.selectOne(
-            new LambdaQueryWrapper<ProductSyncStateDO>()
-                .eq(ProductSyncStateDO::getProductId, product.getId()));
-    boolean created = state == null;
-    if (created) {
-      state = new ProductSyncStateDO();
-      state.setTenantId(product.getTenantId());
-      state.setProductId(product.getId());
-      state.setCreateTime(now);
+  private ProductDO require(Long id) {
+    ProductDO product = products.selectById(id);
+    if (product == null) {
+      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
-    // A successful refresh clears the failure count of the last copy task (report §3); only that
-    // task can fail a copy, so nothing is lost here.
-    state.setCopyFailed(0);
-    long revision = created ? 1 : state.getRevision() + 1;
-    state.setRevision(revision);
-    state.setSourceSyncedRevision(revision);
-    state.setCopySyncedRevision(revision);
-    state.setRemoteSnapshot(snapshot(remote, images, price, stock, status, skuSnapshots));
-    state.setSyncStatus(SYNCED);
-    state.setCopyTotal(kolItems.countCurrentByProduct(product.getId()));
-    state.setLastSyncedAt(now);
-    state.setLastError(null);
-    state.setUpdateTime(now);
-    if (created) {
-      states.insert(state);
-    } else {
-      states.updateById(state);
+    return product;
+  }
+
+  private void requireBaseline(ProductSyncStateDO state) {
+    if (state == null || state.getRemoteSnapshot() == null) {
+      throw new BusinessException(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
     }
   }
 
-  /**
-   * The baseline object: the synchronised fields exactly as confirmed from Weidian, with the same
-   * price and stock rules that are written to the product, so a later comparison sees only Weidian
-   * changes. {@code skus} holds only the models that were written or kept, with their effective
-   * values; it is absent when Weidian did not return the SKU list.
-   */
-  private static String snapshot(
-      RemoteItem remote,
-      List<String> images,
-      BigDecimal price,
-      Integer stock,
-      Integer status,
-      List<SkuSnapshot> skuSnapshots) {
-    Map<String, Object> snapshot = new LinkedHashMap<>();
-    snapshot.put("name", remote.name());
-    snapshot.put("images", images);
-    snapshot.put("price", ProductRules.priceText(price));
-    snapshot.put("stock", stock);
-    snapshot.put("status", status);
-    if (skuSnapshots != null) {
-      snapshot.put("skus", skuSnapshots);
+  private void requireShop(ProductDO product) {
+    shops.requireEnabled(product.getShopId());
+    if (!copies.isShopAuthorized(product.getShopId())) {
+      throw new BusinessException(ErrorCode.WEIDIAN_SHOP_NOT_AUTHORIZED);
     }
-    return JSON.writeValueAsString(snapshot);
   }
 
-  /** One SKU inside the baseline; {@code attrKey} is the matching key (design §5.2). */
-  record SkuSnapshot(
-      String attrKey, List<ProductSkuDTO.AttrValue> attrValues, String price, Integer stock) {}
+  private RemoteItem read(ProductDO product) {
+    RemoteItem remote;
+    try {
+      remote =
+          weidian
+              .probe(product.getShopId(), product.getWeidianItemId())
+              // Weidian answers item.get for other sellers' items too (task 137); such a snapshot
+              // must not be written into this company's product.
+              .filter(RemoteItem::sellerConfirmed)
+              .orElseThrow(
+                  () ->
+                      new BusinessException(
+                          ErrorCode.PRODUCT_REMOTE_NOT_FOUND, WEIDIAN_MISSING, null));
+    } catch (BusinessException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      // The port rethrows Weidian API and transport failures unchanged; both are 502 here.
+      throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, WEIDIAN_FAILED, null);
+    }
+    return remote;
+  }
+
+  private List<ProductSkuDO> skuRows(Long productId) {
+    return skus.selectList(
+        new LambdaQueryWrapper<ProductSkuDO>()
+            .eq(ProductSkuDO::getProductId, productId)
+            .orderByAsc(ProductSkuDO::getSort, ProductSkuDO::getId));
+  }
 }
