@@ -126,6 +126,7 @@ public class SecurityConfiguration implements WebMvcConfigurer {
             "/admin-api/auth/captchas",
             "/admin-api/public/site-config",
             "/admin-api/integration/weidian/oauth/callback",
+            "/admin-api/integration/weidian/push",
             "/admin-api/external/**");
     // The displayed-company check runs after the status check (so it sees a valid login) and
     // before the role annotations, so a tab still showing the previous company gets 409 rather
@@ -166,6 +167,7 @@ public class SecurityConfiguration implements WebMvcConfigurer {
             "/admin-api/auth/captchas",
             "/admin-api/public/site-config",
             "/admin-api/integration/weidian/oauth/callback",
+            "/admin-api/integration/weidian/push",
             "/admin-api/external/**");
     // KOL mirror of the two interceptors above: status checks first, annotations second. The
     // company scope opened by KolApiInterceptor covers every statement of the request (design
