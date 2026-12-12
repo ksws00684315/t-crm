@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft, Picture } from "@element-plus/icons-vue";
-import { ElMessage, type FormInstance, type FormRules } from "element-plus";
+import { ArrowLeft, Close, Picture, Plus } from "@element-plus/icons-vue";
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -52,7 +52,6 @@ const gallery = computed(() => (ready.value ? form.images : (inventory.value?.im
 const ready = computed(() => detail.value?.remoteLoaded === true && detail.value.revision != null);
 const editable = computed(() => ready.value && canEdit.value && !saving.value);
 const refreshing = ref(false);
-const imageAddress = ref("");
 const variantCategories = computed(
   () => form.skus[0]?.attrValues.map(attr => attr.attrTitle) ?? []
 );
@@ -122,7 +121,6 @@ function beginEdit(): void {
   form.price = detail.value.price ?? "";
   form.stock = detail.value.stock ?? null;
   form.skus = (detail.value.skus ?? []).map(sku => ({ ...sku }));
-  imageAddress.value = "";
   fieldErrors.value = {};
   editing.value = true;
 }
@@ -207,15 +205,22 @@ function openChild(row: object): void {
   if (url?.startsWith("https://")) window.open(url, "_blank", "noopener,noreferrer");
 }
 
-function addImage(): void {
-  const url = imageAddress.value.trim();
+async function addImage(): Promise<void> {
   if (!editable.value || form.images.length >= 15) return;
-  if (url.length > 512 || !IMAGE_URL.test(url)) {
-    ElMessage.error(t("productLinks.invalidImage"));
-    return;
+  const result = await ElMessageBox.prompt(
+    t("productLinks.imageAddress"),
+    t("productLinks.addImage"),
+    {
+      confirmButtonText: t("productLinks.addImage"),
+      cancelButtonText: t("common.cancel"),
+      inputValidator: value =>
+        (value.trim().length <= 512 && IMAGE_URL.test(value.trim())) ||
+        t("productLinks.invalidImage")
+    }
+  ).catch(() => null);
+  if (result && editable.value && form.images.length < 15) {
+    form.images.push(result.value.trim());
   }
-  form.images.push(url);
-  imageAddress.value = "";
 }
 
 async function refreshBaseline(): Promise<void> {
@@ -336,7 +341,7 @@ onMounted(loadDetail);
             </el-form-item>
             <el-form-item :label="t('productLinks.productImages')">
               <div v-loading="remoteLoading" class="source-gallery">
-                <div v-for="(url, index) in gallery" :key="index">
+                <div v-for="(url, index) in gallery" :key="index" class="source-gallery__tile">
                   <el-image
                     :src="url"
                     :preview-src-list="gallery"
@@ -344,31 +349,29 @@ onMounted(loadDetail);
                     preview-teleported
                     fit="cover"
                   />
-                  <el-button
+                  <button
                     v-if="ready"
-                    link
-                    type="danger"
+                    type="button"
+                    class="source-gallery__remove"
+                    :aria-label="t('productLinks.removeImage', { position: index + 1 })"
                     :disabled="!editable"
                     @click="form.images.splice(index, 1)"
                   >
-                    {{ t("common.delete") }}
-                  </el-button>
+                    <el-icon><Close /></el-icon>
+                  </button>
                 </div>
-                <span v-if="!remoteLoading && !gallery.length">—</span>
-              </div>
-              <el-input
-                v-if="ready && form.images.length < 15"
-                v-model="imageAddress"
-                :disabled="!editable"
-                :placeholder="t('productLinks.imageAddress')"
-                maxlength="512"
-              >
-                <template #append
-                  ><el-button :disabled="!editable || !imageAddress.trim()" @click="addImage">{{
-                    t("productLinks.addImage")
-                  }}</el-button></template
+                <button
+                  v-if="ready && form.images.length < 15"
+                  type="button"
+                  class="source-gallery__add"
+                  :aria-label="t('productLinks.addImage')"
+                  :disabled="!editable"
+                  @click="addImage"
                 >
-              </el-input>
+                  <el-icon><Plus /></el-icon>
+                </button>
+                <span v-else-if="!remoteLoading && !gallery.length">—</span>
+              </div>
               <div class="gallery-hint">{{ t("productLinks.galleryHint") }}</div>
             </el-form-item>
             <el-form-item :label="t('productLinks.title')" prop="name" :error="fieldErrors.name">
@@ -698,15 +701,63 @@ onMounted(loadDetail);
 }
 .source-gallery {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
-  overflow-x: auto;
   width: 100%;
 }
-.source-gallery :deep(.el-image) {
+.source-gallery__tile {
+  position: relative;
+  display: flex;
+}
+.source-gallery :deep(.el-image),
+.source-gallery__add {
   width: 88px;
   height: 88px;
-  flex: none;
   border-radius: var(--tcrm-radius-tag);
+}
+.source-gallery__add,
+.source-gallery__remove {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.source-gallery__add {
+  border: 1px dashed var(--el-border-color);
+  background: var(--el-fill-color-blank);
+  color: var(--el-text-color-secondary);
+  font-size: 24px;
+}
+.source-gallery__add:hover:not(:disabled) {
+  border-color: var(--el-color-primary);
+  color: var(--el-color-primary);
+}
+.source-gallery__remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 70%);
+  color: white;
+  opacity: 0;
+  pointer-events: none;
+}
+.source-gallery__tile:hover .source-gallery__remove,
+.source-gallery__tile:focus-within .source-gallery__remove {
+  opacity: 1;
+  pointer-events: auto;
+}
+.source-gallery button:disabled {
+  cursor: default;
+}
+@media (hover: none) {
+  .source-gallery__remove {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .variant-image {
   width: 48px;

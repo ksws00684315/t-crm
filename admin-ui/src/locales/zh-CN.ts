@@ -801,6 +801,7 @@ const zhCN = {
     syncBaseline: "同步基线",
     refreshForEdit: "从微店读取后编辑",
     imageAddress: "输入 HTTPS 图片地址",
+    removeImage: "删除第 {position} 张图片",
     addImage: "添加图片",
     invalidImage: "请输入有效的 HTTPS 图片地址",
     invalidImageCount: "请保留 1–15 张商品图片",

@@ -1,4 +1,4 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import ElementPlus, { ElMessageBox } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { KeepAlive, h, type VNode } from "vue";
@@ -140,11 +140,15 @@ describe("Link management", () => {
   });
 
   it("saves the edited title, ordered gallery and SKU price and stock with the current revision", async () => {
+    const originalImages = [
+      "https://example.com/source.png",
+      ...Array.from({ length: 13 }, (_, i) => `https://example.com/image-${i}.png`)
+    ];
     vi.mocked(getSourceProduct).mockResolvedValue({
       ...product,
       remoteLoaded: true,
       revision: "9",
-      images: ["https://example.com/source.png"],
+      images: originalImages,
       skus: [
         {
           id: "5",
@@ -167,13 +171,18 @@ describe("Link management", () => {
     );
     expect(page.get("textarea").attributes("maxlength")).toBe("100");
     await page.get("textarea").setValue(" 新标题 ");
-    await page
-      .get('input[placeholder="输入 HTTPS 图片地址"]')
-      .setValue("https://example.com/new.png");
-    await page
-      .findAll("button")
-      .find(button => button.text() === "添加图片")
-      ?.trigger("click");
+    async function addGalleryImage() {
+      await page.get(".source-gallery__add").trigger("click");
+      await flushPromises();
+      const dialog = new DOMWrapper(document.body).get(".el-message-box");
+      await dialog.get("input").setValue("https://example.com/new.png");
+      await dialog.get(".el-message-box__btns .el-button--primary").trigger("click");
+      await flushPromises();
+    }
+    await addGalleryImage();
+    expect(page.find(".source-gallery__add").exists()).toBe(false);
+    await page.findAll(".source-gallery__remove")[13].trigger("click");
+    expect(page.find(".source-gallery__add").exists()).toBe(true);
     const skuTable = page.get(".el-table");
     await skuTable.get('input[inputmode="decimal"]').setValue("79.50");
     await skuTable.get('input[role="spinbutton"]').setValue("100");
@@ -186,7 +195,7 @@ describe("Link management", () => {
       name: "新标题",
       category: null,
       rate: null,
-      images: ["https://example.com/source.png", "https://example.com/new.png"],
+      images: [...originalImages.slice(0, -1), "https://example.com/new.png"],
       price: "79.50",
       stock: null,
       skus: [{ id: "5", price: "79.50", stock: 100 }],

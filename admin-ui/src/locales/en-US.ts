@@ -855,6 +855,7 @@ const enUS: MessageSchema = {
     syncBaseline: "Sync baseline",
     refreshForEdit: "Load from Weidian to edit",
     imageAddress: "Enter an HTTPS image URL",
+    removeImage: "Remove image {position}",
     addImage: "Add image",
     invalidImage: "Enter a valid HTTPS image URL",
     invalidImageCount: "Keep 1–15 product images",
