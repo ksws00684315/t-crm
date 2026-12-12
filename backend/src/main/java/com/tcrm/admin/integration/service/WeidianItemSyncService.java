@@ -158,6 +158,18 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   @Override
+  public boolean retryable(RuntimeException failure) {
+    if (failure instanceof WeidianApiException api) {
+      return api.retryable();
+    }
+    if (failure instanceof WeidianTransportException transport) {
+      return transport.retryable();
+    }
+    return failure instanceof BusinessException be
+        && be.getErrorCode() == ErrorCode.WEIDIAN_RATE_LIMITED;
+  }
+
+  @Override
   public void updateStock(long shopId, String weidianItemId, int stock) {
     if (stock < 0) {
       throw new IllegalArgumentException("stock must not be negative");

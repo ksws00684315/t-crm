@@ -1,0 +1,317 @@
+package com.tcrm.admin.product.service;
+
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
+import com.tcrm.admin.product.model.ProductDO;
+import com.tcrm.admin.product.model.ProductSkuDO;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The synchronised fields as stored and compared (ADR-041 §3, §6). The baseline written by a
+ * refresh and by a successful source push is the same object, so a later comparison sees only
+ * changes made in Weidian. A field Weidian did not return is left out instead of being compared
+ * (ADR-041 §9 row 3): an incomplete read must not look like a change.
+ */
+final class ProductSyncSnapshots {
+  static final String NAME = "name";
+  static final String IMAGES = "images";
+  static final String PRICE = "price";
+  static final String STOCK = "stock";
+  static final String STATUS = "status";
+  static final String SKUS = "skus";
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final TypeReference<List<String>> IMAGE_LIST = new TypeReference<>() {};
+
+  private ProductSyncSnapshots() {}
+
+  /** One synchronised model inside the baseline; {@code attrKey} is the matching key (§5.2). */
+  record SkuSnapshot(
+      String attrKey, List<ProductSkuDTO.AttrValue> attrValues, String price, Integer stock) {}
+
+  /** Image list of the read item; an unreadable list is empty, the same rule as a refresh. */
+  static List<String> images(RemoteItem remote) {
+    return remote.images() == null ? List.of() : remote.images();
+  }
+
+  /** Effective image list of the product: the stored array, or the cover when it was never read. */
+  static List<String> images(ProductDO product) {
+    List<String> stored =
+        product.getImages() == null || product.getImages().isBlank()
+            ? List.of()
+            : JSON.readValue(product.getImages(), IMAGE_LIST);
+    if (!stored.isEmpty() || product.getImageUrl() == null) {
+      return stored;
+    }
+    return List.of(product.getImageUrl());
+  }
+
+  /** Item-level price, or the lowest SKU price, the same rule as {@code WeidianItemCopyService}. */
+  static BigDecimal effectivePrice(RemoteItem remote) {
+    if (remote.price() != null) {
+      return remote.price();
+    }
+    List<RemoteSku> skus = remote.skus();
+    if (skus == null) {
+      return null;
+    }
+    BigDecimal lowest = null;
+    for (RemoteSku sku : skus) {
+      if (sku.price() != null && (lowest == null || sku.price().compareTo(lowest) < 0)) {
+        lowest = sku.price();
+      }
+    }
+    return lowest;
+  }
+
+  /**
+   * Item-level stock of a product without SKUs. A product with SKUs keeps the stock on its SKU
+   * rows, and an unreadable SKU list yields null.
+   */
+  static Integer effectiveStock(RemoteItem remote) {
+    List<RemoteSku> skus = remote.skus();
+    if (skus == null) {
+      return null;
+    }
+    return skus.isEmpty() ? remote.stock() : null;
+  }
+
+  /** 1 for on sale, 0 otherwise, null when Weidian did not return a status. */
+  static Integer status(RemoteItem remote) {
+    return remote.onSale() == null ? null : remote.onSale() ? 1 : 0;
+  }
+
+  /** True when every read model can be keyed and carries a price and a stock. */
+  static boolean complete(List<RemoteSku> remoteSkus) {
+    if (remoteSkus == null) {
+      return false;
+    }
+    for (RemoteSku sku : remoteSkus) {
+      if (!storable(sku) || sku.price() == null || sku.stock() == null) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Baseline entries of the models that were read. Null when the list cannot be trusted: Weidian
+   * did not return it, or a combination cannot be keyed. A SKU whose price or stock was not read
+   * takes the kept row's values when the row is known; without it the entry is left out, the same
+   * rule task 168 applies to the product rows.
+   */
+  static List<SkuSnapshot> skuSnapshots(List<RemoteSku> remoteSkus, List<ProductSkuDO> existing) {
+    if (remoteSkus == null) {
+      return null;
+    }
+    Map<String, ProductSkuDO> byKey = new HashMap<>();
+    for (ProductSkuDO row : existing) {
+      byKey.putIfAbsent(row.getAttrKey(), row);
+    }
+    List<SkuSnapshot> snapshots = new ArrayList<>();
+    for (RemoteSku sku : remoteSkus) {
+      if (!storable(sku)) {
+        return null;
+      }
+      String key = ProductSkuKey.of(sku.attributes());
+      BigDecimal price = sku.price();
+      Integer stock = sku.stock();
+      if (price == null || stock == null) {
+        ProductSkuDO kept = byKey.get(key);
+        if (kept == null) {
+          continue;
+        }
+        price = kept.getPrice();
+        stock = kept.getStock();
+      }
+      snapshots.add(
+          new SkuSnapshot(
+              key,
+              ProductSkuKey.attrValues(sku.attributes()),
+              ProductRules.priceText(price),
+              stock));
+    }
+    return snapshots;
+  }
+
+  /** The baseline object exactly as confirmed from Weidian, resolving kept model values. */
+  static String of(RemoteItem remote, List<ProductSkuDO> existing) {
+    Map<String, Object> snapshot = new LinkedHashMap<>();
+    snapshot.put(NAME, remote.name());
+    snapshot.put(IMAGES, images(remote));
+    snapshot.put(PRICE, ProductRules.priceText(effectivePrice(remote)));
+    snapshot.put(STOCK, effectiveStock(remote));
+    snapshot.put(STATUS, status(remote));
+    List<SkuSnapshot> skus = skuSnapshots(remote.skus(), existing);
+    if (skus != null) {
+      snapshot.put(SKUS, skus);
+    }
+    return JSON.writeValueAsString(snapshot);
+  }
+
+  /** True when the read values the baseline holds are unchanged; absent fields are not compared. */
+  static boolean matchesBaseline(String baselineJson, RemoteItem remote) {
+    if (baselineJson == null || baselineJson.isBlank()) {
+      return true;
+    }
+    JsonNode baseline = JSON.readTree(baselineJson);
+    if (baseline.hasNonNull(NAME) && !baseline.get(NAME).asText().equals(remote.name())) {
+      return false;
+    }
+    if (baseline.has(IMAGES) && baseline.get(IMAGES).isArray()) {
+      List<String> read = new ArrayList<>();
+      baseline.get(IMAGES).forEach(node -> read.add(node.asText()));
+      if (!read.equals(images(remote))) {
+        return false;
+      }
+    }
+    if (baseline.has(PRICE)) {
+      String read = ProductRules.priceText(effectivePrice(remote));
+      String stored = baseline.get(PRICE).isNull() ? null : baseline.get(PRICE).asText();
+      if (!java.util.Objects.equals(stored, read)) {
+        return false;
+      }
+    }
+    if (baseline.has(STOCK)) {
+      JsonNode node = baseline.get(STOCK);
+      Integer read = effectiveStock(remote);
+      if (node.isNull() ? read != null : read == null || node.asInt() != read) {
+        return false;
+      }
+    }
+    if (baseline.has(STATUS)) {
+      JsonNode node = baseline.get(STATUS);
+      Integer read = status(remote);
+      if (node.isNull() ? read != null : read == null || node.asInt() != read) {
+        return false;
+      }
+    }
+    if (baseline.has(SKUS) && complete(remote.skus())) {
+      List<SkuSnapshot> read = skuSnapshots(remote.skus(), List.of());
+      // An incomplete SKU read cannot prove a change; the model dimension stays out (ADR-041 §9 3).
+      if (read != null && !sameSkus(baseline.get(SKUS), read)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * True when the system rows differ from the read item on a synchronised field. Used by a refresh
+   * to decide whether the copies need a task; a field the read does not carry is not compared.
+   */
+  static boolean differsFromSystem(ProductDO product, List<ProductSkuDO> skus, RemoteItem remote) {
+    if (remote.name() != null
+        && !remote.name().isBlank()
+        && !remote.name().strip().equals(product.getName())) {
+      return true;
+    }
+    if (remote.images() != null
+        && !images(remote).isEmpty()
+        && !images(remote).equals(images(product))) {
+      return true;
+    }
+    BigDecimal price = effectivePrice(remote);
+    if (price != null && (product.getPrice() == null || price.compareTo(product.getPrice()) != 0)) {
+      return true;
+    }
+    Integer status = status(remote);
+    if (status != null && !status.equals(product.getStatus())) {
+      return true;
+    }
+    List<RemoteSku> remoteSkus = remote.skus();
+    if (remoteSkus == null) {
+      return false;
+    }
+    if (remoteSkus.isEmpty()) {
+      Integer stock = effectiveStock(remote);
+      if (stock != null && !stock.equals(product.getStock())) {
+        return true;
+      }
+      return !skus.isEmpty();
+    }
+    if (!complete(remoteSkus)) {
+      return false;
+    }
+    List<SkuSnapshot> read = skuSnapshots(remoteSkus, List.of());
+    if (read == null) {
+      return false;
+    }
+    if (read.size() != skus.size()) {
+      return true;
+    }
+    Map<String, SkuSnapshot> byKey = new HashMap<>();
+    for (SkuSnapshot snapshot : read) {
+      byKey.put(snapshot.attrKey(), snapshot);
+    }
+    for (ProductSkuDO row : skus) {
+      SkuSnapshot snapshot = byKey.remove(row.getAttrKey());
+      if (snapshot == null
+          || !snapshot.price().equals(ProductRules.priceText(row.getPrice()))
+          || !snapshot.stock().equals(row.getStock())) {
+        return true;
+      }
+    }
+    return !byKey.isEmpty();
+  }
+
+  private static boolean sameSkus(JsonNode baseline, List<SkuSnapshot> read) {
+    if (!baseline.isArray()) {
+      return true;
+    }
+    Map<String, String[]> stored = new HashMap<>();
+    for (JsonNode node : baseline) {
+      stored.put(
+          node.path("attrKey").asText(),
+          new String[] {
+            node.path("price").isNull() ? null : node.path("price").asText(),
+            node.path("stock").isNull() ? null : node.path("stock").asText()
+          });
+    }
+    if (stored.size() != read.size()) {
+      return false;
+    }
+    for (SkuSnapshot snapshot : read) {
+      String[] values = stored.remove(snapshot.attrKey());
+      if (values == null
+          || !java.util.Objects.equals(values[0], snapshot.price())
+          || !java.util.Objects.equals(
+              values[1], snapshot.stock() == null ? null : snapshot.stock().toString())) {
+        return false;
+      }
+    }
+    return stored.isEmpty();
+  }
+
+  /**
+   * True when the combination can be keyed and stored exactly as read: every attribute id resolved
+   * to one non-blank name and one non-blank value, and the key fits the column.
+   */
+  static boolean storable(RemoteSku sku) {
+    if (sku.attributeIds() == null
+        || sku.attributes() == null
+        || sku.attributes().size() != sku.attributeIds().size()) {
+      return false;
+    }
+    for (ItemAttribute attribute : sku.attributes()) {
+      if (attribute == null
+          || attribute.name() == null
+          || attribute.name().isBlank()
+          || attribute.value() == null
+          || attribute.value().isBlank()) {
+        return false;
+      }
+    }
+    String key = ProductSkuKey.of(sku.attributes());
+    return !key.isEmpty() && key.length() <= ProductSkuKey.MAX_LENGTH;
+  }
+}

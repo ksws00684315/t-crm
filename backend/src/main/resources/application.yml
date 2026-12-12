@@ -136,6 +136,10 @@ crm:
     worker-queue: 200
     claim-lease-seconds: 300
     stale-scan-ms: 300000
+  product-sync:
+    worker-threads: 2
+    worker-queue: 200
+    claim-lease-seconds: 300
   product-links:
     ip-rate-per-minute: 120
     convert-token-rate-per-minute: 10

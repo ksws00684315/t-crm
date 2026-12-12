@@ -19,8 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Original products (task 05 §4.2, §5). Read, edit and status each declare their own permission
- * code. Refreshing from Weidian (ADR-041 §7) reads the item and writes the system values and the
- * baseline.
+ * code. Editing, on/off sale and refreshing from Weidian (ADR-041 §4, §7) also create the sync task
+ * that pushes the values back to Weidian.
  */
 @RestController
 @RequestMapping("/admin-api/product/products")
@@ -49,7 +49,7 @@ public class ProductController {
   @SaCheckPermission("product:edit")
   @AuditLog(module = "PRODUCT", action = "Edit product")
   public R<Void> edit(@PathVariable @Min(1) Long id, @Valid @RequestBody EditProductRequest r) {
-    products.update(id, r.toCommand());
+    sync.edit(id, r.toCommand());
     return R.ok(null);
   }
 
@@ -57,7 +57,7 @@ public class ProductController {
   @SaCheckPermission("product:status")
   @AuditLog(module = "PRODUCT", action = "Change product status")
   public R<Void> status(@PathVariable @Min(1) Long id, @Valid @RequestBody ProductStatusRequest r) {
-    products.updateStatus(id, r.status());
+    sync.updateStatus(id, r.status());
     return R.ok(null);
   }
 

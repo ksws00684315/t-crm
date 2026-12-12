@@ -25,7 +25,10 @@ public record KolItemVO(
     BigDecimal payAmount,
     String status,
     String cleanupStatus,
-    Instant createTime) {
+    Instant createTime,
+    String syncStatus,
+    Instant syncedAt,
+    String syncError) {
   static KolItemVO from(KolItemView view) {
     return new KolItemVO(
         view.id(),
@@ -48,6 +51,9 @@ public record KolItemVO(
         view.payAmount(),
         view.status(),
         view.cleanupStatus(),
-        view.createTime());
+        view.createTime(),
+        view.syncStatus(),
+        view.syncedAt(),
+        view.syncError());
   }
 }

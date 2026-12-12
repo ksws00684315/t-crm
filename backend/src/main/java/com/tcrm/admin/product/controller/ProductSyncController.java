@@ -1,0 +1,87 @@
+package com.tcrm.admin.product.controller;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.tcrm.admin.product.service.ProductSyncQueryService;
+import com.tcrm.admin.product.service.ProductSyncService;
+import com.tcrm.admin.shared.AuditLog;
+import com.tcrm.admin.shared.PageResult;
+import com.tcrm.admin.shared.R;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Source-product sync (ADR-041 §6, §7; design §6.2): task history, task detail with the conflict
+ * comparison, task details, retry, manual sync and the conflict decision. Reads need {@code
+ * product:view}; every write needs {@code product:edit} and is audited.
+ */
+@RestController
+@RequestMapping("/admin-api/product")
+public class ProductSyncController {
+  private final ProductSyncService sync;
+  private final ProductSyncQueryService queries;
+
+  public ProductSyncController(ProductSyncService sync, ProductSyncQueryService queries) {
+    this.sync = sync;
+    this.queries = queries;
+  }
+
+  @GetMapping("/products/{id}/sync-tasks")
+  @SaCheckPermission("product:view")
+  public R<PageResult<SyncTaskVO>> tasks(
+      @PathVariable @Min(1) Long id, @Valid @ModelAttribute SyncTaskPageQuery query) {
+    return R.ok(
+        queries.tasks(id, query.pageOrDefault(), query.sizeOrDefault()).map(SyncTaskVO::from));
+  }
+
+  @GetMapping("/sync-tasks/{taskId}")
+  @SaCheckPermission("product:view")
+  public R<SyncTaskDetailVO> task(@PathVariable @Min(1) Long taskId) {
+    return R.ok(SyncTaskDetailVO.from(queries.task(taskId)));
+  }
+
+  @GetMapping("/sync-tasks/{taskId}/items")
+  @SaCheckPermission("product:view")
+  public R<PageResult<SyncTaskItemVO>> items(
+      @PathVariable @Min(1) Long taskId, @Valid @ModelAttribute SyncTaskItemQuery query) {
+    return R.ok(
+        queries
+            .items(taskId, query.statusFilter(), query.pageOrDefault(), query.sizeOrDefault())
+            .map(SyncTaskItemVO::from));
+  }
+
+  @PostMapping("/sync-tasks/{taskId}/retries")
+  @SaCheckPermission("product:edit")
+  @AuditLog(module = "PRODUCT", action = "Retry product sync task")
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  public R<Void> retry(@PathVariable @Min(1) Long taskId) {
+    sync.retry(taskId);
+    return R.ok(null);
+  }
+
+  @PostMapping("/products/{id}/syncs")
+  @SaCheckPermission("product:edit")
+  @AuditLog(module = "PRODUCT", action = "Sync product to Weidian")
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  public R<Void> manualSync(@PathVariable @Min(1) Long id) {
+    sync.manualSync(id);
+    return R.ok(null);
+  }
+
+  @PostMapping("/products/{id}/sync-conflict/resolutions")
+  @SaCheckPermission("product:edit")
+  @AuditLog(module = "PRODUCT", action = "Resolve product sync conflict")
+  public R<Void> resolve(
+      @PathVariable @Min(1) Long id, @Valid @RequestBody SyncConflictResolutionRequest request) {
+    sync.resolveConflict(id, request.decision());
+    return R.ok(null);
+  }
+}
