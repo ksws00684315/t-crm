@@ -1,6 +1,7 @@
 package com.tcrm.admin.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.tcrm.admin.product.api.ProductInventoryApi;
 import com.tcrm.admin.product.api.ProductStatusChangedEvent;
@@ -14,6 +15,7 @@ import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ShopDO;
+import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
@@ -30,7 +32,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 

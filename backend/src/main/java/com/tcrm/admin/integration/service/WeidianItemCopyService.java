@@ -1,5 +1,6 @@
 package com.tcrm.admin.integration.service;
 
+import static com.tcrm.admin.integration.service.WeidianItemFields.attributeIds;
 import static com.tcrm.admin.integration.service.WeidianItemFields.attributes;
 import static com.tcrm.admin.integration.service.WeidianItemFields.decimal;
 import static com.tcrm.admin.integration.service.WeidianItemFields.httpsUrl;
@@ -14,6 +15,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemResponse;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AttributeGroup;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.AttributeValue;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemDetailRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemDetailResponse;
@@ -178,7 +180,7 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
     JsonNode skuNodes = item.raw() == null ? null : item.raw().get("skus");
     if (skuNodes != null && skuNodes.isArray()) {
       for (JsonNode sku : skuNodes) {
-        List<Long> ids = attrIds(text(sku, "attr_ids"));
+        List<Long> ids = attributeIds(sku);
         String title =
             ids == null
                 ? text(sku, "sku_name")
