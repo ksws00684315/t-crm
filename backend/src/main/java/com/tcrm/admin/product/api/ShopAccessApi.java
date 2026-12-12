@@ -20,8 +20,12 @@ public interface ShopAccessApi {
 
   /**
    * Returns the company of the non-deleted shop with this Weidian shop id, enabled or disabled, or
-   * {@code null} when no shop has it. Runs in system scope on purpose: the public Weidian push
-   * endpoint has no company context before this lookup (standard 06 §2, ADR-041 §5).
+   * {@code null} when no shop has it.
+   *
+   * <p>Runs in system scope on purpose: the Weidian push endpoint is public, so no company context
+   * exists before this lookup, while {@code crm_shop.weidian_shop_id} is unique across all
+   * companies (standard 06 §2, ADR-041 §5). The company is therefore derived from the shop, not the
+   * other way round; callers that already have a company use the tenant-scoped lookups above.
    */
   Long findTenantIdByWeidianShopId(String weidianShopId);
 }
