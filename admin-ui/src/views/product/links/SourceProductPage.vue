@@ -315,7 +315,9 @@ async function save(): Promise<void> {
       images: form.images,
       price: (form.skus[0]?.price ?? form.price).trim(),
       stock: form.skus.length ? null : form.stock,
-      skus: form.skus.map(({ id, price, stock }) => ({ id, price: price.trim(), stock })),
+      skus: form.skus.length
+        ? form.skus.map(({ id, price, stock }) => ({ id, price: price.trim(), stock }))
+        : undefined,
       expectedRevision
     });
     ElMessage.success(t("productLinks.saved"));
