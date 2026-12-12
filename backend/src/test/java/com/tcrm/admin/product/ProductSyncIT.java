@@ -243,6 +243,19 @@ class ProductSyncIT {
   }
 
   @Test
+  void shouldReturnWeidianFailed_whenWeidianRejectsTheRead() throws Exception {
+    long shopId = createShop("t168_接口失败店");
+    authorize(shopId);
+    long productId = insertProduct(shopId, "910007", "t168_接口失败商品", "https://img.test/a.jpg");
+    WEIDIAN.stub(
+        "vdian.item.get", "{\"status\":{\"status_code\":200056,\"status_reason\":\"rejected\"}}");
+
+    mvc.perform(post(BASE + "/" + productId + "/remote-refreshes").header(TOKEN, adminToken))
+        .andExpect(status().isBadGateway())
+        .andExpect(jsonPath("$.errorCode").value("WEIDIAN_API_FAILED"));
+  }
+
+  @Test
   void shouldRejectDisabledAndUnauthorizedShops_whenRefreshed() throws Exception {
     long shopId = createShop("t168_停用店");
     authorize(shopId);
@@ -326,6 +339,9 @@ class ProductSyncIT {
 
     mvc.perform(get(BASE).param("syncStatus", "BROKEN").header(TOKEN, adminToken))
         .andExpect(status().isBadRequest());
+    mvc.perform(get(BASE).param("syncStatus", "").header(TOKEN, adminToken))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value("7"));
   }
 
   @Test

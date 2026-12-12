@@ -211,6 +211,39 @@ class ProductSyncServiceTest {
   }
 
   @Test
+  void shouldKeepSkuRows_whenReadSkuAttributesAreIncomplete() {
+    // Weidian returned two attribute ids but only one resolved name/value (ADR-041 §9 row 3):
+    // the combination cannot be keyed, so nothing may be written or deleted.
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带型号商品",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                new RemoteSku(
+                    9001L,
+                    List.of(101L, 201L),
+                    List.of(attr("颜色", "红色")),
+                    new BigDecimal("20.00"),
+                    3)),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(skus.selectList(any()))
+        .thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色"), existingSku(12L, "尺寸:L")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+  }
+
+  @Test
   void shouldIncrementRevision_whenRefreshedAgain() {
     ProductSyncStateDO state = new ProductSyncStateDO();
     state.setId(31L);

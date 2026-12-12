@@ -17,7 +17,8 @@ public record ProductQuery(
     @Min(1) Long shopId,
     @Min(0) @Max(1) Integer status,
     @Size(max = ProductRules.MAX_CATEGORY) String category,
-    @Pattern(regexp = "NOT_TRACKED|SYNCED|PENDING|SYNCING|PARTIAL_FAILED|FAILED|CONFLICT")
+    @Pattern(
+            regexp = "\\s*(NOT_TRACKED|SYNCED|PENDING|SYNCING|PARTIAL_FAILED|FAILED|CONFLICT)?\\s*")
         String syncStatus,
     @Min(1) @Max(PageResult.MAX_PAGE) Integer page,
     @Min(1) @Max(100) Integer size) {
@@ -27,7 +28,7 @@ public record ProductQuery(
         shopId,
         status,
         category,
-        syncStatus,
+        syncStatus == null || syncStatus.isBlank() ? null : syncStatus.strip(),
         page == null ? 1 : page,
         size == null ? 20 : size);
   }

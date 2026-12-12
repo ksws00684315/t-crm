@@ -207,6 +207,10 @@ public class ProductSyncService {
    * Replaces the SKU rows of the product with the read ones, matched by {@code attr_key}. A SKU
    * whose combination cannot be keyed or stored, or whose price/stock was not read, is left out:
    * its existing row stays as it was rather than being deleted or written with invented values.
+   *
+   * <p>When any read SKU cannot be keyed because Weidian did not return every attribute of its
+   * combination (ADR-041 §9 row 3), the read result is incomplete and nothing is deleted: a
+   * truncated key would otherwise delete the real rows and write incomplete ones.
    */
   private void replaceSkus(ProductDO product, List<RemoteSku> remoteSkus, Instant now) {
     List<ProductSkuDO> existing =
@@ -217,10 +221,12 @@ public class ProductSyncService {
       byKey.putIfAbsent(row.getAttrKey(), row);
     }
     Set<String> seen = new HashSet<>();
+    boolean complete = true;
     int sort = 0;
     for (RemoteSku sku : remoteSkus) {
       String key = ProductSkuKey.of(sku.attributes());
-      if (key.isEmpty() || key.length() > ProductSkuKey.MAX_LENGTH) {
+      if (key.isEmpty() || key.length() > ProductSkuKey.MAX_LENGTH || !resolved(sku)) {
+        complete = false;
         continue;
       }
       seen.add(key);
@@ -251,11 +257,21 @@ public class ProductSyncService {
       }
       sort++;
     }
+    if (!complete) {
+      return;
+    }
     for (ProductSkuDO row : existing) {
       if (!seen.contains(row.getAttrKey())) {
         skus.deleteById(row.getId());
       }
     }
+  }
+
+  /** True when every attribute id of the combination resolved to a name and value. */
+  private static boolean resolved(RemoteSku sku) {
+    return sku.attributeIds() != null
+        && sku.attributes() != null
+        && sku.attributes().size() == sku.attributeIds().size();
   }
 
   /**
