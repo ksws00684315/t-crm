@@ -19,7 +19,8 @@ import java.util.List;
  * Edit request (ADR-041 §4 step 2): {@code expectedRevision} guards the revision, {@code images} is
  * the complete ordered list and its first element becomes the cover. {@code imageUrl} stays for
  * compatibility and is ignored when {@code images} is sent. {@code stock} is required for a product
- * without SKUs; {@code skus} is the task-170 model edit and is refused by this round.
+ * without SKUs. A product with SKUs sends every model in {@code skus} (task 170); its item-level
+ * {@code price} is derived from the lowest model price.
  */
 public record EditProductRequest(
     @NotBlank @Size(max = ProductRules.MAX_NAME) String name,
@@ -38,7 +39,10 @@ public record EditProductRequest(
     @NotNull @Min(0) Long expectedRevision) {
 
   /** New price and stock of one existing model (task 170). */
-  public record SkuEditRequest(@NotNull Long id, BigDecimal price, @Min(0) Integer stock) {}
+  public record SkuEditRequest(
+      @NotNull Long id,
+      @NotNull @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal price,
+      @NotNull @Min(0) Integer stock) {}
 
   EditProductCommand toCommand() {
     return new EditProductCommand(

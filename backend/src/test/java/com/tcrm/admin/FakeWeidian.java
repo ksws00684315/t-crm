@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.math.RoundingMode;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -118,9 +119,13 @@ public final class FakeWeidian {
   /**
    * Registers the {@code vdian.item.get} result (the business object, not the envelope) for one
    * item id. Registered items answer before the repeating {@code vdian.item.get} stub.
+   *
+   * @return the registered object, so a test can change its fields between calls
    */
-  public void item(String itemId, String resultJson) {
-    items.put(itemId, (ObjectNode) json.readTree(resultJson));
+  public ObjectNode item(String itemId, String resultJson) {
+    ObjectNode item = (ObjectNode) json.readTree(resultJson);
+    items.put(itemId, item);
+    return item;
   }
 
   /**
@@ -372,6 +377,7 @@ public final class FakeWeidian {
             ArrayNode imgs = item.putArray("imgs");
             param.path("imgs").forEach(image -> imgs.add(image.path("url").asText()));
           }
+          applySkuUpdates(item, param.path("skus"));
         }
         return "{\"status\":{\"status_code\":0},\"result\":{}}";
       }
@@ -385,11 +391,99 @@ public final class FakeWeidian {
         // doc 108 answers with no result on success.
         return "{\"status\":{\"status_code\":0}}";
       }
+      case "vdian.item.sku.add" -> {
+        ObjectNode item = items.get(param.path("itemid").asText());
+        if (item != null) {
+          ArrayNode skus =
+              item.path("skus").isArray() ? (ArrayNode) item.get("skus") : item.putArray("skus");
+          for (JsonNode added : param.path("skus")) {
+            ObjectNode sku = skus.addObject();
+            sku.put("id", nextSkuId(skus));
+            sku.put("attr_ids", attrIds(added.path("attr_ids")));
+            sku.put("price", added.path("price").asText());
+            sku.put("stock", added.path("stock").asInt());
+          }
+        }
+        return "{\"status\":{\"status_code\":0},\"result\":{}}";
+      }
+      case "vdian.item.sku.delete" -> {
+        ObjectNode item = items.get(param.path("itemid").asText());
+        if (item != null && item.path("skus").isArray()) {
+          Set<String> removed = ConcurrentHashMap.newKeySet();
+          param.path("skus").forEach(id -> removed.add(id.asText()));
+          ArrayNode kept = json.createArrayNode();
+          for (JsonNode sku : item.path("skus")) {
+            String id = sku.path("id").asText();
+            if (!removed.contains(id)) {
+              kept.add(sku);
+            }
+          }
+          item.set("skus", kept);
+        }
+        return "{\"status\":{\"status_code\":0},\"result\":{}}";
+      }
       default -> {
         unexpected.add(method);
         return ERROR;
       }
     }
+  }
+
+  /** Applies the update's per-SKU price and stock by SKU id, the way vdian.item.update does. */
+  private static void applySkuUpdates(ObjectNode item, JsonNode values) {
+    if (!values.isArray() || !item.path("skus").isArray()) {
+      return;
+    }
+    java.util.Map<String, JsonNode> byId = new java.util.HashMap<>();
+    for (JsonNode sku : item.path("skus")) {
+      byId.put(sku.path("id").asText(), sku);
+    }
+    for (JsonNode value : values) {
+      JsonNode sku = byId.get(value.path("skuId").asText());
+      if (sku == null || !(sku instanceof ObjectNode node)) {
+        continue;
+      }
+      if (value.hasNonNull("price")) {
+        // Money is two decimals on both sides; a request number may have lost its trailing zeros.
+        node.put(
+            "price",
+            value.get("price").decimalValue().setScale(2, RoundingMode.HALF_UP).toPlainString());
+      }
+      if (value.hasNonNull("stock")) {
+        node.put("stock", value.get("stock").asInt());
+      }
+      if (value.path("attrIds").isArray()) {
+        node.put("attr_ids", attrIds(value.path("attrIds")));
+      }
+    }
+  }
+
+  private static String attrIds(JsonNode ids) {
+    if (!ids.isArray()) {
+      return "";
+    }
+    StringBuilder out = new StringBuilder();
+    for (JsonNode id : ids) {
+      if (!out.isEmpty()) {
+        out.append('-');
+      }
+      out.append(id.asText());
+    }
+    return out.toString();
+  }
+
+  /** A fresh SKU id above every registered one, like Weidian's own numbering. */
+  private static Long nextSkuId(ArrayNode skus) {
+    long highest = 0;
+    for (JsonNode sku : skus) {
+      try {
+        highest = Math.max(highest, Long.parseLong(sku.path("id").asText("0")));
+      } catch (NumberFormatException e) {
+        // A non-numeric id cannot be compared; keep looking.
+        continue;
+      }
+    }
+    return highest + 1;
   }
 
   private String poll(String key) {

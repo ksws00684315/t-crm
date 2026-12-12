@@ -4,9 +4,12 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.SkuAddition;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.SkuValue;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
@@ -24,9 +27,15 @@ import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.TenantScope;
 import com.tcrm.admin.system.api.EnabledTenantApi;
 import jakarta.annotation.PreDestroy;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -37,6 +46,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,6 +83,8 @@ public class ProductSyncWorker implements ApplicationRunner {
   static final String COPY_GONE = "副本已失效，不再同步";
   static final String SOURCE_FAILED = "源商品同步失败，未处理";
   static final String UNKNOWN_FAILURE = "同步失败，请稍后重试";
+  static final String SKU_STRUCTURE_UNSUPPORTED = "型号结构不一致，需要人工处理";
+  private static final String UNMATCHED_MODEL = "无法对应的型号";
 
   private final ProductSyncTaskMapper tasks;
   private final ProductSyncTaskItemMapper items;
@@ -309,7 +321,7 @@ public class ProductSyncWorker implements ApplicationRunner {
         conflict(task, product, state, source, remote);
         return Outcome.STOP;
       }
-      push(product, remote);
+      pushSource(product, remote);
       // A successful source push re-reads the item and refreshes the baseline (ADR-041 §4 step 6).
       String baseline = null;
       try {
@@ -322,7 +334,7 @@ public class ProductSyncWorker implements ApplicationRunner {
       } catch (RuntimeException e) {
         LOG.warn("Source item {} pushed but its baseline re-read failed", source.getId());
       }
-      recordSuccess(source, pushedRevision, baseline);
+      recordSuccess(source, pushedRevision, baseline, null);
       return Outcome.OK;
     } catch (RuntimeException e) {
       return failure(source, e, true);
@@ -347,8 +359,8 @@ public class ProductSyncWorker implements ApplicationRunner {
       // Read the revision right before the push, so an edit made while pushing stays behind.
       ProductSyncStateDO before = state(product.getId());
       Long pushedRevision = before == null ? null : before.getRevision();
-      push(product, remote);
-      recordSuccess(copy, pushedRevision, null);
+      String remark = pushCopy(product, remote);
+      recordSuccess(copy, pushedRevision, null, remark);
       return Outcome.OK;
     } catch (RuntimeException e) {
       return failure(copy, e, false);
@@ -356,11 +368,50 @@ public class ProductSyncWorker implements ApplicationRunner {
   }
 
   /**
-   * Builds the update from the read item with the synchronised fields replaced by the system values
-   * (ADR-041 §4 step 4). Items without SKUs get the extra stock call; a product with SKUs keeps the
-   * model prices and stocks of the target (task 170 owns model edits).
+   * Pushes the source item (ADR-041 §4 step 4). The update carries every current model of the read
+   * item; the models the system knows are matched by attribute combination and take the system
+   * price and stock. Only a product without models gets the extra item-level stock call.
    */
-  private void push(ProductDO product, RemoteItem remote) {
+  private void pushSource(ProductDO product, RemoteItem remote) {
+    List<ProductSkuDO> rows = skuRows(product.getId());
+    List<SkuValue> skus = skuValues(rows, remote.skus());
+    weidian.update(remote, values(product, rows, skus));
+    if (rows.isEmpty()
+        && remote.skus() != null
+        && remote.skus().isEmpty()
+        && product.getStock() != null) {
+      weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
+    }
+  }
+
+  /**
+   * Pushes one copy and reconciles its model structure with the system (ADR-041 §4 "型号对应"): matched
+   * models take the system price and stock, models only the source has are added with the copy's
+   * own attribute ids, and models only the copy has are deleted. A model whose attributes cannot be
+   * keyed is left untouched and named in the detail's remark; a Weidian refusal of an add or delete
+   * fails the detail with a reason that says the structure needs manual work.
+   */
+  private String pushCopy(ProductDO product, RemoteItem remote) {
+    List<ProductSkuDO> rows = skuRows(product.getId());
+    // A read without a model list is not "the copy has no models": reconcile nothing (task 168).
+    SkuPlan plan = skuPlan(rows, remote.skus());
+    weidian.update(remote, values(product, rows, plan.values()));
+    for (SkuAddition addition : plan.additions()) {
+      changeSku(() -> weidian.addSku(remote, addition));
+    }
+    for (Long skuId : plan.deletions()) {
+      changeSku(() -> weidian.deleteSku(remote.shopId(), remote.itemId(), skuId));
+    }
+    if (rows.isEmpty()
+        && remote.skus() != null
+        && remote.skus().isEmpty()
+        && product.getStock() != null) {
+      weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
+    }
+    return plan.remark();
+  }
+
+  private ItemValues values(ProductDO product, List<ProductSkuDO> rows, List<SkuValue> skus) {
     List<String> images = ProductSyncSnapshots.images(product);
     if (images.isEmpty()) {
       throw new IllegalStateException(IMAGE_MISSING);
@@ -368,20 +419,142 @@ public class ProductSyncWorker implements ApplicationRunner {
     if (product.getName() == null || product.getName().isBlank()) {
       throw new IllegalStateException("商品名称为空，无法同步到微店");
     }
-    boolean skuProduct = !skuRows(product.getId()).isEmpty();
-    List<RemoteSku> remoteSkus = remote.skus();
-    ItemValues values =
-        new ItemValues(
-            product.getName(),
-            images,
-            skuProduct ? remote.price() : product.getPrice(),
-            product.getStatus() != null && product.getStatus() == 1,
-            List.of());
-    weidian.update(remote, values);
-    if (!skuProduct && remoteSkus != null && remoteSkus.isEmpty() && product.getStock() != null) {
-      weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
+    boolean skuProduct = !rows.isEmpty();
+    return new ItemValues(
+        product.getName(),
+        images,
+        skuProduct ? lowestSkuPrice(rows) : product.getPrice(),
+        product.getStatus() != null && product.getStatus() == 1,
+        skus);
+  }
+
+  /** The item-level price of a product with models is the lowest model price (ADR-041 §1). */
+  private static BigDecimal lowestSkuPrice(List<ProductSkuDO> rows) {
+    return rows.stream().map(ProductSkuDO::getPrice).min(Comparator.naturalOrder()).orElseThrow();
+  }
+
+  /** System price and stock of every model that the read target also has, by composition. */
+  private static List<SkuValue> skuValues(List<ProductSkuDO> rows, List<RemoteSku> remoteSkus) {
+    if (rows.isEmpty() || remoteSkus == null) {
+      return List.of();
+    }
+    Map<String, RemoteSku> byKey = remoteByKey(remoteSkus);
+    List<SkuValue> values = new ArrayList<>();
+    for (ProductSkuDO row : rows) {
+      RemoteSku match = byKey.get(row.getAttrKey());
+      if (match != null && match.skuId() != null) {
+        values.add(new SkuValue(match.skuId(), row.getPrice(), row.getStock()));
+      }
+    }
+    return values;
+  }
+
+  /** Read models that can be named by attribute combination; unkeyable ones are left out. */
+  private static Map<String, RemoteSku> remoteByKey(List<RemoteSku> remoteSkus) {
+    Map<String, RemoteSku> byKey = new LinkedHashMap<>();
+    for (RemoteSku sku : remoteSkus) {
+      if (!ProductSyncSnapshots.storable(sku)) {
+        continue;
+      }
+      byKey.putIfAbsent(ProductSkuKey.of(sku.attributes()), sku);
+    }
+    return byKey;
+  }
+
+  /**
+   * The copy changes of one round. A read without a model list reconciles nothing (ADR-041 §9 row
+   * 3); a combination Weidian returned twice is ambiguous and is left untouched.
+   */
+  private static SkuPlan skuPlan(List<ProductSkuDO> rows, List<RemoteSku> remoteSkus) {
+    List<SkuValue> values = new ArrayList<>();
+    List<SkuAddition> additions = new ArrayList<>();
+    List<Long> deletions = new ArrayList<>();
+    List<String> notes = new ArrayList<>();
+    if (remoteSkus == null) {
+      return new SkuPlan(values, additions, deletions, null);
+    }
+    Map<String, RemoteSku> byKey = new LinkedHashMap<>();
+    Set<String> ambiguous = new HashSet<>();
+    for (RemoteSku sku : remoteSkus) {
+      if (!ProductSyncSnapshots.storable(sku)) {
+        notes.add(UNMATCHED_MODEL + "（微店属性不完整）：" + describe(sku));
+        continue;
+      }
+      String key = ProductSkuKey.of(sku.attributes());
+      if (byKey.putIfAbsent(key, sku) != null) {
+        ambiguous.add(key);
+        notes.add(UNMATCHED_MODEL + "（微店有两个型号属性组合相同）：" + key);
+      }
+    }
+    Set<String> systemKeys = new HashSet<>();
+    for (ProductSkuDO row : rows) {
+      systemKeys.add(row.getAttrKey());
+      if (ambiguous.contains(row.getAttrKey())) {
+        continue;
+      }
+      RemoteSku match = byKey.get(row.getAttrKey());
+      if (match != null) {
+        if (match.skuId() == null) {
+          notes.add(UNMATCHED_MODEL + "（微店缺少型号 ID，无法更新）：" + row.getAttrKey());
+        } else {
+          values.add(new SkuValue(match.skuId(), row.getPrice(), row.getStock()));
+        }
+        continue;
+      }
+      List<ItemAttribute> attributes = ProductSkuKey.attributes(row.getAttrValues());
+      if (attributes.isEmpty()) {
+        notes.add(UNMATCHED_MODEL + "（系统型号属性不完整，无法新增）：" + row.getAttrKey());
+      } else {
+        additions.add(new SkuAddition(attributes, row.getPrice(), row.getStock()));
+      }
+    }
+    for (RemoteSku sku : remoteSkus) {
+      if (!ProductSyncSnapshots.storable(sku)) {
+        continue;
+      }
+      String key = ProductSkuKey.of(sku.attributes());
+      if (ambiguous.contains(key) || systemKeys.contains(key)) {
+        continue;
+      }
+      if (sku.skuId() == null) {
+        notes.add(UNMATCHED_MODEL + "（微店缺少型号 ID，无法删除）：" + key);
+      } else {
+        deletions.add(sku.skuId());
+      }
+    }
+    return new SkuPlan(
+        values,
+        additions,
+        deletions,
+        notes.isEmpty() ? null : ProductSyncTasks.truncate(String.join("；", notes), ERROR_MAX));
+  }
+
+  private static String describe(RemoteSku sku) {
+    if (sku.attributes() == null || sku.attributes().isEmpty()) {
+      return sku.skuId() == null ? "未知型号" : "skuId=" + sku.skuId();
+    }
+    return sku.attributes().stream()
+        .map(attribute -> attribute.name() + ":" + attribute.value())
+        .collect(Collectors.joining(","));
+  }
+
+  /**
+   * Runs one add/delete. A retryable Weidian failure is rethrown so the detail backs off; anything
+   * else becomes a failure that says the model structure needs manual work (ADR-041 §4).
+   */
+  private void changeSku(Runnable call) {
+    try {
+      call.run();
+    } catch (RuntimeException e) {
+      if (weidian.retryable(e)) {
+        throw e;
+      }
+      throw new IllegalStateException(SKU_STRUCTURE_UNSUPPORTED + "：" + message(e), e);
     }
   }
+
+  private record SkuPlan(
+      List<SkuValue> values, List<SkuAddition> additions, List<Long> deletions, String remark) {}
 
   private RemoteItem read(long shopId, String weidianItemId) {
     return weidian
@@ -431,7 +604,8 @@ public class ProductSyncWorker implements ApplicationRunner {
     LOG.info("Product {} hit a sync conflict in task {}", product.getId(), task.getId());
   }
 
-  private void recordSuccess(ProductSyncTaskItemDO item, Long revision, String baseline) {
+  private void recordSuccess(
+      ProductSyncTaskItemDO item, Long revision, String baseline, String remark) {
     Instant now = Instant.now();
     tx.executeWithoutResult(
         status -> {
@@ -446,6 +620,7 @@ public class ProductSyncWorker implements ApplicationRunner {
                   .set(ProductSyncTaskItemDO::getStatus, ProductSyncTasks.ITEM_SUCCESS)
                   .set(ProductSyncTaskItemDO::getPushedRevision, revision)
                   .set(ProductSyncTaskItemDO::getErrorMessage, null)
+                  .set(ProductSyncTaskItemDO::getRemark, remark)
                   .set(ProductSyncTaskItemDO::getFinishedAt, now)
                   .set(ProductSyncTaskItemDO::getUpdateTime, now));
           if (baseline != null) {
@@ -694,7 +869,9 @@ public class ProductSyncWorker implements ApplicationRunner {
 
   private List<ProductSkuDO> skuRows(Long productId) {
     return skus.selectList(
-        new LambdaQueryWrapper<ProductSkuDO>().eq(ProductSkuDO::getProductId, productId));
+        new LambdaQueryWrapper<ProductSkuDO>()
+            .eq(ProductSkuDO::getProductId, productId)
+            .orderByAsc(ProductSkuDO::getSort, ProductSkuDO::getId));
   }
 
   private static boolean unfinished(String status) {
