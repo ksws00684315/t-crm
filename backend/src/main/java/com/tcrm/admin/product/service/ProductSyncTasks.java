@@ -45,6 +45,7 @@ class ProductSyncTasks {
   static final String ITEM_SKIPPED = "skipped";
 
   static final String SYSTEM_EDIT = "SYSTEM_EDIT";
+  static final String WEIDIAN_CHANGE = "WEIDIAN_CHANGE";
   static final String REFRESH = "REFRESH";
   static final String MANUAL = "MANUAL";
 
@@ -322,6 +323,68 @@ class ProductSyncTasks {
     if (status.equals(TASK_COMPLETED)) {
       createForRevision(product, state, value(state.getRevision()), task.getTriggerType());
     }
+  }
+
+  /**
+   * Creates the conflict task of trigger 2 (ADR-041 §6): a Weidian change arrived while the system
+   * has unpushed edits. The task has only the source detail, which stores Weidian's current values,
+   * and the product leaves the sync flow until the operator decides. Must run under the state row
+   * lock.
+   *
+   * @param revision the product revision the conflict was detected at (the system data is
+   *     unchanged)
+   * @param weidianSnapshot Weidian's current values as the baseline object
+   */
+  Long createConflict(
+      ProductDO product,
+      ProductSyncStateDO state,
+      long revision,
+      String weidianSnapshot,
+      String reason) {
+    Instant now = Instant.now();
+    ProductSyncTaskDO task = new ProductSyncTaskDO();
+    task.setTenantId(product.getTenantId());
+    task.setProductId(product.getId());
+    task.setTriggerType(WEIDIAN_CHANGE);
+    task.setBasedOnRevision(revision);
+    task.setIncludeSource(true);
+    task.setStatus(TASK_CONFLICT);
+    task.setTotalCount(1);
+    task.setSuccessCount(0);
+    task.setFailCount(0);
+    task.setSkipCount(1);
+    task.setCreateTime(now);
+    task.setUpdateTime(now);
+    task.setStartedAt(now);
+    task.setFinishedAt(now);
+    task.setErrorMessage(truncate(reason, ERROR_MAX));
+    tasks.insert(task);
+    ProductSyncTaskItemDO source =
+        item(
+            product,
+            task.getId(),
+            SOURCE,
+            null,
+            null,
+            product.getShopId(),
+            product.getWeidianItemId(),
+            now);
+    source.setStatus(ITEM_SKIPPED);
+    source.setRemark("检测到双向冲突，未推送");
+    source.setRemoteSnapshot(weidianSnapshot);
+    source.setFinishedAt(now);
+    items.insert(source);
+    states.update(
+        null,
+        new LambdaUpdateWrapper<ProductSyncStateDO>()
+            .eq(ProductSyncStateDO::getProductId, product.getId())
+            .set(ProductSyncStateDO::getSyncStatus, CONFLICT)
+            .set(ProductSyncStateDO::getLastTaskId, task.getId())
+            .set(ProductSyncStateDO::getCopyFailed, 0)
+            .set(ProductSyncStateDO::getLastError, truncate(reason, ERROR_MAX))
+            .set(ProductSyncStateDO::getUpdateTime, now));
+    state.setSyncStatus(CONFLICT);
+    return task.getId();
   }
 
   /**
