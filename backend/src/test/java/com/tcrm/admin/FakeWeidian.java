@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -35,7 +36,11 @@ public final class FakeWeidian {
           "vdian.item.add",
           "vdian.item.delete",
           "vdian.item.saveItemDetail",
-          "weidian.item.onSale");
+          "weidian.item.onSale",
+          "vdian.item.update",
+          "vdian.item.stock.update",
+          "vdian.item.sku.add",
+          "vdian.item.sku.delete");
   private static final Set<String> SECRET_QUERY =
       Set.of(
           "code",
@@ -55,6 +60,7 @@ public final class FakeWeidian {
   private final Map<String, ConcurrentLinkedDeque<String>> once = new ConcurrentHashMap<>();
   private final List<Call> calls = new CopyOnWriteArrayList<>();
   private final Set<String> unexpected = ConcurrentHashMap.newKeySet();
+  private final Map<String, ObjectNode> items = new ConcurrentHashMap<>();
   private volatile String openid = "0";
 
   private FakeWeidian(HttpServer server, ExecutorService executor) {
@@ -96,7 +102,89 @@ public final class FakeWeidian {
     once.clear();
     calls.clear();
     unexpected.clear();
+    items.clear();
     openid = "0";
+  }
+
+  /**
+   * Registers the {@code vdian.item.get} result (the business object, not the envelope) for one
+   * item id. Registered items answer before the repeating {@code vdian.item.get} stub.
+   */
+  public void item(String itemId, String resultJson) {
+    items.put(itemId, (ObjectNode) json.readTree(resultJson));
+  }
+
+  /**
+   * Registers a no-SKU item sample and returns its mutable result, so a test can change fields
+   * between calls. Images are https and the delivery method is 快递发货.
+   */
+  public ObjectNode simpleItem(
+      String itemId, String sellerId, String name, String price, int stock, boolean onSale) {
+    ObjectNode item = json.createObjectNode();
+    item.put("itemid", itemId);
+    item.put("item_name", name);
+    item.put("seller_id", sellerId);
+    item.put("price", price);
+    item.put("stock", stock);
+    item.put("status", onSale ? "onsale" : "offsale");
+    item.putArray("imgs").add("https://wd-test.geilicdn.com/" + itemId + "-a.jpg");
+    item.putArray("itemDeliveryDTOs").addObject().put("deliveryId", 4).put("deliveryName", "快递发货");
+    item.putObject("itemTemplateInfo").put("template_id", 0).put("template_name", "默认运费模版");
+    items.put(itemId, item);
+    return item;
+  }
+
+  /**
+   * Registers an item with two specification groups ({@code 颜色} and {@code 尺寸}) and two SKUs, the
+   * read-back sample shared by the source-product sync tasks (task 166). Returns its mutable
+   * result.
+   */
+  public ObjectNode skuItem(String itemId, String sellerId) {
+    ObjectNode item = simpleItem(itemId, sellerId, "t166_带型号商品", "20.00", 7, true);
+    ArrayNode attrList = item.putArray("attrList");
+    ArrayNode colors = attrList.addObject().put("attrTitle", "颜色").putArray("attrValues");
+    colors.addObject().put("attrId", 101).put("attrValue", "红色").put("img", "");
+    colors.addObject().put("attrId", 102).put("attrValue", "蓝色").put("img", "");
+    ArrayNode sizes = attrList.addObject().put("attrTitle", "尺寸").putArray("attrValues");
+    sizes.addObject().put("attrId", 201).put("attrValue", "S").put("img", "");
+    sizes.addObject().put("attrId", 202).put("attrValue", "M").put("img", "");
+    ArrayNode skus = item.putArray("skus");
+    skus.addObject()
+        .put("id", "9001")
+        .put("attr_ids", "101-201")
+        .put("price", "20.00")
+        .put("stock", 3);
+    skus.addObject()
+        .put("id", "9002")
+        .put("attr_ids", "102-202")
+        .put("price", "25.00")
+        .put("stock", 4);
+    return item;
+  }
+
+  /** Serves {@code vdian.item.list.get} for every registered item of {@code sellerId}. */
+  public void stubItemList(String sellerId) {
+    ObjectNode result = json.createObjectNode();
+    var rows = result.putArray("items");
+    int count = 0;
+    for (ObjectNode item : items.values()) {
+      if (!sellerId.equals(item.path("seller_id").asText())) {
+        continue;
+      }
+      rows.addObject()
+          .put("itemid", item.path("itemid").asText())
+          .put("item_name", item.path("item_name").asText())
+          .put("seller_id", sellerId)
+          .put("price", item.path("price").asText())
+          .put("stock", item.path("stock").asInt())
+          .put("status", "onsale".equals(item.path("status").asText()) ? 1 : 2)
+          .put("add_time", "2026-01-01 00:00:00")
+          .put("update_time", "2026-01-01 00:00:00");
+      count++;
+    }
+    result.put("item_num", count);
+    result.put("total_num", count);
+    sticky.put("vdian.item.list.get", ok(result.toString()));
   }
 
   /** Openid returned by the token endpoint. It must equal the shop's Weidian id. */
@@ -188,7 +276,7 @@ public final class FakeWeidian {
       return apiBody(exchange);
     }
     Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
-    calls.add(new Call(path, path, safeQuery(query)));
+    calls.add(new Call(path, path, null, safeQuery(query)));
     if ("/oauth2/access_token".equals(path) || "/oauth2/refresh_token".equals(path)) {
       return token(openid);
     }
@@ -204,7 +292,13 @@ public final class FakeWeidian {
     JsonNode pub = json.readTree(fields.getOrDefault("public", "{}"));
     String method = pub.path("method").asText();
     JsonNode param = json.readTree(fields.getOrDefault("param", "{}"));
-    calls.add(new Call("/api", method, param.deepCopy()));
+    calls.add(new Call("/api", method, pub.path("version").asText(), param.deepCopy()));
+    if ("vdian.item.get".equals(method)) {
+      ObjectNode registered = items.get(param.path("itemid").asText());
+      if (registered != null) {
+        return ok(registered.toString());
+      }
+    }
     String key = TRADE.equals(method) ? TRADE + "|" + param.path("queryType").asText() : method;
     String body = poll(key);
     if (body == null) {
@@ -244,6 +338,10 @@ public final class FakeWeidian {
     return node;
   }
 
+  private static String ok(String resultJson) {
+    return "{\"status\":{\"status_code\":0},\"result\":" + resultJson + "}";
+  }
+
   private static String token(String shopOpenid) {
     return "{\"status\":{\"status_code\":0},\"result\":{"
         + "\"access_token\":\"t79-access\",\"expire_in\":14400,"
@@ -273,6 +371,9 @@ public final class FakeWeidian {
     return URLDecoder.decode(value, StandardCharsets.UTF_8);
   }
 
-  /** One recorded call. Business params only; tokens and signatures are not stored. */
-  public record Call(String path, String method, JsonNode param) {}
+  /**
+   * One recorded call. Business params only; tokens and signatures are not stored. {@code version}
+   * is the {@code public.version} of an {@code /api} call and null for token calls.
+   */
+  public record Call(String path, String method, String version, JsonNode param) {}
 }

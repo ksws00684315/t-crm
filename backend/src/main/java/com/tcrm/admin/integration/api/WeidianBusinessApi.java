@@ -1,5 +1,6 @@
 package com.tcrm.admin.integration.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -27,6 +28,14 @@ public interface WeidianBusinessApi {
 
   ItemResponse item(long shopId, ItemRequest request);
 
+  /**
+   * vdian.item.get 1.1 for the source-product sync (task 166). Same request and response as {@link
+   * #item}, but keeps Weidian's own failure types so the sync caller can tell a frequency-limit
+   * error (marked retryable) from a failed detail (ADR-041 §4). {@link #item} keeps converting
+   * shop-wide outages into the shared business vocabulary for order sync and copy.
+   */
+  ItemResponse itemForSync(long shopId, ItemRequest request);
+
   ItemDetailResponse itemDetail(long shopId, ItemDetailRequest request);
 
   CategoryListResponse categoryList(long shopId, CategoryListRequest request);
@@ -38,6 +47,14 @@ public interface WeidianBusinessApi {
   ItemOperationResponse itemOnSale(long shopId, ItemOnSaleRequest request);
 
   ItemOperationResponse deleteItem(long shopId, DeleteItemRequest request);
+
+  UpdateItemResponse updateItem(long shopId, UpdateItemRequest request);
+
+  ItemOperationResponse updateItemStock(long shopId, ItemStockUpdateRequest request);
+
+  ItemOperationResponse addItemSku(long shopId, AddItemSkuRequest request);
+
+  ItemOperationResponse deleteItemSku(long shopId, DeleteItemSkuRequest request);
 
   record OrderListRequest(
       @JsonProperty("page_num") Integer pageNum,
@@ -133,11 +150,13 @@ public interface WeidianBusinessApi {
       @JsonProperty("attrTitle") String title,
       @JsonProperty("attrValues") List<AttributeValue> values) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record AttributeValue(
       @JsonProperty("attrId") Long id,
       @JsonProperty("attrValue") String value,
       @JsonProperty("img") String image) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record DeliveryTime(
       @JsonProperty("deliveryAtAfterPayBefore") Integer deliveryAtAfterPayBefore,
       @JsonProperty("deliveryTimeType") Integer deliveryTimeType,
@@ -153,10 +172,12 @@ public interface WeidianBusinessApi {
       @JsonProperty("data") String data,
       JsonNode raw) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record ShopProperty(
       @JsonProperty("propertyId") Long propertyId,
       @JsonProperty("propertyValues") List<ShopPropertyValue> propertyValues) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record ShopPropertyValue(
       @JsonProperty("propertyValueId") Long propertyValueId,
       @JsonProperty("selected") Integer selected) {}
@@ -185,6 +206,99 @@ public interface WeidianBusinessApi {
       @JsonProperty("itemid") String itemId, @JsonProperty("opt") String option) {}
 
   record DeleteItemRequest(@JsonProperty("itemid") String itemId) {}
+
+  /**
+   * vdian.item.update 1.5 (doc 232). The caller always sends the four required fields ({@code
+   * itemId}, {@code itemName}, {@code imgs}, {@code itemDeliveryList}) and an explicit {@code
+   * status}; null components are omitted from the JSON so Weidian keeps fields that were not read.
+   * For an item with SKUs every current SKU is sent with {@code skuId}, {@code price}, {@code
+   * stock} and {@code attrIds}. The shop-property parameter is named {@code shopPropertyDOS} as in
+   * the parameter table (ADR-041 §9, doc 232's example says {@code shopProperties}).
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record UpdateItemRequest(
+      @JsonProperty("itemId") Long itemId,
+      @JsonProperty("itemName") String itemName,
+      @JsonProperty("price") String price,
+      @JsonProperty("weight") String weight,
+      @JsonProperty("status") Integer status,
+      @JsonProperty("cateIds") String categoryIds,
+      @JsonProperty("crossedPrice") String crossedPrice,
+      @JsonProperty("costPrice") BigDecimal costPrice,
+      @JsonProperty("minPrice") BigDecimal minPrice,
+      @JsonProperty("maxPrice") BigDecimal maxPrice,
+      @JsonProperty("merchantCode") String merchantCode,
+      @JsonProperty("pluCode") String pluCode,
+      @JsonProperty("itemComment") String itemComment,
+      @JsonProperty("freeDelivery") Boolean freeDelivery,
+      @JsonProperty("remoteFreeDelivery") Boolean remoteFreeDelivery,
+      @JsonProperty("expressFeeTemplateId") Long expressFeeTemplateId,
+      @JsonProperty("imgs") List<ItemImage> images,
+      @JsonProperty("itemDeliveryList") List<Integer> deliveryTypes,
+      @JsonProperty("deliveryTime") DeliveryTime deliveryTime,
+      @JsonProperty("changeTempAttr") Boolean changeTempAttr,
+      @JsonProperty("attrList") List<AttributeGroup> attributes,
+      @JsonProperty("skus") List<UpdateItemSku> skus,
+      @JsonProperty("shopPropertyDOS") List<ShopProperty> shopProperties) {}
+
+  /** One SKU of {@code vdian.item.update}; price and stock are numbers here (doc 232). */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record UpdateItemSku(
+      @JsonProperty("skuId") Long skuId,
+      @JsonProperty("price") BigDecimal price,
+      @JsonProperty("stock") Integer stock,
+      @JsonProperty("attrIds") List<Long> attributeIds,
+      @JsonProperty("img") String image,
+      @JsonProperty("costPrice") BigDecimal costPrice,
+      @JsonProperty("merchantCode") String merchantCode) {}
+
+  /** vdian.item.stock.update 1.0 (doc 108): at most 20 items per call, {@code type=set}. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record ItemStockUpdateRequest(
+      @JsonProperty("type") String type, @JsonProperty("items") List<ItemStockUpdate> items) {}
+
+  /**
+   * One item of {@code vdian.item.stock.update}; {@code item_sku_id} is omitted for no-SKU items.
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record ItemStockUpdate(
+      @JsonProperty("item_id") String itemId,
+      @JsonProperty("item_sku_id") String skuId,
+      @JsonProperty("stock") Integer stock) {}
+
+  /**
+   * vdian.item.sku.add 1.1 (doc 43). Attribute ids and the SKU's {@code attr_ids} must be the
+   * target item's own; the doc does not support adding multi-level (more than one attribute) SKUs.
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record AddItemSkuRequest(
+      @JsonProperty("itemid") String itemId,
+      @JsonProperty("attr_list") List<SkuAttribute> attributes,
+      @JsonProperty("skus") List<AddItemSku> skus) {}
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record SkuAttribute(
+      @JsonProperty("attr_title") String title,
+      @JsonProperty("attr_values") List<SkuAttributeValue> values) {}
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record SkuAttributeValue(
+      @JsonProperty("attr_value") String value,
+      @JsonProperty("attr_id") Long attributeId,
+      @JsonProperty("img") String image) {}
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record AddItemSku(
+      @JsonProperty("title") String title,
+      @JsonProperty("price") String price,
+      @JsonProperty("stock") String stock,
+      @JsonProperty("attr_ids") List<Long> attributeIds,
+      @JsonProperty("img") String image,
+      @JsonProperty("sku_merchant_code") String merchantCode) {}
+
+  /** vdian.item.sku.delete 1.1 (doc 132). */
+  record DeleteItemSkuRequest(
+      @JsonProperty("itemid") String itemId, @JsonProperty("skus") List<String> skuIds) {}
 
   record OrderListResponse(
       @JsonProperty("order_num") Integer orderNum,
@@ -315,6 +429,13 @@ public interface WeidianBusinessApi {
       @JsonProperty("tmp_detail_id") String temporaryDetailId, JsonNode raw) {}
 
   record ItemOperationResponse(JsonNode result, JsonNode raw) {}
+
+  /**
+   * vdian.item.update result: the item's public URL, its numeric status and the undocumented
+   * validation block left in {@code raw}.
+   */
+  record UpdateItemResponse(
+      @JsonProperty("url") String url, @JsonProperty("status") Integer status, JsonNode raw) {}
 
   private static boolean blank(String value) {
     return value == null || value.isBlank();

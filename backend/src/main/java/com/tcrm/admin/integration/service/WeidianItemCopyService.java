@@ -1,11 +1,19 @@
 package com.tcrm.admin.integration.service;
 
+import static com.tcrm.admin.integration.service.WeidianItemFields.attributes;
+import static com.tcrm.admin.integration.service.WeidianItemFields.decimal;
+import static com.tcrm.admin.integration.service.WeidianItemFields.httpsUrl;
+import static com.tcrm.admin.integration.service.WeidianItemFields.images;
+import static com.tcrm.admin.integration.service.WeidianItemFields.intVal;
+import static com.tcrm.admin.integration.service.WeidianItemFields.parseLong;
+import static com.tcrm.admin.integration.service.WeidianItemFields.skus;
+import static com.tcrm.admin.integration.service.WeidianItemFields.text;
+
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.tcrm.admin.integration.api.WeidianBusinessApi;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemResponse;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AttributeGroup;
-import com.tcrm.admin.integration.api.WeidianBusinessApi.AttributeValue;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemDetailRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemDetailResponse;
@@ -313,149 +321,6 @@ public class WeidianItemCopyService implements WeidianItemCopyApi {
       pos++;
     }
     return out;
-  }
-
-  /** Weidian image addresses come as http://; product images must be https (task 131). */
-  private static String httpsUrl(String url) {
-    return url.startsWith("http://") ? "https://" + url.substring("http://".length()) : url;
-  }
-
-  private static List<ItemImage> images(JsonNode raw) {
-    if (raw == null) {
-      return List.of();
-    }
-    JsonNode node = raw.get("imgs");
-    if (node == null || !node.isArray()) {
-      node = raw.get("images");
-    }
-    if (node == null || !node.isArray()) {
-      return List.of();
-    }
-    List<ItemImage> out = new ArrayList<>();
-    for (JsonNode img : node) {
-      String url = text(img, "url");
-      if (url == null) {
-        url = img.isTextual() ? img.asText() : null;
-      }
-      if (url != null && !url.isBlank()) {
-        out.add(new ItemImage(text(img, "title"), url));
-      }
-    }
-    return out;
-  }
-
-  private static List<ItemSku> skus(JsonNode raw) {
-    if (raw == null) {
-      return List.of();
-    }
-    JsonNode node = raw.get("skus");
-    if (node == null || !node.isArray()) {
-      return List.of();
-    }
-    List<ItemSku> out = new ArrayList<>();
-    for (JsonNode sku : node) {
-      out.add(
-          new ItemSku(
-              attrIds(text(sku, "attr_ids")),
-              decimal(sku, "costPrice"),
-              // Same rule as the item-level code: the source SKU's merchant code would already
-              // exist in the shop (task 127).
-              null,
-              decimal(sku, "price"),
-              decimal(sku, "minPrice"),
-              decimal(sku, "maxPrice"),
-              intVal(sku, "stock")));
-    }
-    return out;
-  }
-
-  private static List<AttributeGroup> attributes(JsonNode raw) {
-    JsonNode node = raw == null ? null : raw.get("attrList");
-    if (node == null || !node.isArray()) {
-      return List.of();
-    }
-    List<AttributeGroup> out = new ArrayList<>();
-    for (JsonNode group : node) {
-      List<AttributeValue> values = new ArrayList<>();
-      JsonNode valueNodes = group.get("attrValues");
-      if (valueNodes != null && valueNodes.isArray()) {
-        for (JsonNode value : valueNodes) {
-          values.add(
-              new AttributeValue(
-                  parseLong(text(value, "attrId")), text(value, "attrValue"), text(value, "img")));
-        }
-      }
-      out.add(new AttributeGroup(text(group, "attrTitle"), values));
-    }
-    return out;
-  }
-
-  /** Source SKUs carry their attribute ids as one string, e.g. {@code "764651-764647"}. */
-  private static List<Long> attrIds(String joined) {
-    if (joined == null) {
-      return null;
-    }
-    List<Long> out = new ArrayList<>();
-    for (String part : joined.split("-")) {
-      Long id = parseLong(part.trim());
-      if (id != null) {
-        out.add(id);
-      }
-    }
-    return out.isEmpty() ? null : out;
-  }
-
-  private static String text(JsonNode node, String field) {
-    if (node == null || field == null) {
-      return null;
-    }
-    JsonNode v = node.get(field);
-    if (v == null || v.isNull()) {
-      return null;
-    }
-    String s = v.asText();
-    return s == null || s.isBlank() ? null : s;
-  }
-
-  private static BigDecimal decimal(JsonNode node, String field) {
-    String s = text(node, field);
-    if (s == null) {
-      return null;
-    }
-    try {
-      return new BigDecimal(s);
-    } catch (NumberFormatException e) {
-      return null;
-    }
-  }
-
-  private static Integer intVal(JsonNode node, String field) {
-    if (node == null) {
-      return null;
-    }
-    JsonNode v = node.get(field);
-    if (v == null || v.isNull()) {
-      return null;
-    }
-    if (v.isIntegralNumber()) {
-      return v.asInt();
-    }
-    try {
-      return Integer.valueOf(v.asText());
-    } catch (NumberFormatException e) {
-      return null;
-    }
-  }
-
-  private static Long parseLong(String value) {
-    if (value == null || value.isBlank()) {
-      return null;
-    }
-    try {
-      return Long.valueOf(value);
-    } catch (NumberFormatException e) {
-      return null;
-    }
   }
 
   private static String firstNonBlank(String... values) {

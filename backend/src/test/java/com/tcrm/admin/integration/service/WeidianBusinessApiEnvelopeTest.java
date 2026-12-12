@@ -244,6 +244,60 @@ class WeidianBusinessApiEnvelopeTest {
             error -> assertThat(error.statusCode()).isEqualTo(WeidianApiException.MISSING_RESULT));
   }
 
+  @Test
+  void shouldAcceptStockUpdateWithoutResult() {
+    when(gateway.apiPost(eq("vdian.item.stock.update"), eq("1.0"), eq(ACCESS_TOKEN), anyString()))
+        .thenReturn(
+            json.readTree("{\"status\":{\"status_code\":0,\"status_reason\":\"success\"}}"));
+
+    var response =
+        api.updateItemStock(
+            SHOP_ID,
+            new WeidianBusinessApi.ItemStockUpdateRequest(
+                "set", List.of(new WeidianBusinessApi.ItemStockUpdate("7244889828", null, 2))));
+
+    assertThat(response.result()).isNull();
+  }
+
+  @Test
+  void shouldRejectUpdateWithoutResult() {
+    when(gateway.apiPost(eq("vdian.item.update"), eq("1.5"), eq(ACCESS_TOKEN), anyString()))
+        .thenReturn(
+            json.readTree("{\"status\":{\"status_code\":0,\"status_reason\":\"success\"}}"));
+
+    assertThatThrownBy(
+            () ->
+                api.updateItem(
+                    SHOP_ID,
+                    new WeidianBusinessApi.UpdateItemRequest(
+                        1L,
+                        "n",
+                        null,
+                        null,
+                        1,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        List.of(4),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null)))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> assertThat(error.statusCode()).isEqualTo(WeidianApiException.MISSING_RESULT));
+  }
+
   private void respond(String method, String version, String resultJson) {
     JsonNode envelope =
         json.readTree(

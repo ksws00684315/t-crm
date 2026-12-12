@@ -1,0 +1,168 @@
+package com.tcrm.admin.product.api;
+
+import com.tcrm.admin.shared.BusinessException;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Reads one Weidian item and pushes its synchronised fields back (task 166 / ADR-041 §4).
+ *
+ * <p>Implemented in the {@code integration} module so {@code product} never sees Weidian's raw
+ * JSON: {@link RemoteItem} carries typed values, and the data needed to echo the item's other
+ * fields back to Weidian stays inside {@code integration} behind {@link WeidianItemCarryOver}. Each
+ * method makes exactly one Weidian call.
+ *
+ * <p>Weidian's own failures are not swallowed: item-specific errors keep their status code and
+ * retryable flag, a frequency-limit error is marked retryable on the read as well as on the writes,
+ * and transport failures keep their type. The caller decides whether to retry or record a failure.
+ */
+public interface WeidianItemSyncApi {
+  /**
+   * Calls {@code vdian.item.get} 1.1 once and returns the item's synchronised fields.
+   *
+   * <p>Empty when Weidian explicitly reports that the item does not exist or does not belong to the
+   * shop. {@link RemoteItem#sellerConfirmed()} is false when Weidian returned a {@code seller_id}
+   * other than the shop's Weidian id (Weidian answers {@code item.get} for other sellers' items,
+   * task 137); such a snapshot must not be written back. Weidian API and transport failures are
+   * rethrown unchanged.
+   */
+  Optional<RemoteItem> probe(long shopId, String weidianItemId);
+
+  /**
+   * Calls {@code vdian.item.update} 1.5 once, using {@code current} as the base and replacing only
+   * the synchronised fields with {@code values}.
+   *
+   * <p>The request always carries {@code itemId}, {@code itemName}, {@code imgs} and {@code
+   * itemDeliveryList}, and always sends {@code status} explicitly. Every field read from Weidian
+   * (weight, crossed price, cost price, min/max price, merchant code, PLU code, share text, free
+   * delivery, remote free delivery, delivery time, freight template, categories, attributes, shop
+   * properties) is passed back unchanged; a field that could not be read is omitted. For an item
+   * with SKUs the request carries every current SKU with {@code skuId}, {@code price}, {@code
+   * stock} and {@code attrIds}; SKUs absent from {@link ItemValues#skus()} keep their read price
+   * and stock.
+   *
+   * @throws BusinessException when {@code current} does not belong to the shop or when Weidian did
+   *     not return the item's delivery methods (one of the four required fields)
+   * @throws IllegalArgumentException when {@code values} has a blank name or no images, when a
+   *     {@link SkuValue} has no id or repeats one, when a {@link SkuValue} names a SKU the item
+   *     does not have, or when {@code current} did not come from {@link #probe}
+   */
+  void update(RemoteItem current, ItemValues values);
+
+  /**
+   * Calls {@code vdian.item.stock.update} 1.0 once with {@code type=set} for one item. Use it for
+   * items without SKUs: {@code vdian.item.update} has no item-level stock field.
+   *
+   * @throws IllegalArgumentException when {@code stock} is negative
+   */
+  void updateStock(long shopId, String weidianItemId, int stock);
+
+  /**
+   * Calls {@code vdian.item.sku.add} 1.1 once. The attribute ids are looked up on {@code current}
+   * (this target item), never taken from the source item.
+   *
+   * @throws BusinessException when {@code current} does not belong to the shop or when an attribute
+   *     name/value of the new SKU is not present on this item
+   * @throws IllegalArgumentException when {@code sku} has no attributes or a negative price/stock
+   */
+  void addSku(RemoteItem current, SkuAddition sku);
+
+  /**
+   * Calls {@code vdian.item.sku.delete} 1.1 once for one SKU of the item.
+   *
+   * @throws IllegalArgumentException when {@code skuId} is null
+   */
+  void deleteSku(long shopId, String weidianItemId, Long skuId);
+
+  /**
+   * One Weidian item as read for synchronisation.
+   *
+   * @param shopId CRM shop the item was read with; {@link #update} and {@link #addSku} use it for
+   *     the write call
+   * @param itemId Weidian item id, never null
+   * @param name item name; null only when Weidian did not return one
+   * @param price item-level price; null when Weidian returned none (a multi-SKU item keeps its
+   *     prices on the SKUs)
+   * @param images image addresses in Weidian's order, http addresses upgraded to https (task 131)
+   * @param onSale true when the read status is {@code onsale}, false for another status, null when
+   *     the status was not readable
+   * @param stock item-level stock; null when not readable (SKU items keep stock on the SKUs)
+   * @param skus every SKU Weidian returned, in Weidian's order; empty when the item has no SKUs
+   * @param sellerConfirmed true when weidian's {@code seller_id} equals the shop's Weidian id.
+   *     Weidian answers {@code item.get} for other sellers' items too (task 137), so a snapshot
+   *     without confirmation must not be updated.
+   * @param carryOver opaque data for echoing the item's non-synchronised fields back; pass it to
+   *     {@link #update} or {@link #addSku} unchanged and never inspect it
+   */
+  record RemoteItem(
+      long shopId,
+      String itemId,
+      String name,
+      BigDecimal price,
+      List<String> images,
+      Boolean onSale,
+      Integer stock,
+      List<RemoteSku> skus,
+      boolean sellerConfirmed,
+      WeidianItemCarryOver carryOver) {}
+
+  /**
+   * One SKU of the read item.
+   *
+   * @param skuId Weidian SKU id, used when updating or deleting this SKU; null when Weidian did not
+   *     return one
+   * @param attributeIds Weidian attribute value ids of this combination, in Weidian's order
+   * @param attributes the combination resolved to attribute names and values, so the caller can
+   *     match SKUs without knowing attribute ids
+   * @param price SKU price as returned
+   * @param stock SKU stock as returned
+   */
+  record RemoteSku(
+      Long skuId,
+      List<Long> attributeIds,
+      List<ItemAttribute> attributes,
+      BigDecimal price,
+      Integer stock) {}
+
+  /**
+   * One specification attribute of a SKU combination.
+   *
+   * @param name attribute title, for example the colour group
+   * @param value attribute value inside that group
+   */
+  record ItemAttribute(String name, String value) {}
+
+  /**
+   * The synchronised fields to write: name, images, price, on/off sale and SKU price/stock.
+   *
+   * @param name new item name; required by Weidian
+   * @param images complete image address list, first image first
+   * @param price new item-level price; null keeps the read price
+   * @param onSale true to put the item on sale, false to take it off; always sent explicitly
+   * @param skus SKUs of this item whose price or stock changes. Every listed SKU must exist on the
+   *     item; entries may name only the SKUs the system sets, and the request still carries the
+   *     item's full current SKU list.
+   */
+  record ItemValues(
+      String name, List<String> images, BigDecimal price, boolean onSale, List<SkuValue> skus) {}
+
+  /**
+   * New price and stock for one existing SKU.
+   *
+   * @param skuId Weidian SKU id, from {@link RemoteSku#skuId()}
+   * @param price new price; null keeps the read price
+   * @param stock new stock; null keeps the read stock
+   */
+  record SkuValue(Long skuId, BigDecimal price, Integer stock) {}
+
+  /**
+   * One SKU to add to a target item.
+   *
+   * @param attributes the combination by attribute name and value; the ids are resolved on the
+   *     target item
+   * @param price new SKU price; required by Weidian
+   * @param stock new SKU stock; required by Weidian
+   */
+  record SkuAddition(List<ItemAttribute> attributes, BigDecimal price, Integer stock) {}
+}
