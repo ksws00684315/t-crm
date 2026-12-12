@@ -360,8 +360,64 @@ public class ProductSyncService {
     taskBook.requireNoActiveTask(id);
     List<ProductSkuDO> skuRows = skuRows(id);
     boolean changed = ProductSyncSnapshots.differsFromSystem(product, skuRows, remote);
-    write(product, remote);
-    saveRefreshedState(product, state, remote, changed);
+    write(product, remote, current.id());
+    saveRefreshedState(product, state, remote, changed, ProductSyncTasks.REFRESH);
+  }
+
+  /**
+   * Applies a change read from Weidian (ADR-041 §5 steps 4-6). The caller already found the source
+   * product and read Weidian outside this transaction; everything below runs under the sync-state
+   * row lock. A product without unpushed changes takes the read values, a product with unpushed
+   * changes gets a conflict task instead so an operator decides.
+   */
+  ApplyChangeResult applyRemoteChange(ProductDO product, RemoteItem remote) {
+    return tx.execute(
+        status -> {
+          ProductDO locked = products.selectById(product.getId());
+          if (locked == null) {
+            return new ApplyChangeResult(ApplyChangeOutcome.NO_CHANGE, null);
+          }
+          ProductSyncStateDO state = states.lockByProduct(product.getId());
+          if (state == null || state.getRemoteSnapshot() == null) {
+            return new ApplyChangeResult(ApplyChangeOutcome.NO_CHANGE, null);
+          }
+          // A task may have been created by another writer while this row was reading Weidian.
+          if (taskBook.activeTaskId(product.getId()) != null) {
+            return new ApplyChangeResult(ApplyChangeOutcome.DEFERRED, null);
+          }
+          // The baseline may have moved to this same read while we were outside the transaction.
+          if (ProductSyncSnapshots.matchesBaselineIgnoringStock(
+              state.getRemoteSnapshot(), remote)) {
+            return new ApplyChangeResult(ApplyChangeOutcome.NO_CHANGE, null);
+          }
+          long revision = state.getRevision() == null ? 0L : state.getRevision();
+          if (state.getSourceSyncedRevision() == null
+              || state.getSourceSyncedRevision() < revision) {
+            // Trigger 2 of ADR-041 §6: Weidian changed while the system has unpushed edits.
+            Long taskId =
+                taskBook.createConflict(
+                    locked,
+                    state,
+                    revision,
+                    ProductSyncSnapshots.of(remote, skuRows(locked.getId())),
+                    CONFLICT_FOUND);
+            return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
+          }
+          write(locked, remote, null);
+          Long taskId =
+              saveRefreshedState(locked, state, remote, true, ProductSyncTasks.WEIDIAN_CHANGE);
+          return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
+        });
+  }
+
+  /** What {@link #applyRemoteChange} did, so the push worker can record the inbox row. */
+  record ApplyChangeResult(ApplyChangeOutcome outcome, Long taskId) {}
+
+  /** No change or a deferral both leave the system untouched. */
+  enum ApplyChangeOutcome {
+    UPDATED,
+    NO_CHANGE,
+    DEFERRED
   }
 
   /**
@@ -369,8 +425,12 @@ public class ProductSyncService {
    * source_synced_revision} to the new revision and keeps the read values as the baseline. Copies
    * get a task only when a synchronised field changed (ADR-041 §7).
    */
-  private void saveRefreshedState(
-      ProductDO product, ProductSyncStateDO state, RemoteItem remote, boolean changed) {
+  private Long saveRefreshedState(
+      ProductDO product,
+      ProductSyncStateDO state,
+      RemoteItem remote,
+      boolean changed,
+      String trigger) {
     Instant now = Instant.now();
     boolean created = state == null;
     if (created) {
@@ -408,19 +468,19 @@ public class ProductSyncService {
     } else {
       states.updateById(state);
     }
-    if (changed) {
-      taskBook.createForRevision(product, state, revision, ProductSyncTasks.REFRESH);
+    if (!changed) {
+      return null;
     }
+    return taskBook.createForRevision(product, state, revision, trigger).orElse(null);
   }
 
   /**
    * Writes the read fields that are present. A field Weidian did not return is left unchanged
    * instead of failing (ADR-041 §9 row 3). A product with SKUs keeps {@code stock} empty because
-   * the stock lives on the SKU rows.
+   * the stock lives on the SKU rows. {@code actor} is null for a system-side write.
    */
-  private void write(ProductDO product, RemoteItem remote) {
+  private void write(ProductDO product, RemoteItem remote, Long actor) {
     Instant now = Instant.now();
-    Long actor = current.id();
     List<String> images = ProductSyncSnapshots.images(remote);
     List<RemoteSku> remoteSkus = remote.skus();
     BigDecimal price = ProductSyncSnapshots.effectivePrice(remote);

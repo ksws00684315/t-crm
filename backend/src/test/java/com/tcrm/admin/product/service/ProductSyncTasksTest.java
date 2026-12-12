@@ -285,6 +285,29 @@ class ProductSyncTasksTest {
         .contains(ProductSyncTasks.TASK_CONFLICT);
   }
 
+  @Test
+  void shouldCreateAConflictTaskWithOnlyTheSourceDetail() {
+    ProductSyncStateDO state = state(5, 4, 5);
+
+    Long taskId =
+        book.createConflict(product(), state, 5, "{\"name\":\"t169_微店名\"}", "检测到双向冲突，等待运营处理");
+
+    assertThat(taskId).isEqualTo(500L);
+    ProductSyncTaskDO task = capturedTask();
+    assertThat(task.getStatus()).isEqualTo(ProductSyncTasks.TASK_CONFLICT);
+    assertThat(task.getTriggerType()).isEqualTo(ProductSyncTasks.WEIDIAN_CHANGE);
+    assertThat(task.getIncludeSource()).isTrue();
+    assertThat(task.getTotalCount()).isEqualTo(1);
+    assertThat(task.getSkipCount()).isEqualTo(1);
+    ProductSyncTaskItemDO source = capturedItem();
+    assertThat(source.getTargetType()).isEqualTo(ProductSyncTasks.SOURCE);
+    assertThat(source.getStatus()).isEqualTo(ProductSyncTasks.ITEM_SKIPPED);
+    assertThat(source.getRemoteSnapshot()).isEqualTo("{\"name\":\"t169_微店名\"}");
+    assertThat(state.getSyncStatus()).isEqualTo(ProductSyncTasks.CONFLICT);
+    // Trigger 2 creates only the source detail; copies are not enumerated at all.
+    verify(kolItems, never()).selectList(any());
+  }
+
   @SuppressWarnings("unchecked")
   private ProductSyncTaskDO capturedTask() {
     ArgumentCaptor<ProductSyncTaskDO> captured = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
