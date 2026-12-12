@@ -77,7 +77,11 @@ public class ProductController {
   @AuditLog(module = "PRODUCT", action = "Edit product presentation")
   public R<Void> editPresentation(
       @PathVariable @Min(1) Long id, @Valid @RequestBody EditProductPresentationRequest request) {
-    products.updatePresentation(id, request.name(), request.imageUrl());
+    if (Boolean.TRUE.equals(request.titleOnly())) {
+      products.updateTitle(id, request.name());
+    } else {
+      products.updatePresentation(id, request.name(), request.imageUrl());
+    }
     return R.ok(null);
   }
 

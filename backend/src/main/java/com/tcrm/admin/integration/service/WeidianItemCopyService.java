@@ -191,7 +191,38 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
             .map(AttributeGroup::title)
             .filter(title -> title != null && !title.isBlank())
             .toList();
-    return new Inventory(stock, List.copyOf(variants), categories);
+    JsonNode raw = item.raw();
+    var gallery =
+        images(raw).stream()
+            .map(image -> httpsUrl(image.url()))
+            .filter(url -> url.startsWith("https://"))
+            .toList();
+    return new Inventory(stock, List.copyOf(variants), categories, gallery, categoryPath(raw));
+  }
+
+  private static String categoryPath(JsonNode raw) {
+    if (raw == null) return null;
+    for (String field : List.of("category_path", "categoryPath", "cate_path")) {
+      JsonNode path = raw.get(field);
+      if (path != null && path.isArray()) {
+        List<String> names = new ArrayList<>();
+        for (JsonNode entry : path) {
+          String name =
+              entry.isTextual()
+                  ? entry.asText()
+                  : firstNonBlank(
+                      text(entry, "name"), text(entry, "category_name"), text(entry, "cate_name"));
+          if (name != null && !name.isBlank()) names.add(name);
+        }
+        if (!names.isEmpty()) return String.join(" > ", names);
+      }
+      if (path != null && path.isTextual() && !path.asText().isBlank()) return path.asText();
+    }
+    return firstNonBlank(
+        text(raw, "category_name"),
+        text(raw, "categoryName"),
+        text(raw, "itemCateName"),
+        text(raw.get("category"), "name"));
   }
 
   @Override

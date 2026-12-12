@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record EditProductPresentationRequest(
-    @NotBlank @Size(max = ProductRules.MAX_NAME) String name,
+    @NotBlank @Size(max = 100) String name,
     @Size(max = ProductRules.MAX_IMAGE_URL) @Pattern(regexp = "^$|https://[^\\s/?#]+\\S*")
-        String imageUrl) {}
+        String imageUrl,
+    Boolean titleOnly) {}

@@ -833,6 +833,8 @@ const enUS: MessageSchema = {
     detailTitle: "Source link details",
     editTitle: "Edit Product",
     productImages: "Product images",
+    galleryHint: "Images from Weidian. Up to 15 images.",
+    titleLimit: "The title must be 100 characters or fewer.",
     productCategory: "Product category",
     modelPricing: "Variants and Price",
     modelType: "Model type",

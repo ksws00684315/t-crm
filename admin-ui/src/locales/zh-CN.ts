@@ -780,6 +780,8 @@ const zhCN = {
     detailTitle: "母链接详情",
     editTitle: "商品编辑",
     productImages: "商品图片",
+    galleryHint: "图片来自微店，最多支持 15 张。",
+    titleLimit: "商品标题最多 100 个字符。",
     productCategory: "商品类目",
     modelPricing: "型号/价格",
     modelType: "商品型号",

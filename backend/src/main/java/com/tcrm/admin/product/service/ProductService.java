@@ -198,13 +198,21 @@ public class ProductService {
 
   /** Updates CRM title and main image without rewriting other catalogue fields. */
   public void updatePresentation(Long id, String name, String imageUrl) {
+    updatePresentation(id, name, imageUrl, true);
+  }
+
+  public void updateTitle(Long id, String name) {
+    updatePresentation(id, name, null, false);
+  }
+
+  private void updatePresentation(Long id, String name, String imageUrl, boolean includeImage) {
     int updated =
         products.update(
             null,
             new LambdaUpdateWrapper<ProductDO>()
                 .eq(ProductDO::getId, id)
                 .set(ProductDO::getName, name.strip())
-                .set(ProductDO::getImageUrl, ProductRules.blankToNull(imageUrl))
+                .set(includeImage, ProductDO::getImageUrl, ProductRules.blankToNull(imageUrl))
                 .set(ProductDO::getUpdateBy, current.id())
                 .set(ProductDO::getUpdateTime, Instant.now()));
     if (updated == 0) {

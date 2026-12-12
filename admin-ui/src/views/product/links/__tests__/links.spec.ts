@@ -106,6 +106,8 @@ describe("Link management", () => {
     });
     vi.mocked(getSourceInventory).mockResolvedValue({
       stock: "5",
+      images: ["https://example.com/source.png"],
+      categoryPath: "服装鞋包 > 服装 > 男装",
       variants: [{ name: "白色 / M", price: "12.00", stock: 5, code: "SKU-1" }]
     });
     vi.mocked(getSourceDetailBlocks).mockResolvedValue([{ text: "测试详情", imageUrl: null }]);
@@ -137,20 +139,22 @@ describe("Link management", () => {
     page.unmount();
   });
 
-  it("saves the title and clears the main image without sending the other catalogue fields", async () => {
+  it("shows the Weidian gallery and category and saves only the title", async () => {
     const page = await openPage(["product:view", "product:edit"]);
     await page.get('[data-test="source-product-edit"]').trigger("click");
     await flushPromises();
     expect(page.text()).toContain("商品编辑");
     expect(page.text()).toContain("型号/价格");
     expect(page.text()).toContain("测试详情");
+    expect(page.text()).toContain("服装鞋包 > 服装 > 男装");
+    expect(page.get(".source-gallery img").attributes("src")).toBe("https://example.com/source.png");
+    expect(page.get("textarea").attributes("maxlength")).toBe("100");
     await page.get("textarea").setValue(" 新标题 ");
-    await page.get('input[placeholder="https://"]').setValue("");
     const save = page.findAll("button").find(button => button.text() === "保存");
     expect(save).toBeDefined();
     await save?.trigger("click");
     await flushPromises();
-    expect(editSourceProduct).toHaveBeenCalledWith("31", { name: "新标题", imageUrl: null });
+    expect(editSourceProduct).toHaveBeenCalledWith("31", { name: "新标题", titleOnly: true });
     expect(listSourceProducts).toHaveBeenCalledTimes(2);
     page.unmount();
   });

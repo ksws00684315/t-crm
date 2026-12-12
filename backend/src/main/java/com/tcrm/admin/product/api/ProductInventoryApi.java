@@ -8,7 +8,12 @@ public interface ProductInventoryApi {
 
   List<DetailBlock> detail(long shopId, String itemId);
 
-  record Inventory(Long stock, List<Variant> variants, List<String> categories) {}
+  record Inventory(
+      Long stock,
+      List<Variant> variants,
+      List<String> categories,
+      List<String> images,
+      String categoryPath) {}
 
   record DetailBlock(String text, String imageUrl) {}
 

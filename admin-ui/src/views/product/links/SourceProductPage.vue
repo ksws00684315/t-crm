@@ -32,6 +32,7 @@ const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const detail = ref<SourceProduct | null>(null);
 const inventory = ref<Awaited<ReturnType<typeof getSourceInventory>>>(null);
+const gallery = computed(() => inventory.value?.images?.slice(0, 15) ?? []);
 const blocks = ref<Awaited<ReturnType<typeof getSourceDetailBlocks>>>(null);
 const remoteLoading = ref(false);
 const productName = computed(() => detail.value?.name ?? "");
@@ -40,7 +41,7 @@ const detailFailed = ref(false);
 const editing = ref(false);
 const saving = ref(false);
 const formRef = ref<FormInstance>();
-const form = reactive({ name: "", imageUrl: "" });
+const form = reactive({ name: "" });
 const fieldErrors = ref<Record<string, string>>({});
 const children = ref<KolItemVO[]>([]);
 const childPage = ref(1);
@@ -52,20 +53,14 @@ let childRequest = 0;
 
 const IMAGE_URL = /^https:\/\/[^\s/?#]+\S*$/;
 const previewUrl = computed(() => {
-  const url = editing.value ? form.imageUrl.trim() : (detail.value?.imageUrl ?? "");
+  const url = detail.value?.imageUrl ?? "";
   return IMAGE_URL.test(url) ? url : "";
 });
 
 const rules = computed<FormRules>(() => ({
   name: [
-    { required: true, whitespace: true, message: t("productLinks.titleRequired"), trigger: "blur" }
-  ],
-  imageUrl: [
-    {
-      pattern: IMAGE_URL,
-      message: t("productLinks.imageUrlInvalid"),
-      trigger: "blur"
-    }
+    { required: true, whitespace: true, message: t("productLinks.titleRequired"), trigger: "blur" },
+    { max: 100, message: t("productLinks.titleLimit"), trigger: "blur" }
   ]
 }));
 
@@ -93,7 +88,6 @@ function openEdit(): void {
 function beginEdit(): void {
   if (!detail.value || !canEdit.value) return;
   form.name = detail.value.name;
-  form.imageUrl = detail.value.imageUrl ?? "";
   fieldErrors.value = {};
   editing.value = true;
 }
@@ -183,14 +177,13 @@ async function save(): Promise<void> {
   saving.value = true;
   fieldErrors.value = {};
   form.name = form.name.trim();
-  form.imageUrl = form.imageUrl.trim();
   try {
     if (!(await formRef.value.validate().catch(() => false))) return;
-    await editSourceProduct(props.productId, { name: form.name, imageUrl: form.imageUrl || null });
+    await editSourceProduct(props.productId, { name: form.name, titleOnly: true });
     ElMessage.success(t("productLinks.saved"));
     goBack();
   } catch (error) {
-    fieldErrors.value = serverFieldErrors(error, ["name", "imageUrl"]);
+    fieldErrors.value = serverFieldErrors(error, ["name"]);
     notifyError(error);
   } finally {
     saving.value = false;
@@ -237,63 +230,57 @@ onMounted(loadDetail);
           <template #header
             ><h2>{{ t("productLinks.basicInfo") }}</h2></template
           >
-          <div class="link-basic">
-            <div class="link-basic__image">
-              <el-image v-if="previewUrl" :src="previewUrl" fit="contain" class="main-image">
-                <template #error
-                  ><el-icon class="main-image main-image--empty"><Picture /></el-icon
-                ></template>
-              </el-image>
-              <el-icon
-                v-else
-                class="main-image main-image--empty"
-                :aria-label="t('productLinks.productImages')"
-                ><Picture
-              /></el-icon>
-            </div>
-            <el-form
-              v-if="editing"
-              ref="formRef"
-              :model="form"
-              :rules="rules"
-              label-position="top"
-              :disabled="saving"
-              @submit.prevent="save"
-            >
-              <el-form-item :label="t('productLinks.title')" prop="name" :error="fieldErrors.name">
-                <el-input
-                  v-model="form.name"
-                  type="textarea"
-                  :rows="2"
-                  maxlength="200"
-                  show-word-limit
+          <el-form
+            v-if="editing"
+            ref="formRef"
+            :model="form"
+            :rules="rules"
+            label-width="112px"
+            label-position="left"
+            :disabled="saving"
+            @submit.prevent="save"
+          >
+            <el-form-item :label="t('productLinks.productImages')">
+              <div v-loading="remoteLoading" class="source-gallery">
+                <el-image
+                  v-for="(url, index) in gallery"
+                  :key="index"
+                  :src="url"
+                  :preview-src-list="gallery"
+                  :initial-index="index"
+                  preview-teleported
+                  fit="cover"
                 />
-              </el-form-item>
-              <el-form-item :label="t('productLinks.productCategory')">
-                <span>{{ detail?.category || "—" }}</span>
-              </el-form-item>
-              <el-form-item
-                :label="t('productLinks.productImages')"
-                prop="imageUrl"
-                :error="fieldErrors.imageUrl"
-              >
-                <el-input
-                  v-model="form.imageUrl"
-                  maxlength="512"
-                  placeholder="https://"
-                  clearable
-                />
-              </el-form-item>
-              <el-alert
-                :title="t('productLinks.localOnly')"
-                type="info"
-                :closable="false"
-                show-icon
+                <span v-if="!remoteLoading && !inventory?.images?.length">—</span>
+              </div>
+              <div class="gallery-hint">{{ t("productLinks.galleryHint") }}</div>
+            </el-form-item>
+            <el-form-item :label="t('productLinks.title')" prop="name" :error="fieldErrors.name">
+              <el-input
+                v-model="form.name"
+                class="source-title-input"
+                type="textarea"
+                :rows="2"
+                maxlength="100"
+                show-word-limit
               />
-            </el-form>
-            <div v-else class="link-basic__name">
-              <span>{{ t("productLinks.title") }}</span>
-              <strong>{{ productName }}</strong>
+            </el-form-item>
+            <el-form-item :label="t('productLinks.productCategory')">
+              <span>{{ inventory?.categoryPath || "—" }}</span>
+            </el-form-item>
+            <el-alert
+              :title="t('productLinks.localOnly')"
+              type="info"
+              :closable="false"
+              show-icon
+            />
+          </el-form>
+          <div v-else class="link-basic">
+            <el-image v-if="previewUrl" :src="previewUrl" fit="contain" class="main-image" />
+            <el-icon v-else class="main-image main-image--empty"><Picture /></el-icon>
+            <div class="link-basic__name">
+              <span>{{ t("productLinks.title") }}</span
+              ><strong>{{ productName }}</strong>
             </div>
           </div>
         </el-card>
@@ -509,5 +496,23 @@ onMounted(loadDetail);
   .link-basic {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.source-gallery {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  width: 100%;
+}
+.source-gallery :deep(.el-image) {
+  width: 88px;
+  height: 88px;
+  flex: none;
+  border-radius: var(--tcrm-radius-tag);
+}
+.gallery-hint {
+  color: var(--tcrm-color-text-secondary);
+}
+.source-title-input {
+  max-width: 480px;
 }
 </style>

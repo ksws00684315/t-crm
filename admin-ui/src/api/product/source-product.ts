@@ -35,6 +35,8 @@ export interface SourceProductQuery {
 
 export interface ProductInventory {
   categories?: string[];
+  images?: string[];
+  categoryPath?: string | null;
   stock: string | null;
   variants: Array<{
     name: string | null;
@@ -76,7 +78,7 @@ export function getSourceProduct(id: string): Promise<SourceProduct> {
 
 export function editSourceProduct(
   id: string,
-  data: { name: string; imageUrl: string | null }
+  data: { name: string; imageUrl?: string | null; titleOnly?: boolean }
 ): Promise<null> {
   return http.request({ method: "patch", url: `/product/products/${id}`, data });
 }
