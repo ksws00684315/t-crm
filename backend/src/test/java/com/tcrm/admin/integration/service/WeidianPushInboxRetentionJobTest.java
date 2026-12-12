@@ -3,7 +3,9 @@ package com.tcrm.admin.integration.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,14 +22,24 @@ import org.mockito.ArgumentCaptor;
 /** Retention of the Weidian push inbox (task 171). */
 class WeidianPushInboxRetentionJobTest {
   private final WeidianPushInboxMapper inboxes = mock(WeidianPushInboxMapper.class);
+  private final DistributedLocks locks = mock(DistributedLocks.class);
 
   private WeidianPushInboxRetentionJob job;
 
   @BeforeEach
   void setUp() {
-    job =
-        new WeidianPushInboxRetentionJob(
-            inboxes, TestTransactions.manager(), mock(DistributedLocks.class));
+    job = new WeidianPushInboxRetentionJob(inboxes, TestTransactions.manager(), locks, true);
+  }
+
+  @Test
+  void shouldNotCleanUp_whenTheSwitchIsOff() throws InterruptedException {
+    WeidianPushInboxRetentionJob disabled =
+        new WeidianPushInboxRetentionJob(inboxes, TestTransactions.manager(), locks, false);
+
+    disabled.run();
+
+    verify(locks, never()).run(any(), anyLong(), anyLong(), any());
+    verify(inboxes, never()).deleteReceivedBefore(any(), anyInt());
   }
 
   @Test

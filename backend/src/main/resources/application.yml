@@ -137,10 +137,12 @@ crm:
     claim-lease-seconds: 300
     stale-scan-ms: 300000
   product-sync:
+    enabled: false
     worker-threads: 2
     worker-queue: 200
     claim-lease-seconds: 300
   weidian-push:
+    enabled: false
     worker-threads: 2
     worker-queue: 200
     claim-lease-seconds: 300

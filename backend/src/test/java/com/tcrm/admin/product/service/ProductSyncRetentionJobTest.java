@@ -3,7 +3,9 @@ package com.tcrm.admin.product.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -24,14 +26,25 @@ import org.mockito.ArgumentCaptor;
 class ProductSyncRetentionJobTest {
   private final ProductSyncTaskMapper tasks = mock(ProductSyncTaskMapper.class);
   private final ProductSyncTaskItemMapper items = mock(ProductSyncTaskItemMapper.class);
+  private final DistributedLocks locks = mock(DistributedLocks.class);
 
   private ProductSyncRetentionJob job;
 
   @BeforeEach
   void setUp() {
-    job =
-        new ProductSyncRetentionJob(
-            tasks, items, TestTransactions.manager(), mock(DistributedLocks.class));
+    job = new ProductSyncRetentionJob(tasks, items, TestTransactions.manager(), locks, true);
+  }
+
+  @Test
+  void shouldNotCleanUp_whenTheSwitchIsOff() throws InterruptedException {
+    ProductSyncRetentionJob disabled =
+        new ProductSyncRetentionJob(tasks, items, TestTransactions.manager(), locks, false);
+
+    disabled.run();
+
+    verify(locks, never()).run(any(), anyLong(), anyLong(), any());
+    verify(tasks, never()).listExpiredIds(any(), anyInt());
+    verify(items, never()).deleteByTaskIds(any());
   }
 
   @Test
