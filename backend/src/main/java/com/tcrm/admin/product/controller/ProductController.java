@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,6 +46,15 @@ public class ProductController {
   @AuditLog(module = "PRODUCT", action = "Edit product")
   public R<Void> edit(@PathVariable @Min(1) Long id, @Valid @RequestBody EditProductRequest r) {
     products.update(id, r.toCommand());
+    return R.ok(null);
+  }
+
+  @PatchMapping("/{id}")
+  @SaCheckPermission("product:edit")
+  @AuditLog(module = "PRODUCT", action = "Edit product presentation")
+  public R<Void> editPresentation(
+      @PathVariable @Min(1) Long id, @Valid @RequestBody EditProductPresentationRequest request) {
+    products.updatePresentation(id, request.name(), request.imageUrl());
     return R.ok(null);
   }
 

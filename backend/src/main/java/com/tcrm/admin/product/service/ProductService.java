@@ -105,6 +105,22 @@ public class ProductService {
             .set(ProductDO::getUpdateTime, now));
   }
 
+  /** Updates CRM title and main image without rewriting other catalogue fields. */
+  public void updatePresentation(Long id, String name, String imageUrl) {
+    int updated =
+        products.update(
+            null,
+            new LambdaUpdateWrapper<ProductDO>()
+                .eq(ProductDO::getId, id)
+                .set(ProductDO::getName, name.strip())
+                .set(ProductDO::getImageUrl, ProductRules.blankToNull(imageUrl))
+                .set(ProductDO::getUpdateBy, current.id())
+                .set(ProductDO::getUpdateTime, Instant.now()));
+    if (updated == 0) {
+      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+    }
+  }
+
   /**
    * Puts the product on or off sale and publishes {@link ProductStatusChangedEvent} in this
    * transaction; the link index is registered before commit and applied afterwards (task 06b).

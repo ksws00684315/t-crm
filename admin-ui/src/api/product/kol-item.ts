@@ -8,6 +8,7 @@ export interface KolItemQuery {
   /** Exact link code. */
   linkCode?: string;
   sourceItemId?: string;
+  sourceProductId?: string;
   targetItemId?: string;
   productKeyword?: string;
   /** Creator name (fuzzy) or code / email (exact). The page sends the selected creator's code. */

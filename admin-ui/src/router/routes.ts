@@ -144,6 +144,16 @@ export const routes: RouteRecordRaw[] = [
             }
           },
           {
+            path: "links",
+            name: "ProductLinks",
+            component: () => import("@/views/product/links/index.vue"),
+            meta: {
+              title: "route.productLinks",
+              permission: "product:view",
+              componentName: "ProductLinksPage"
+            }
+          },
+          {
             path: "copy-tokens",
             name: "CopyTokenList",
             component: () => import("@/views/product/copy-token/index.vue"),
