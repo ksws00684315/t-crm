@@ -88,7 +88,9 @@ public interface WeidianItemSyncApi {
    * @param onSale true when the read status is {@code onsale}, false for another status, null when
    *     the status was not readable
    * @param stock item-level stock; null when not readable (SKU items keep stock on the SKUs)
-   * @param skus every SKU Weidian returned, in Weidian's order; empty when the item has no SKUs
+   * @param skus every SKU Weidian returned, in Weidian's order; empty when the item has no SKUs,
+   *     null when Weidian did not return the SKU list (absent or not an array), so a caller must
+   *     not treat null as "no SKUs" (ADR-041 §9 row 3)
    * @param sellerConfirmed true when weidian's {@code seller_id} equals the shop's Weidian id.
    *     Weidian answers {@code item.get} for other sellers' items too (task 137), so a snapshot
    *     without confirmation must not be updated.

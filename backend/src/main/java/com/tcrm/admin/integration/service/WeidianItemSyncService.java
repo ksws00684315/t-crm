@@ -276,8 +276,15 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     return "onsale".equalsIgnoreCase(status.strip());
   }
 
-  /** Resolves each SKU's attribute ids to names and values from the item's {@code attrList}. */
+  /**
+   * Resolves each SKU's attribute ids to names and values from the item's {@code attrList}; null
+   * when Weidian did not return the SKU list, so the caller cannot mistake it for "no SKUs".
+   */
   private static List<RemoteSku> remoteSkus(JsonNode raw) {
+    JsonNode list = raw == null ? null : raw.get("skus");
+    if (list == null || !list.isArray()) {
+      return null;
+    }
     Map<Long, ItemAttribute> byId = new HashMap<>();
     for (AttributeGroup group : attributes(raw)) {
       for (AttributeValue value : group.values()) {

@@ -2,6 +2,8 @@ package com.tcrm.admin.product.mapper;
 
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.tcrm.admin.product.api.ProductAccessApi.RankingInventory;
 import com.tcrm.admin.product.api.ProductAccessApi.RankingInventoryScope;
 import com.tcrm.admin.product.model.ProductDO;
@@ -17,6 +19,50 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface ProductMapper extends BaseMapper<ProductDO> {
+  /**
+   * Product page with the sync-status filter (ADR-041 §3). A tracked status joins the state row so
+   * the planner can drive from {@code idx_crm_product_sync_state_status}; {@code NOT_TRACKED} means
+   * the product has no state row. The tenant line interceptor scopes both tables.
+   *
+   * @param pattern keyword pattern already escaped, or null for no keyword
+   */
+  @Select(
+      """
+      <script>
+      SELECT p.id, p.tenant_id, p.product_code, p.shop_id, p.weidian_item_id, p.name, p.category,
+             p.image_url, p.images, p.price, p.price_currency, p.rate, p.status, p.stock,
+             p.create_by, p.create_time, p.update_by, p.update_time, p.is_deleted
+      FROM crm_product p
+      <if test="syncStatus != null and syncStatus != 'NOT_TRACKED'">
+      JOIN crm_product_sync_state s
+        ON s.product_id = p.id AND s.tenant_id = p.tenant_id AND NOT s.is_deleted
+      </if>
+      WHERE NOT p.is_deleted
+      <if test="pattern != null">
+        AND (p.product_code ILIKE #{pattern} OR p.name ILIKE #{pattern}
+             OR p.weidian_item_id ILIKE #{pattern})
+      </if>
+      <if test="shopId != null">AND p.shop_id = #{shopId}</if>
+      <if test="status != null">AND p.status = #{status}</if>
+      <if test="category != null">AND p.category = #{category}</if>
+      <if test="syncStatus == 'NOT_TRACKED'">
+        AND NOT EXISTS (SELECT 1 FROM crm_product_sync_state s
+                        WHERE s.product_id = p.id AND s.tenant_id = p.tenant_id AND NOT s.is_deleted)
+      </if>
+      <if test="syncStatus != null and syncStatus != 'NOT_TRACKED'">
+        AND s.sync_status = #{syncStatus}
+      </if>
+      ORDER BY p.product_code ASC, p.id ASC
+      </script>
+      """)
+  IPage<ProductDO> pageFiltered(
+      Page<ProductDO> page,
+      @Param("pattern") String pattern,
+      @Param("shopId") Long shopId,
+      @Param("status") Integer status,
+      @Param("category") String category,
+      @Param("syncStatus") String syncStatus);
+
   @InterceptorIgnore(tenantLine = "true")
   @Select(
       """

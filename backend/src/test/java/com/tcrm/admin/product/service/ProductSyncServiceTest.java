@@ -1,0 +1,523 @@
+package com.tcrm.admin.product.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.tcrm.admin.product.api.ProductStatusChangedEvent;
+import com.tcrm.admin.product.api.WeidianItemCopyApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
+import com.tcrm.admin.product.mapper.KolItemMapper;
+import com.tcrm.admin.product.mapper.ProductMapper;
+import com.tcrm.admin.product.mapper.ProductSkuMapper;
+import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
+import com.tcrm.admin.product.model.ProductDO;
+import com.tcrm.admin.product.model.ProductSkuDO;
+import com.tcrm.admin.product.model.ProductSyncStateDO;
+import com.tcrm.admin.product.model.ShopDO;
+import com.tcrm.admin.security.api.CurrentUserContext;
+import com.tcrm.admin.shared.BusinessException;
+import com.tcrm.admin.shared.ErrorCode;
+import com.tcrm.admin.shared.TestTransactions;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
+
+/** Refresh from Weidian (ADR-041 §7): what is written, what is kept, and which failures surface. */
+class ProductSyncServiceTest {
+  private static final long PRODUCT_ID = 7L;
+  private static final long SHOP_ID = 3L;
+  private static final long TENANT_ID = 1L;
+  private static final long ACTOR = 99L;
+
+  private final ProductMapper products = mock(ProductMapper.class);
+  private final ProductSkuMapper skus = mock(ProductSkuMapper.class);
+  private final ProductSyncStateMapper states = mock(ProductSyncStateMapper.class);
+  private final KolItemMapper kolItems = mock(KolItemMapper.class);
+  private final ShopService shops = mock(ShopService.class);
+  private final WeidianItemCopyApi copies = mock(WeidianItemCopyApi.class);
+  private final WeidianItemSyncApi weidian = mock(WeidianItemSyncApi.class);
+  private final ProductService productService = mock(ProductService.class);
+  private final CurrentUserContext current = mock(CurrentUserContext.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+
+  private ProductSyncService sync;
+
+  @BeforeAll
+  static void initMybatisPlus() {
+    var assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+    TableInfoHelper.initTableInfo(assistant, ProductDO.class);
+    TableInfoHelper.initTableInfo(assistant, ProductSkuDO.class);
+    TableInfoHelper.initTableInfo(assistant, ProductSyncStateDO.class);
+  }
+
+  @BeforeEach
+  void setUp() {
+    sync =
+        new ProductSyncService(
+            products,
+            skus,
+            states,
+            kolItems,
+            shops,
+            copies,
+            weidian,
+            productService,
+            current,
+            events,
+            TestTransactions.template());
+    when(products.selectById(PRODUCT_ID)).thenReturn(product());
+    when(shops.requireEnabled(Long.valueOf(SHOP_ID))).thenReturn(new ShopDO());
+    when(copies.isShopAuthorized(SHOP_ID)).thenReturn(true);
+    when(current.id()).thenReturn(ACTOR);
+    when(skus.selectList(any())).thenReturn(List.of());
+    when(states.selectOne(any())).thenReturn(null);
+    when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(0);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remoteItem(null, List.of())));
+  }
+
+  @Test
+  void shouldWriteNoSkuItemAndCreateBaseline_whenRefreshed() {
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_新名称",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg", "https://img.test/b.jpg"),
+            false,
+            7,
+            List.of(),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+
+    sync.refresh(PRODUCT_ID);
+
+    LambdaUpdateWrapper<ProductDO> update = capturedProductUpdate();
+    assertThat(update.getSqlSet())
+        .contains("name=", "images=", "image_url=", "price=", "status=", "stock=");
+    assertThat(update.getParamNameValuePairs().values())
+        .contains(
+            "t168_新名称",
+            "[\"https://img.test/a.jpg\",\"https://img.test/b.jpg\"]",
+            "https://img.test/a.jpg",
+            new BigDecimal("20.00"),
+            0,
+            7);
+    ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(state.capture());
+    assertThat(state.getValue().getRevision()).isEqualTo(1L);
+    assertThat(state.getValue().getSourceSyncedRevision()).isEqualTo(1L);
+    assertThat(state.getValue().getCopySyncedRevision()).isEqualTo(1L);
+    assertThat(state.getValue().getSyncStatus()).isEqualTo(ProductSyncService.SYNCED);
+    assertThat(state.getValue().getLastSyncedAt()).isNotNull();
+    assertThat(state.getValue().getRemoteSnapshot())
+        .contains("\"name\":\"t168_新名称\"")
+        .contains("\"price\":\"20.00\"")
+        .contains("\"stock\":7")
+        .contains("\"status\":0");
+    verify(events).publishEvent(any(ProductStatusChangedEvent.class));
+    verify(skus, never()).deleteById(anyLong());
+  }
+
+  @Test
+  void shouldClearStockAndReplaceSkus_whenItemHasSkusAndNoItemPrice() {
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带型号商品",
+            null,
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                sku("9001", 20, 3, attr("颜色", "红色"), attr("尺寸", "S")),
+                sku("9002", 25, 4, attr("颜色", "蓝色"), attr("尺寸", "M"))),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    ProductSkuDO kept = existingSku(11L, "尺寸:S;颜色:红色");
+    ProductSkuDO stale = existingSku(12L, "尺寸:L");
+    when(skus.selectList(any())).thenReturn(List.of(kept, stale));
+
+    sync.refresh(PRODUCT_ID);
+
+    LambdaUpdateWrapper<ProductDO> update = capturedProductUpdate();
+    assertThat(update.getSqlSet()).contains("stock=");
+    assertThat(update.getParamNameValuePairs().values()).contains(new BigDecimal("20"));
+    ArgumentCaptor<ProductSkuDO> updated = ArgumentCaptor.forClass(ProductSkuDO.class);
+    verify(skus).updateById(updated.capture());
+    assertThat(updated.getValue().getId()).isEqualTo(11L);
+    assertThat(updated.getValue().getPrice()).isEqualByComparingTo("20.00");
+    assertThat(updated.getValue().getStock()).isEqualTo(3);
+    assertThat(updated.getValue().getSort()).isZero();
+    ArgumentCaptor<ProductSkuDO> inserted = ArgumentCaptor.forClass(ProductSkuDO.class);
+    verify(skus).insert(inserted.capture());
+    assertThat(inserted.getValue().getAttrKey()).isEqualTo("尺寸:M;颜色:蓝色");
+    assertThat(inserted.getValue().getPrice()).isEqualByComparingTo("25.00");
+    assertThat(inserted.getValue().getSort()).isEqualTo(1);
+    verify(skus).deleteById(12L);
+    ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(state.capture());
+    assertThat(state.getValue().getRemoteSnapshot())
+        .contains("\"price\":\"20.00\"")
+        .contains("\"attrKey\":\"尺寸:S;颜色:红色\"");
+    verify(events, never()).publishEvent(any(ProductStatusChangedEvent.class));
+  }
+
+  @Test
+  void shouldKeepExistingSkuRow_whenReadSkuHasNoPrice() {
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带型号商品",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(new RemoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), null, null)),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "颜色:红色")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    // The baseline records the kept row's effective values, not the unread ones.
+    String snapshot = snapshotJson();
+    assertThat(snapshot).contains("\"attrKey\":\"颜色:红色\"", "\"price\":\"10.00\"", "\"stock\":1");
+  }
+
+  @Test
+  void shouldKeepSkuRows_whenReadSkuAttributesAreIncomplete() {
+    // Weidian returned two attribute ids but only one resolved name/value (ADR-041 §9 row 3):
+    // the combination cannot be keyed, so nothing may be written or deleted.
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带型号商品",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                new RemoteSku(
+                    9001L,
+                    List.of(101L, 201L),
+                    List.of(attr("颜色", "红色")),
+                    new BigDecimal("20.00"),
+                    3)),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(skus.selectList(any()))
+        .thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色"), existingSku(12L, "尺寸:L")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    assertThat(snapshotJson()).doesNotContain("\"skus\"");
+  }
+
+  @Test
+  void shouldKeepSkuRows_whenSameAttributeCountButABlankValue() {
+    // Two attributes for two ids, but one value is a blank string: the key would silently drop it
+    // and match a shorter key, so the combination is not storable (ADR-041 §9 row 3). Without the
+    // blank check the complete key 颜色:红色 would insert and the existing row would be deleted.
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带型号商品",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                new RemoteSku(
+                    9001L,
+                    List.of(101L, 201L),
+                    List.of(attr("颜色", "红色"), attr("尺寸", " ")),
+                    new BigDecimal("20.00"),
+                    3)),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    assertThat(snapshotJson()).doesNotContain("\"skus\"");
+  }
+
+  @Test
+  void shouldKeepSkuRows_whenSameAttributeCountButANullValue() {
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带型号商品",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                new RemoteSku(
+                    9001L,
+                    List.of(101L, 201L),
+                    List.of(attr("颜色", "红色"), attr("尺寸", null)),
+                    new BigDecimal("20.00"),
+                    3)),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    assertThat(snapshotJson()).doesNotContain("\"skus\"");
+  }
+
+  @Test
+  void shouldNotWriteOrDeleteSkus_whenSkuListWasNotRead() {
+    // The port returns null when Weidian did not return the SKU list: that is not "no SKUs".
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remoteItem("t168_带型号商品", null)));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    String snapshot = snapshotJson();
+    assertThat(snapshot).doesNotContain("\"skus\"");
+    assertThat(snapshot).contains("\"stock\":null");
+    assertThat(capturedProductUpdate().getSqlSet()).doesNotContain("stock=");
+  }
+
+  @Test
+  void shouldDeleteSkuRows_whenTheItemHasNoSkus() {
+    // An empty array is an explicit "this item has no SKUs": the rows are replaced with nothing.
+    when(weidian.probe(SHOP_ID, "9001"))
+        .thenReturn(Optional.of(remoteItem("t168_无型号商品", List.of())));
+    when(skus.selectList(any()))
+        .thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色"), existingSku(12L, "尺寸:L")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus).deleteById(11L);
+    verify(skus).deleteById(12L);
+  }
+
+  @Test
+  void shouldIncrementRevision_whenRefreshedAgain() {
+    ProductSyncStateDO state = new ProductSyncStateDO();
+    state.setId(31L);
+    state.setRevision(4L);
+    state.setSourceSyncedRevision(4L);
+    state.setCopySyncedRevision(4L);
+    state.setCopyFailed(3);
+    state.setSyncStatus(ProductSyncService.SYNCED);
+    when(states.selectOne(any())).thenReturn(state);
+    when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(2);
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(states, never()).insert(any(ProductSyncStateDO.class));
+    ArgumentCaptor<ProductSyncStateDO> updated = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).updateById(updated.capture());
+    assertThat(updated.getValue().getRevision()).isEqualTo(5L);
+    assertThat(updated.getValue().getSourceSyncedRevision()).isEqualTo(5L);
+    assertThat(updated.getValue().getCopySyncedRevision()).isEqualTo(5L);
+    assertThat(updated.getValue().getCopyTotal()).isEqualTo(2);
+    assertThat(updated.getValue().getCopyFailed()).isZero();
+  }
+
+  @Test
+  void shouldKeepFields_whenReadResultIsIncomplete() {
+    RemoteItem remote =
+        new RemoteItem(SHOP_ID, "9001", null, null, List.of(), null, null, List.of(), true, null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(products, never()).update(isNull(), any(Wrapper.class));
+    ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(state.capture());
+    assertThat(state.getValue().getRevision()).isEqualTo(1L);
+    assertThat(state.getValue().getRemoteSnapshot()).contains("\"name\":null");
+  }
+
+  @Test
+  void shouldReturnRemoteNotFound_whenWeidianDoesNotReturnTheItem() {
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> sync.refresh(PRODUCT_ID))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_REMOTE_NOT_FOUND);
+    verify(states, never()).insert(any(ProductSyncStateDO.class));
+  }
+
+  @Test
+  void shouldReturnRemoteNotFound_whenSellerIsNotConfirmed() {
+    when(weidian.probe(SHOP_ID, "9001"))
+        .thenReturn(
+            Optional.of(
+                new RemoteItem(
+                    SHOP_ID,
+                    "9001",
+                    "t168_别人的商品",
+                    null,
+                    List.of(),
+                    true,
+                    1,
+                    List.of(),
+                    false,
+                    null)));
+
+    assertThatThrownBy(() -> sync.refresh(PRODUCT_ID))
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_REMOTE_NOT_FOUND);
+  }
+
+  @Test
+  void shouldReturnWeidianFailed_whenThePortThrows() {
+    when(weidian.probe(SHOP_ID, "9001")).thenThrow(new IllegalStateException("boom"));
+
+    assertThatThrownBy(() -> sync.refresh(PRODUCT_ID))
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.WEIDIAN_API_FAILED);
+  }
+
+  @Test
+  void shouldReturnProductNotFound_whenProductIsNotInTheCompany() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(null);
+
+    assertThatThrownBy(() -> sync.refresh(PRODUCT_ID))
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_NOT_FOUND);
+    verify(weidian, never()).probe(anyLong(), any());
+  }
+
+  @Test
+  void shouldRejectDisabledShopBeforeCallingWeidian() {
+    when(shops.requireEnabled(Long.valueOf(SHOP_ID)))
+        .thenThrow(new BusinessException(ErrorCode.SHOP_DISABLED));
+
+    assertThatThrownBy(() -> sync.refresh(PRODUCT_ID))
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.SHOP_DISABLED);
+    verify(weidian, never()).probe(anyLong(), any());
+  }
+
+  @Test
+  void shouldRejectUnauthorizedShopBeforeCallingWeidian() {
+    when(copies.isShopAuthorized(SHOP_ID)).thenReturn(false);
+
+    assertThatThrownBy(() -> sync.refresh(PRODUCT_ID))
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.WEIDIAN_SHOP_NOT_AUTHORIZED);
+    verify(weidian, never()).probe(anyLong(), any());
+  }
+
+  @SuppressWarnings("unchecked")
+  private LambdaUpdateWrapper<ProductDO> capturedProductUpdate() {
+    ArgumentCaptor<Wrapper<ProductDO>> captured = ArgumentCaptor.forClass(Wrapper.class);
+    verify(products).update(isNull(), captured.capture());
+    return (LambdaUpdateWrapper<ProductDO>) captured.getValue();
+  }
+
+  private String snapshotJson() {
+    ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(state.capture());
+    return state.getValue().getRemoteSnapshot();
+  }
+
+  private static ProductDO product() {
+    ProductDO product = new ProductDO();
+    product.setId(PRODUCT_ID);
+    product.setTenantId(TENANT_ID);
+    product.setShopId(SHOP_ID);
+    product.setWeidianItemId("9001");
+    product.setName("t168_旧名称");
+    product.setStatus(1);
+    return product;
+  }
+
+  private static RemoteItem remoteItem(String name, List<RemoteSku> skus) {
+    return new RemoteItem(
+        SHOP_ID,
+        "9001",
+        name,
+        new BigDecimal("20.00"),
+        List.of("https://img.test/a.jpg"),
+        true,
+        7,
+        skus,
+        true,
+        null);
+  }
+
+  private static RemoteSku sku(
+      String id, int price, int stock, ItemAttribute first, ItemAttribute second) {
+    return new RemoteSku(
+        Long.parseLong(id),
+        List.of(101L, 201L),
+        List.of(first, second),
+        new BigDecimal(price),
+        stock);
+  }
+
+  private static ProductSkuDO existingSku(long id, String attrKey) {
+    ProductSkuDO row = new ProductSkuDO();
+    row.setId(id);
+    row.setProductId(PRODUCT_ID);
+    row.setAttrKey(attrKey);
+    row.setAttrValues("[]");
+    row.setPrice(new BigDecimal("10.00"));
+    row.setStock(1);
+    row.setSort(0);
+    return row;
+  }
+
+  private static ItemAttribute attr(String name, String value) {
+    return new ItemAttribute(name, value);
+  }
+}

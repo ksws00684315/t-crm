@@ -8,6 +8,7 @@ import com.tcrm.admin.product.model.KolItemLinkRow;
 import com.tcrm.admin.product.model.KolItemOwnerRow;
 import com.tcrm.admin.product.model.KolItemShopRow;
 import com.tcrm.admin.product.model.KolPortalItemRow;
+import com.tcrm.admin.product.model.ProductCopyTotal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -47,6 +48,29 @@ public interface KolItemMapper extends BaseMapper<KolItemDO> {
       LIMIT 1
       """)
   KolItemDO findCurrentByWeidianItem(@Param("weidianItemId") String weidianItemId);
+
+  /**
+   * Valid copies of one original product: mappings that have no end time (ADR-041 §1). Used by the
+   * product detail and by the refresh baseline.
+   */
+  @Select("SELECT COUNT(*) FROM crm_kol_item WHERE product_id = #{productId} AND valid_to IS NULL")
+  int countCurrentByProduct(@Param("productId") Long productId);
+
+  /**
+   * Valid copy counts of the given original products in one grouped query (list pages); {@code ids}
+   * must be non-empty.
+   */
+  @Select(
+      """
+      <script>
+      SELECT product_id, COUNT(*) AS total
+      FROM crm_kol_item
+      WHERE valid_to IS NULL AND product_id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      GROUP BY product_id
+      </script>
+      """)
+  List<ProductCopyTotal> countCurrentByProductIds(@Param("ids") Collection<Long> ids);
 
   /** True when any current mapping uses this shop + weidian item as an exclusive item. */
   @Select(
