@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -128,15 +129,17 @@ public class ProductSyncService {
     Instant now = Instant.now();
     Long actor = current.id();
     List<String> images = remote.images() == null ? List.of() : remote.images();
-    List<RemoteSku> remoteSkus = remote.skus() == null ? List.of() : remote.skus();
+    List<RemoteSku> remoteSkus = remote.skus();
     BigDecimal price = effectivePrice(remote, remoteSkus);
-    Integer stock = remoteSkus.isEmpty() ? remote.stock() : null;
+    // A SKU list Weidian did not return is not "no SKUs": neither the stock nor the SKU rows are
+    // touched, so an incomplete read cannot clear a product's models (ADR-041 §9 row 3).
+    Integer stock = remoteSkus == null ? null : remoteSkus.isEmpty() ? remote.stock() : null;
     Integer status = remote.onSale() == null ? null : remote.onSale() ? 1 : 0;
     boolean statusChanged = status != null && !status.equals(product.getStatus());
 
-    updateProduct(product, remote, images, price, stock, status, actor, now);
-    replaceSkus(product, remoteSkus, now);
-    saveState(product, remote, images, price, stock, status, remoteSkus, now);
+    updateProduct(product, remote, images, price, stock, status, remoteSkus, actor, now);
+    List<SkuSnapshot> skuSnapshots = replaceSkus(product, remoteSkus, now);
+    saveState(product, remote, images, price, stock, status, skuSnapshots, now);
     if (statusChanged) {
       TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
     }
@@ -154,11 +157,12 @@ public class ProductSyncService {
       BigDecimal price,
       Integer stock,
       Integer status,
+      List<RemoteSku> remoteSkus,
       Long actor,
       Instant now) {
     boolean hasName = remote.name() != null && !remote.name().isBlank();
     boolean hasImages = !images.isEmpty();
-    boolean hasStock = !(remote.skus() == null || remote.skus().isEmpty()) || stock != null;
+    boolean hasStock = remoteSkus != null && (!remoteSkus.isEmpty() || stock != null);
     if (!hasName && !hasImages && price == null && !hasStock && status == null) {
       return;
     }
@@ -177,7 +181,7 @@ public class ProductSyncService {
     if (price != null) {
       update.set(ProductDO::getPrice, price);
     }
-    if (remote.skus() != null && !remote.skus().isEmpty()) {
+    if (remoteSkus != null && !remoteSkus.isEmpty()) {
       update.set(ProductDO::getStock, null);
     } else if (stock != null) {
       update.set(ProductDO::getStock, stock);
@@ -194,6 +198,9 @@ public class ProductSyncService {
     if (remote.price() != null) {
       return remote.price();
     }
+    if (remoteSkus == null) {
+      return null;
+    }
     BigDecimal lowest = null;
     for (RemoteSku sku : remoteSkus) {
       if (sku.price() != null && (lowest == null || sku.price().compareTo(lowest) < 0)) {
@@ -204,15 +211,22 @@ public class ProductSyncService {
   }
 
   /**
-   * Replaces the SKU rows of the product with the read ones, matched by {@code attr_key}. A SKU
-   * whose combination cannot be keyed or stored, or whose price/stock was not read, is left out:
-   * its existing row stays as it was rather than being deleted or written with invented values.
+   * Replaces the SKU rows of the product with the read ones, matched by {@code attr_key}, and
+   * returns the baseline entries of the SKUs actually written or kept. A SKU whose price or stock
+   * was not read is left out: its existing row stays as it was rather than being deleted or written
+   * with invented values.
    *
-   * <p>When any read SKU cannot be keyed because Weidian did not return every attribute of its
-   * combination (ADR-041 §9 row 3), the read result is incomplete and nothing is deleted: a
-   * truncated key would otherwise delete the real rows and write incomplete ones.
+   * <p>When any read SKU is not storable because Weidian did not return every attribute of its
+   * combination, or returned a blank one (ADR-041 §9 row 3), the read result is incomplete and
+   * nothing is deleted: a truncated key would otherwise delete the real rows and write incomplete
+   * ones. A SKU list Weidian did not return at all ({@code null}) writes and deletes nothing and
+   * yields a null baseline list.
    */
-  private void replaceSkus(ProductDO product, List<RemoteSku> remoteSkus, Instant now) {
+  private List<SkuSnapshot> replaceSkus(
+      ProductDO product, List<RemoteSku> remoteSkus, Instant now) {
+    if (remoteSkus == null) {
+      return null;
+    }
     List<ProductSkuDO> existing =
         skus.selectList(
             new LambdaQueryWrapper<ProductSkuDO>().eq(ProductSkuDO::getProductId, product.getId()));
@@ -221,16 +235,27 @@ public class ProductSyncService {
       byKey.putIfAbsent(row.getAttrKey(), row);
     }
     Set<String> seen = new HashSet<>();
-    boolean complete = true;
+    List<SkuSnapshot> snapshots = new ArrayList<>();
+    boolean allStorable = true;
     int sort = 0;
     for (RemoteSku sku : remoteSkus) {
-      String key = ProductSkuKey.of(sku.attributes());
-      if (key.isEmpty() || key.length() > ProductSkuKey.MAX_LENGTH || !resolved(sku)) {
-        complete = false;
+      if (!storable(sku)) {
+        allStorable = false;
         continue;
       }
+      String key = ProductSkuKey.of(sku.attributes());
       seen.add(key);
       if (sku.price() == null || sku.stock() == null) {
+        // The row (when present) is kept; the baseline records its effective values.
+        ProductSkuDO kept = byKey.get(key);
+        if (kept != null) {
+          snapshots.add(
+              new SkuSnapshot(
+                  key,
+                  ProductSkuKey.attrValues(sku.attributes()),
+                  ProductRules.priceText(kept.getPrice()),
+                  kept.getStock()));
+        }
         continue;
       }
       String attrValues = ProductSkuKey.attrValuesJson(sku.attributes());
@@ -255,23 +280,47 @@ public class ProductSyncService {
         row.setUpdateTime(now);
         skus.updateById(row);
       }
+      snapshots.add(
+          new SkuSnapshot(
+              key,
+              ProductSkuKey.attrValues(sku.attributes()),
+              ProductRules.priceText(sku.price()),
+              sku.stock()));
       sort++;
     }
-    if (!complete) {
-      return;
+    if (!allStorable) {
+      return snapshots;
     }
     for (ProductSkuDO row : existing) {
       if (!seen.contains(row.getAttrKey())) {
         skus.deleteById(row.getId());
       }
     }
+    return snapshots;
   }
 
-  /** True when every attribute id of the combination resolved to a name and value. */
-  private static boolean resolved(RemoteSku sku) {
-    return sku.attributeIds() != null
-        && sku.attributes() != null
-        && sku.attributes().size() == sku.attributeIds().size();
+  /**
+   * True when the combination can be keyed and stored exactly as read: every attribute id resolved
+   * to one non-blank name and one non-null value, and the key fits the column. Comparing only the
+   * counts would let a blank value slip through, because the key filters it out and shortens the
+   * key.
+   */
+  private static boolean storable(RemoteSku sku) {
+    if (sku.attributeIds() == null
+        || sku.attributes() == null
+        || sku.attributes().size() != sku.attributeIds().size()) {
+      return false;
+    }
+    for (ItemAttribute attribute : sku.attributes()) {
+      if (attribute == null
+          || attribute.name() == null
+          || attribute.name().isBlank()
+          || attribute.value() == null) {
+        return false;
+      }
+    }
+    String key = ProductSkuKey.of(sku.attributes());
+    return !key.isEmpty() && key.length() <= ProductSkuKey.MAX_LENGTH;
   }
 
   /**
@@ -285,7 +334,7 @@ public class ProductSyncService {
       BigDecimal price,
       Integer stock,
       Integer status,
-      List<RemoteSku> remoteSkus,
+      List<SkuSnapshot> skuSnapshots,
       Instant now) {
     ProductSyncStateDO state =
         states.selectOne(
@@ -297,13 +346,15 @@ public class ProductSyncService {
       state.setTenantId(product.getTenantId());
       state.setProductId(product.getId());
       state.setCreateTime(now);
-      state.setCopyFailed(0);
     }
+    // A successful refresh clears the failure count of the last copy task (report §3); only that
+    // task can fail a copy, so nothing is lost here.
+    state.setCopyFailed(0);
     long revision = created ? 1 : state.getRevision() + 1;
     state.setRevision(revision);
     state.setSourceSyncedRevision(revision);
     state.setCopySyncedRevision(revision);
-    state.setRemoteSnapshot(snapshot(remote, images, price, stock, status, remoteSkus));
+    state.setRemoteSnapshot(snapshot(remote, images, price, stock, status, skuSnapshots));
     state.setSyncStatus(SYNCED);
     state.setCopyTotal(kolItems.countCurrentByProduct(product.getId()));
     state.setLastSyncedAt(now);
@@ -319,7 +370,8 @@ public class ProductSyncService {
   /**
    * The baseline object: the synchronised fields exactly as confirmed from Weidian, with the same
    * price and stock rules that are written to the product, so a later comparison sees only Weidian
-   * changes.
+   * changes. {@code skus} holds only the models that were written or kept, with their effective
+   * values; it is absent when Weidian did not return the SKU list.
    */
   private static String snapshot(
       RemoteItem remote,
@@ -327,33 +379,18 @@ public class ProductSyncService {
       BigDecimal price,
       Integer stock,
       Integer status,
-      List<RemoteSku> remoteSkus) {
-    List<SkuSnapshot> skuSnapshots = new ArrayList<>();
-    for (RemoteSku sku : remoteSkus) {
-      List<ItemAttribute> attributes = sku.attributes();
-      skuSnapshots.add(
-          new SkuSnapshot(
-              ProductSkuKey.of(attributes),
-              ProductSkuKey.attrValues(attributes),
-              ProductRules.priceText(sku.price()),
-              sku.stock()));
+      List<SkuSnapshot> skuSnapshots) {
+    Map<String, Object> snapshot = new LinkedHashMap<>();
+    snapshot.put("name", remote.name());
+    snapshot.put("images", images);
+    snapshot.put("price", ProductRules.priceText(price));
+    snapshot.put("stock", stock);
+    snapshot.put("status", status);
+    if (skuSnapshots != null) {
+      snapshot.put("skus", skuSnapshots);
     }
-    return JSON.writeValueAsString(
-        new Snapshot(
-            remote.name(), images, ProductRules.priceText(price), stock, status, skuSnapshots));
+    return JSON.writeValueAsString(snapshot);
   }
-
-  /**
-   * Baseline of the synchronised fields of one source product (ADR-041 §2, {@code
-   * remote_snapshot}).
-   */
-  record Snapshot(
-      String name,
-      List<String> images,
-      String price,
-      Integer stock,
-      Integer status,
-      List<SkuSnapshot> skus) {}
 
   /** One SKU inside the baseline; {@code attrKey} is the matching key (design §5.2). */
   record SkuSnapshot(

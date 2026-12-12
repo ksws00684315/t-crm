@@ -9,6 +9,7 @@ import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
 import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
 import com.tcrm.admin.product.mapper.ShopMapper;
+import com.tcrm.admin.product.model.JsonbStringTypeHandler;
 import com.tcrm.admin.product.model.ProductCopyTotal;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
@@ -124,19 +125,26 @@ public class ProductService {
    * whitelist so concurrent status changes cannot be overwritten.
    */
   public void update(Long id, EditProductCommand c) {
-    require(id);
+    ProductDO product = require(id);
     Instant now = Instant.now();
-    products.update(
-        null,
+    String imageUrl = ProductRules.blankToNull(c.imageUrl());
+    LambdaUpdateWrapper<ProductDO> update =
         new LambdaUpdateWrapper<ProductDO>()
             .eq(ProductDO::getId, id)
             .set(ProductDO::getName, c.name().strip())
             .set(ProductDO::getCategory, ProductRules.blankToNull(c.category()))
-            .set(ProductDO::getImageUrl, ProductRules.blankToNull(c.imageUrl()))
+            .set(ProductDO::getImageUrl, imageUrl)
             .set(ProductDO::getPrice, c.price())
             .set(ProductDO::getRate, c.rate())
             .set(ProductDO::getUpdateBy, current.id())
-            .set(ProductDO::getUpdateTime, now));
+            .set(ProductDO::getUpdateTime, now);
+    if (!Objects.equals(ProductRules.blankToNull(product.getImageUrl()), imageUrl)) {
+      // The refreshed image list no longer matches the edited cover: clear it so the list and the
+      // detail fall back to the image address (ADR-041); other edits keep the refreshed list.
+      update.set(
+          ProductDO::getImages, "[]", "typeHandler=" + JsonbStringTypeHandler.class.getName());
+    }
+    products.update(null, update);
   }
 
   /**

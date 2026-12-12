@@ -26,6 +26,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -172,6 +173,33 @@ class ProductSyncIT {
     assertThat(row.path("images").get(0).asText())
         .isEqualTo("https://wd-test.geilicdn.com/910001-a.jpg");
     assertThat(row.path("stock").asInt()).isEqualTo(7);
+  }
+
+  @Test
+  void shouldFollowTheEditedCover_whenTheImageChanges() throws Exception {
+    long shopId = createShop("t168_图片店");
+    authorize(shopId);
+    long productId = insertProduct(shopId, "910008", "t168_图片商品", "https://img.test/old.jpg");
+    WEIDIAN.simpleItem("910008", SHOP_WEIDIAN_ID, "t168_图片商品", "20.00", 7, false);
+    mvc.perform(post(BASE + "/" + productId + "/remote-refreshes").header(TOKEN, adminToken))
+        .andExpect(status().isOk());
+
+    // A name-only edit keeps the refreshed image list.
+    mvc.perform(editBody(productId, "https://img.test/old.jpg")).andExpect(status().isOk());
+    JsonNode kept = detail(productId);
+    assertThat(kept.path("images").get(0).asText())
+        .isEqualTo("https://wd-test.geilicdn.com/910008-a.jpg");
+
+    // Changing the cover clears the refreshed list so list and detail show the edited image.
+    mvc.perform(editBody(productId, "https://img.test/new.jpg")).andExpect(status().isOk());
+    JsonNode edited = detail(productId);
+    assertThat(edited.path("imageUrl").asText()).isEqualTo("https://img.test/new.jpg");
+    assertThat(edited.path("images")).hasSize(1);
+    assertThat(edited.path("images").get(0).asText()).isEqualTo("https://img.test/new.jpg");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT images::text FROM crm_product WHERE id = ?", String.class, productId))
+        .isEqualTo("[]");
   }
 
   @Test
@@ -389,6 +417,21 @@ class ProductSyncIT {
         .path("data")
         .path("items")
         .get(0);
+  }
+
+  private MockHttpServletRequestBuilder editBody(long productId, String imageUrl) {
+    return put(BASE + "/" + productId)
+        .header(TOKEN, adminToken)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"name\":\"t168_改名\",\"imageUrl\":\"" + imageUrl + "\",\"price\":\"20.00\"}");
+  }
+
+  private JsonNode detail(long productId) throws Exception {
+    MvcResult result =
+        mvc.perform(get(BASE + "/" + productId).header(TOKEN, adminToken))
+            .andExpect(status().isOk())
+            .andReturn();
+    return json.readTree(result.getResponse().getContentAsString()).path("data");
   }
 
   private long createShop(String name) throws Exception {

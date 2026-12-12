@@ -241,6 +241,56 @@ class ProductSyncServiceTest {
     verify(skus, never()).insert(any(ProductSkuDO.class));
     verify(skus, never()).updateById(any(ProductSkuDO.class));
     verify(skus, never()).deleteById(anyLong());
+    assertThat(snapshotJson()).contains("\"skus\":[]");
+  }
+
+  @Test
+  void shouldKeepSkuRows_whenSameAttributeCountButABlankValue() {
+    // Two attributes for two ids, but one value is blank: the key would silently drop it and
+    // match a shorter key, so the combination is not storable (ADR-041 §9 row 3).
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带型号商品",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                new RemoteSku(
+                    9001L,
+                    List.of(101L, 201L),
+                    List.of(attr("颜色", "红色"), attr("尺寸", null)),
+                    new BigDecimal("20.00"),
+                    3)),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    assertThat(snapshotJson()).contains("\"skus\":[]");
+  }
+
+  @Test
+  void shouldNotWriteOrDeleteSkus_whenSkuListWasNotRead() {
+    // The port returns null when Weidian did not return the SKU list: that is not "no SKUs".
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remoteItem("t168_带型号商品", null)));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    String snapshot = snapshotJson();
+    assertThat(snapshot).doesNotContain("\"skus\"");
+    assertThat(snapshot).contains("\"stock\":null");
   }
 
   @Test
@@ -358,6 +408,12 @@ class ProductSyncServiceTest {
     ArgumentCaptor<Wrapper<ProductDO>> captured = ArgumentCaptor.forClass(Wrapper.class);
     verify(products).update(isNull(), captured.capture());
     return (LambdaUpdateWrapper<ProductDO>) captured.getValue();
+  }
+
+  private String snapshotJson() {
+    ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(state.capture());
+    return state.getValue().getRemoteSnapshot();
   }
 
   private static ProductDO product() {
