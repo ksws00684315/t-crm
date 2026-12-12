@@ -314,6 +314,24 @@ class ProductSyncWorkerTest {
   }
 
   @Test
+  void shouldPushOnlyItemFields_whenTheSourceReadHasNoSkuList() {
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(remoteWithSkus(SHOP_ID, "9001", null)));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus()).isEmpty();
+    assertThat(values.getValue().price()).isEqualByComparingTo("9.00");
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+  }
+
+  @Test
   void shouldAddAModelOnTheCopy_usingTheSystemAttributes() {
     when(tasks.selectById(TASK_ID)).thenReturn(task(false));
     when(skus.selectList(any()))
