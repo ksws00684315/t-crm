@@ -874,6 +874,7 @@ const zhCN = {
     PRODUCT_WEIDIAN_ID_EXISTS: "该店铺下微店商品 ID 已存在",
     PRODUCT_CODE_IMMUTABLE: "原商品编码创建后不可修改",
     PRODUCT_IS_EXCLUSIVE_ITEM: "该微店商品 ID 已是专属商品，不能登记为原商品",
+    PRODUCT_REMOTE_NOT_FOUND: "微店中找不到该原商品，请核对微店商品 ID",
     ORDER_SYNC_RUNNING: "该店铺的订单同步正在进行，请稍后重试。",
     LINK_REBUILD_RUNNING: "链接索引正在重建，请稍后再试",
     PAYOUT_ACCOUNT_LIMIT: "已达到系统配置的收款账户数量上限",

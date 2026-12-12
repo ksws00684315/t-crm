@@ -214,6 +214,31 @@ class WeidianItemSyncServiceTest {
   }
 
   @Test
+  void shouldReturnNullSkus_whenWeidianDidNotReturnTheSkuList() throws Exception {
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
+
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+
+    assertThat(current.skus()).isNull();
+  }
+
+  @Test
+  void shouldReturnEmptySkus_whenTheItemHasNoSkus() throws Exception {
+    String raw =
+        """
+        {"itemid":"7009","item_name":"无型号","seller_id":"shop-1","price":"9.00","stock":4,
+         "status":"onsale","imgs":["https://img.example/a.jpg"],"skus":[],
+         "itemDeliveryDTOs":[{"deliveryId":4}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+
+    RemoteItem current = service.probe(1L, "7009").orElseThrow();
+
+    assertThat(current.skus()).isEmpty();
+  }
+
+  @Test
   void shouldOmitUnreadableFields_withoutFailing() throws Exception {
     when(weidian.itemForSync(eq(1L), any()))
         .thenReturn(parser.item(json.readTree(minimalItemJson())));

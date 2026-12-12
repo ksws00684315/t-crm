@@ -35,6 +35,17 @@ public class ProductDO extends BaseEntity {
   /** ISO 4217; null on insert means the database default CNY, on update means unchanged. */
   private String priceCurrency;
 
+  /**
+   * JSON array text of the image addresses, in display order; the first one is {@code imageUrl}
+   * (ADR-041). The empty array means the image list has not been refreshed from Weidian yet, and
+   * {@code imageUrl} is authoritative.
+   */
+  @TableField(typeHandler = JsonbStringTypeHandler.class)
+  private String images;
+
+  /** Stock of a product without SKUs; null when it has SKUs or has not been refreshed. */
+  private Integer stock;
+
   @TableField(updateStrategy = FieldStrategy.ALWAYS)
   private BigDecimal rate;
 
@@ -106,6 +117,22 @@ public class ProductDO extends BaseEntity {
 
   public void setPrice(BigDecimal value) {
     this.price = value;
+  }
+
+  public String getImages() {
+    return images;
+  }
+
+  public void setImages(String value) {
+    this.images = value;
+  }
+
+  public Integer getStock() {
+    return stock;
+  }
+
+  public void setStock(Integer value) {
+    this.stock = value;
   }
 
   public BigDecimal getRate() {

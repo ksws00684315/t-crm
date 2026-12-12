@@ -3,10 +3,12 @@ package com.tcrm.admin.product.controller;
 import com.tcrm.admin.product.service.ProductDTO;
 import com.tcrm.admin.product.service.ProductRules;
 import java.time.Instant;
+import java.util.List;
 
 /**
- * {@code price} 2 decimals in {@code priceCurrency} (ISO 4217, ADR-021); {@code rate} 4-decimal
- * fraction, null when unset.
+ * One original product row. {@code price} 2 decimals in {@code priceCurrency} (ISO 4217, ADR-021);
+ * {@code rate} 4-decimal fraction, null when unset. Sync fields come from the state row: {@code
+ * syncStatus} is {@code NOT_TRACKED} and {@code revision} null when there is none.
  */
 public record ProductVO(
     Long id,
@@ -23,7 +25,14 @@ public record ProductVO(
     String rate,
     Integer status,
     Instant createTime,
-    Instant updateTime) {
+    Instant updateTime,
+    List<String> images,
+    Integer stock,
+    Long revision,
+    String syncStatus,
+    Integer copyTotal,
+    Integer copyFailed,
+    Instant lastSyncedAt) {
   static ProductVO from(ProductDTO p) {
     return new ProductVO(
         p.id(),
@@ -40,6 +49,13 @@ public record ProductVO(
         ProductRules.rateText(p.rate()),
         p.status(),
         p.createTime(),
-        p.updateTime());
+        p.updateTime(),
+        p.images(),
+        p.stock(),
+        p.revision(),
+        p.syncStatus(),
+        p.copyTotal(),
+        p.copyFailed(),
+        p.lastSyncedAt());
   }
 }

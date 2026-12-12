@@ -72,6 +72,7 @@ public enum ErrorCode {
   PRODUCT_WEIDIAN_ID_EXISTS(409, "Weidian item ID already exists in this shop"),
   PRODUCT_CODE_IMMUTABLE(422, "Product code cannot be changed"),
   PRODUCT_IS_EXCLUSIVE_ITEM(422, "Exclusive item cannot be registered as an original product"),
+  PRODUCT_REMOTE_NOT_FOUND(422, "Product not found in Weidian"),
   ORDER_SYNC_RUNNING(409, "Order synchronization is already running for this shop"),
   LINK_REBUILD_RUNNING(409, "A link index rebuild is already running"),
   PAYOUT_ACCOUNT_LIMIT(422, "Payout account count limit reached"),
