@@ -206,6 +206,21 @@ class ProductSyncIT {
             jdbc.queryForObject(
                 "SELECT images::text FROM crm_product WHERE id = ?", String.class, productId))
         .isEqualTo("[]");
+
+    // Clearing the cover leaves no image at all: the fallback list is empty too.
+    mvc.perform(editBody(productId, "")).andExpect(status().isOk());
+    JsonNode cleared = detail(productId);
+    assertThat(cleared.path("imageUrl").isNull()).isTrue();
+    assertThat(cleared.path("images")).hasSize(0);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT image_url FROM crm_product WHERE id = ?", String.class, productId))
+        .isNull();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT images::text FROM crm_product WHERE id = ?", String.class, productId))
+        .isEqualTo("[]");
+    assertThat(listOne("SYNCED").path("images")).hasSize(0);
   }
 
   @Test

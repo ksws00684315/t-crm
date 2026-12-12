@@ -289,7 +289,9 @@ public class ProductSyncService {
       sort++;
     }
     if (!allStorable) {
-      return snapshots;
+      // The read is incomplete, so the baseline must not claim a SKU set: like an unread list it
+      // omits the key entirely instead of recording an empty list the rows contradict.
+      return null;
     }
     for (ProductSkuDO row : existing) {
       if (!seen.contains(row.getAttrKey())) {
@@ -315,7 +317,8 @@ public class ProductSyncService {
       if (attribute == null
           || attribute.name() == null
           || attribute.name().isBlank()
-          || attribute.value() == null) {
+          || attribute.value() == null
+          || attribute.value().isBlank()) {
         return false;
       }
     }

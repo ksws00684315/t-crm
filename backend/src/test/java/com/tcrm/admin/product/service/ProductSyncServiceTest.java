@@ -208,6 +208,9 @@ class ProductSyncServiceTest {
     verify(skus, never()).insert(any(ProductSkuDO.class));
     verify(skus, never()).deleteById(anyLong());
     verify(skus, never()).updateById(any(ProductSkuDO.class));
+    // The baseline records the kept row's effective values, not the unread ones.
+    String snapshot = snapshotJson();
+    assertThat(snapshot).contains("\"attrKey\":\"颜色:红色\"", "\"price\":\"10.00\"", "\"stock\":1");
   }
 
   @Test
@@ -241,13 +244,45 @@ class ProductSyncServiceTest {
     verify(skus, never()).insert(any(ProductSkuDO.class));
     verify(skus, never()).updateById(any(ProductSkuDO.class));
     verify(skus, never()).deleteById(anyLong());
-    assertThat(snapshotJson()).contains("\"skus\":[]");
+    assertThat(snapshotJson()).doesNotContain("\"skus\"");
   }
 
   @Test
   void shouldKeepSkuRows_whenSameAttributeCountButABlankValue() {
-    // Two attributes for two ids, but one value is blank: the key would silently drop it and
-    // match a shorter key, so the combination is not storable (ADR-041 §9 row 3).
+    // Two attributes for two ids, but one value is a blank string: the key would silently drop it
+    // and match a shorter key, so the combination is not storable (ADR-041 §9 row 3). Without the
+    // blank check the complete key 颜色:红色 would insert and the existing row would be deleted.
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带型号商品",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                new RemoteSku(
+                    9001L,
+                    List.of(101L, 201L),
+                    List.of(attr("颜色", "红色"), attr("尺寸", " ")),
+                    new BigDecimal("20.00"),
+                    3)),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    assertThat(snapshotJson()).doesNotContain("\"skus\"");
+  }
+
+  @Test
+  void shouldKeepSkuRows_whenSameAttributeCountButANullValue() {
     RemoteItem remote =
         new RemoteItem(
             SHOP_ID,
@@ -274,7 +309,7 @@ class ProductSyncServiceTest {
     verify(skus, never()).insert(any(ProductSkuDO.class));
     verify(skus, never()).updateById(any(ProductSkuDO.class));
     verify(skus, never()).deleteById(anyLong());
-    assertThat(snapshotJson()).contains("\"skus\":[]");
+    assertThat(snapshotJson()).doesNotContain("\"skus\"");
   }
 
   @Test
@@ -291,6 +326,23 @@ class ProductSyncServiceTest {
     String snapshot = snapshotJson();
     assertThat(snapshot).doesNotContain("\"skus\"");
     assertThat(snapshot).contains("\"stock\":null");
+    assertThat(capturedProductUpdate().getSqlSet()).doesNotContain("stock=");
+  }
+
+  @Test
+  void shouldDeleteSkuRows_whenTheItemHasNoSkus() {
+    // An empty array is an explicit "this item has no SKUs": the rows are replaced with nothing.
+    when(weidian.probe(SHOP_ID, "9001"))
+        .thenReturn(Optional.of(remoteItem("t168_无型号商品", List.of())));
+    when(skus.selectList(any()))
+        .thenReturn(List.of(existingSku(11L, "尺寸:S;颜色:红色"), existingSku(12L, "尺寸:L")));
+
+    sync.refresh(PRODUCT_ID);
+
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).updateById(any(ProductSkuDO.class));
+    verify(skus).deleteById(11L);
+    verify(skus).deleteById(12L);
   }
 
   @Test
@@ -300,6 +352,7 @@ class ProductSyncServiceTest {
     state.setRevision(4L);
     state.setSourceSyncedRevision(4L);
     state.setCopySyncedRevision(4L);
+    state.setCopyFailed(3);
     state.setSyncStatus(ProductSyncService.SYNCED);
     when(states.selectOne(any())).thenReturn(state);
     when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(2);
@@ -313,6 +366,7 @@ class ProductSyncServiceTest {
     assertThat(updated.getValue().getSourceSyncedRevision()).isEqualTo(5L);
     assertThat(updated.getValue().getCopySyncedRevision()).isEqualTo(5L);
     assertThat(updated.getValue().getCopyTotal()).isEqualTo(2);
+    assertThat(updated.getValue().getCopyFailed()).isZero();
   }
 
   @Test
