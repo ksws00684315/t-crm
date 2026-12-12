@@ -28,6 +28,14 @@ public interface WeidianBusinessApi {
 
   ItemResponse item(long shopId, ItemRequest request);
 
+  /**
+   * vdian.item.get 1.1 for the source-product sync (task 166). Same request and response as {@link
+   * #item}, but keeps Weidian's own failure types so the sync caller can tell a frequency-limit
+   * error (marked retryable) from a failed detail (ADR-041 §4). {@link #item} keeps converting
+   * shop-wide outages into the shared business vocabulary for order sync and copy.
+   */
+  ItemResponse itemForSync(long shopId, ItemRequest request);
+
   ItemDetailResponse itemDetail(long shopId, ItemDetailRequest request);
 
   CategoryListResponse categoryList(long shopId, CategoryListRequest request);
@@ -142,11 +150,13 @@ public interface WeidianBusinessApi {
       @JsonProperty("attrTitle") String title,
       @JsonProperty("attrValues") List<AttributeValue> values) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record AttributeValue(
       @JsonProperty("attrId") Long id,
       @JsonProperty("attrValue") String value,
       @JsonProperty("img") String image) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record DeliveryTime(
       @JsonProperty("deliveryAtAfterPayBefore") Integer deliveryAtAfterPayBefore,
       @JsonProperty("deliveryTimeType") Integer deliveryTimeType,
@@ -162,10 +172,12 @@ public interface WeidianBusinessApi {
       @JsonProperty("data") String data,
       JsonNode raw) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record ShopProperty(
       @JsonProperty("propertyId") Long propertyId,
       @JsonProperty("propertyValues") List<ShopPropertyValue> propertyValues) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record ShopPropertyValue(
       @JsonProperty("propertyValueId") Long propertyValueId,
       @JsonProperty("selected") Integer selected) {}
@@ -264,10 +276,12 @@ public interface WeidianBusinessApi {
       @JsonProperty("attr_list") List<SkuAttribute> attributes,
       @JsonProperty("skus") List<AddItemSku> skus) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record SkuAttribute(
       @JsonProperty("attr_title") String title,
       @JsonProperty("attr_values") List<SkuAttributeValue> values) {}
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record SkuAttributeValue(
       @JsonProperty("attr_value") String value,
       @JsonProperty("attr_id") Long attributeId,

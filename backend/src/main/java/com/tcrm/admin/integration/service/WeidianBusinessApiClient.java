@@ -64,6 +64,11 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
   }
 
   @Override
+  public ItemResponse itemForSync(long shopId, ItemRequest request) {
+    return parser.item(syncCall(shopId, "vdian.item.get", "1.1", request));
+  }
+
+  @Override
   public ItemDetailResponse itemDetail(long shopId, ItemDetailRequest request) {
     return parser.itemDetail(call(shopId, "vdian.item.getItemDetail", "1.0", request));
   }
@@ -95,22 +100,22 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
 
   @Override
   public UpdateItemResponse updateItem(long shopId, UpdateItemRequest request) {
-    return parser.updateItem(writeCall(shopId, "vdian.item.update", "1.5", request));
+    return parser.updateItem(syncCall(shopId, "vdian.item.update", "1.5", request));
   }
 
   @Override
   public ItemOperationResponse updateItemStock(long shopId, ItemStockUpdateRequest request) {
-    return parser.itemOperation(writeCall(shopId, "vdian.item.stock.update", "1.0", request));
+    return parser.itemOperation(stockCall(shopId, "vdian.item.stock.update", "1.0", request));
   }
 
   @Override
   public ItemOperationResponse addItemSku(long shopId, AddItemSkuRequest request) {
-    return parser.itemOperation(writeCall(shopId, "vdian.item.sku.add", "1.1", request));
+    return parser.itemOperation(syncCall(shopId, "vdian.item.sku.add", "1.1", request));
   }
 
   @Override
   public ItemOperationResponse deleteItemSku(long shopId, DeleteItemSkuRequest request) {
-    return parser.itemOperation(writeCall(shopId, "vdian.item.sku.delete", "1.1", request));
+    return parser.itemOperation(syncCall(shopId, "vdian.item.sku.delete", "1.1", request));
   }
 
   private JsonNode call(long shopId, String method, String version, Object request) {
@@ -122,23 +127,35 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
   }
 
   /**
-   * Calls a write method for the source-product sync (task 166).
+   * Calls a method for the source-product sync (task 166): the read used by the sync probe and the
+   * three writes that always answer with a result.
    *
-   * <p>Unlike {@link #call}, these four methods keep Weidian's own failure types so the sync worker
-   * can decide between a backoff retry and a failed detail (ADR-041 §4). Two cases differ: a
-   * frequency-limit error is marked retryable even after the client's own retries are used up, and
-   * a success envelope without a {@code result} (doc 108's response example has none) returns
-   * {@code null} instead of failing the call.
+   * <p>Unlike {@link #call}, this keeps Weidian's own failure types so the sync worker can decide
+   * between a backoff retry and a failed detail (ADR-041 §4), and marks a frequency-limit error
+   * retryable even after the client's own retries are used up.
    */
-  private JsonNode writeCall(long shopId, String method, String version, Object request) {
+  private JsonNode syncCall(long shopId, String method, String version, Object request) {
     try {
       return client.call(shopId, method, version, request);
     } catch (WeidianApiException error) {
-      if (error.statusCode() == WeidianApiException.MISSING_RESULT) {
-        return null;
-      }
       if (RATE_LIMIT_STATUS_CODES.contains(error.statusCode())) {
         throw new WeidianApiException(error.statusCode(), error.getMessage(), true);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * vdian.item.stock.update may answer with a success envelope but no {@code result} (doc 108's
+   * response example has none). The other sync writes always carry one (docs 232, 43, 132), so a
+   * missing result there stays a failure.
+   */
+  private JsonNode stockCall(long shopId, String method, String version, Object request) {
+    try {
+      return syncCall(shopId, method, version, request);
+    } catch (WeidianApiException error) {
+      if (error.statusCode() == WeidianApiException.MISSING_RESULT) {
+        return null;
       }
       throw error;
     }

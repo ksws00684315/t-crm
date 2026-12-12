@@ -86,7 +86,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   public Optional<RemoteItem> probe(long shopId, String weidianItemId) {
     ItemResponse item;
     try {
-      item = weidian.item(shopId, new ItemRequest(weidianItemId, null, null));
+      item = weidian.itemForSync(shopId, new ItemRequest(weidianItemId, null, null));
     } catch (WeidianApiException e) {
       if (WeidianItemCopyService.isItemNotFound(e)) {
         return Optional.empty();
@@ -344,13 +344,16 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   private static List<ItemImage> updateImages(List<String> urls, JsonNode raw) {
+    // The probe publishes https addresses (task 131), so titles must be keyed by the normalised
+    // address too; otherwise an http image loses its title on the way back to Weidian.
     Map<String, String> titles = new LinkedHashMap<>();
     for (ItemImage image : images(raw)) {
-      titles.putIfAbsent(image.url(), image.title());
+      titles.putIfAbsent(httpsUrl(image.url()), image.title());
     }
     List<ItemImage> out = new ArrayList<>();
     for (String url : urls) {
-      out.add(new ItemImage(Objects.requireNonNullElse(titles.get(url), ""), url));
+      String normalized = httpsUrl(url);
+      out.add(new ItemImage(Objects.requireNonNullElse(titles.get(normalized), ""), normalized));
     }
     return out;
   }
@@ -453,16 +456,25 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     }
     List<ShopProperty> out = new ArrayList<>();
     for (JsonNode group : node) {
+      Long propertyId = longValue(group, "propertyId");
+      if (propertyId == null) {
+        continue;
+      }
       List<ShopPropertyValue> values = new ArrayList<>();
       JsonNode nodes = group.get("propertyValues");
       if (nodes != null && nodes.isArray()) {
         for (JsonNode value : nodes) {
-          values.add(
-              new ShopPropertyValue(
-                  longValue(value, "propertyValueId"), intVal(value, "selected")));
+          Long valueId = longValue(value, "propertyValueId");
+          if (valueId != null) {
+            values.add(new ShopPropertyValue(valueId, intVal(value, "selected")));
+          }
         }
       }
-      out.add(new ShopProperty(longValue(group, "propertyId"), values));
+      // A group without a readable id or selected value cannot be echoed; omit it so Weidian
+      // keeps the current selection instead of receiving a half-empty property.
+      if (!values.isEmpty()) {
+        out.add(new ShopProperty(propertyId, values));
+      }
     }
     return out.isEmpty() ? null : out;
   }

@@ -14,8 +14,8 @@ import java.util.Optional;
  * method makes exactly one Weidian call.
  *
  * <p>Weidian's own failures are not swallowed: item-specific errors keep their status code and
- * retryable flag, a frequency-limit error is marked retryable, and transport failures keep their
- * type. The caller decides whether to retry or record a failure.
+ * retryable flag, a frequency-limit error is marked retryable on the read as well as on the writes,
+ * and transport failures keep their type. The caller decides whether to retry or record a failure.
  */
 public interface WeidianItemSyncApi {
   /**
@@ -42,9 +42,11 @@ public interface WeidianItemSyncApi {
    * stock} and {@code attrIds}; SKUs absent from {@link ItemValues#skus()} keep their read price
    * and stock.
    *
-   * @throws BusinessException when {@code current} does not belong to the shop, when Weidian did
-   *     not return the item's delivery methods (one of the four required fields), or when {@code
-   *     values} names a SKU the item does not have
+   * @throws BusinessException when {@code current} does not belong to the shop or when Weidian did
+   *     not return the item's delivery methods (one of the four required fields)
+   * @throws IllegalArgumentException when {@code values} has a blank name or no images, when a
+   *     {@link SkuValue} has no id or repeats one, when a {@link SkuValue} names a SKU the item
+   *     does not have, or when {@code current} did not come from {@link #probe}
    */
   void update(RemoteItem current, ItemValues values);
 

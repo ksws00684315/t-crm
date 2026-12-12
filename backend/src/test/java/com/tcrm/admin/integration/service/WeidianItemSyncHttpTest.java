@@ -12,6 +12,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemSkuRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemSkuRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemImage;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemListRequest;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdate;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdateRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ShopProperty;
@@ -239,14 +240,14 @@ class WeidianItemSyncHttpTest {
     fake.skuItem("7002", "shop-1");
     fake.stubItemList("shop-1");
 
-    var item =
-        api.item(
-            1L,
-            new com.tcrm.admin.integration.api.WeidianBusinessApi.ItemRequest("7002", null, null));
+    var item = api.item(1L, new ItemRequest("7002", null, null));
     assertThat(item.itemName()).isEqualTo("t166_带型号商品");
     assertThat(item.raw().path("attrList")).hasSize(2);
     assertThat(item.raw().path("skus")).hasSize(2);
     assertThat(item.raw().path("skus").get(1).path("attr_ids").asText()).isEqualTo("102-202");
+
+    var syncItem = api.itemForSync(1L, new ItemRequest("7002", null, null));
+    assertThat(syncItem.itemName()).isEqualTo("t166_带型号商品");
 
     var list = api.itemList(1L, new ItemListRequest(null, "1", null, null, null, "10"));
     assertThat(list.totalNum()).isEqualTo(2);

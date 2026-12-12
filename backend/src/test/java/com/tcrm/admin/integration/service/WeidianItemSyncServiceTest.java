@@ -76,7 +76,7 @@ class WeidianItemSyncServiceTest {
          "skus":[{"id":"9001","attr_ids":"101","price":"99.00","stock":2,"costPrice":"10.00"}],
          "shopPropertyDOS":[{"propertyId":7,"propertyValues":[{"propertyValueId":70,"selected":1}]}]}
         """;
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
 
     RemoteItem current = service.probe(1L, "7001").orElseThrow();
     service.update(
@@ -141,11 +141,61 @@ class WeidianItemSyncServiceTest {
     String body = json.writeValueAsString(request);
     assertThat(body).contains("\"shopPropertyDOS\"");
     assertThat(body).doesNotContain("\"shopProperties\"");
+    assertThat(body).doesNotContain("null");
+  }
+
+  @Test
+  void shouldKeepImageTitle_whenReadImageIsHttp() throws Exception {
+    String raw =
+        """
+        {"itemid":"7007","item_name":"图片标题","seller_id":"shop-1","price":"9.00",
+         "status":"onsale","imgs":[{"title":"首图","url":"http://img.example/a.jpg"}],
+         "itemDeliveryDTOs":[{"deliveryId":4}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7007").orElseThrow();
+    assertThat(current.images()).containsExactly("https://img.example/a.jpg");
+
+    service.update(
+        current, new ItemValues("新名称", List.of("http://img.example/a.jpg"), null, true, List.of()));
+
+    ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), captor.capture());
+    assertThat(captor.getValue().images())
+        .singleElement()
+        .satisfies(
+            image -> {
+              assertThat(image.url()).isEqualTo("https://img.example/a.jpg");
+              assertThat(image.title()).isEqualTo("首图");
+            });
+  }
+
+  @Test
+  void shouldOmitShopProperties_withoutReadableIds() throws Exception {
+    String raw =
+        """
+        {"itemid":"7008","item_name":"店铺属性","seller_id":"shop-1","price":"9.00",
+         "status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "shopPropertyDOS":[{"propertyValues":[{"selected":1}]},
+           {"propertyId":8,"propertyValues":[{"selected":1}]}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7008").orElseThrow();
+
+    service.update(
+        current,
+        new ItemValues("新名称", List.of("https://img.example/a.jpg"), null, true, List.of()));
+
+    ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), captor.capture());
+    assertThat(captor.getValue().shopProperties()).isNull();
+    assertThat(json.writeValueAsString(captor.getValue())).doesNotContain("shopPropertyDOS");
   }
 
   @Test
   void shouldEchoWholeSkuList_whenCallerSetsNoSkuValues() throws Exception {
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
 
     RemoteItem current = service.probe(1L, "7002").orElseThrow();
     service.update(
@@ -165,7 +215,8 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldOmitUnreadableFields_withoutFailing() throws Exception {
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(minimalItemJson())));
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
 
     RemoteItem current = service.probe(1L, "7003").orElseThrow();
     service.update(
@@ -191,7 +242,8 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldSendExplicitStatus_fromSystemValue() throws Exception {
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(minimalItemJson())));
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
 
     RemoteItem current = service.probe(1L, "7003").orElseThrow();
     service.update(
@@ -205,7 +257,7 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldReadTypedSkuFields_withAttributeNamesAndValues() throws Exception {
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
 
     RemoteItem current = service.probe(1L, "7002").orElseThrow();
 
@@ -247,7 +299,7 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldAddSkuWithTargetItemsOwnAttributeIds() throws Exception {
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
     RemoteItem current = service.probe(1L, "7002").orElseThrow();
 
     service.addSku(
@@ -273,11 +325,15 @@ class WeidianItemSyncServiceTest {
               assertThat(sku.stock()).isEqualTo("4");
               assertThat(sku.attributeIds()).containsExactly(102L, 202L);
             });
+    String body = json.writeValueAsString(request);
+    assertThat(body).doesNotContain("null");
+    assertThat(body).doesNotContain("\"img\"");
+    assertThat(body).doesNotContain("sku_merchant_code");
   }
 
   @Test
   void shouldRefuseAddSku_whenTargetItemLacksTheAttributeValue() throws Exception {
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
     RemoteItem current = service.probe(1L, "7002").orElseThrow();
 
     assertThatThrownBy(
@@ -307,14 +363,15 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldReturnEmpty_whenWeidianReportsTheItemMissing() {
-    when(weidian.item(anyLong(), any())).thenThrow(new WeidianApiException(20025, "商品不存在", false));
+    when(weidian.itemForSync(anyLong(), any()))
+        .thenThrow(new WeidianApiException(20025, "商品不存在", false));
 
     assertThat(service.probe(1L, "404")).isEmpty();
   }
 
   @Test
   void shouldKeepWeidianError_whenProbeFails() {
-    when(weidian.item(anyLong(), any()))
+    when(weidian.itemForSync(anyLong(), any()))
         .thenThrow(new WeidianApiException(50001, "Weidian API error 50001", false));
 
     assertThatThrownBy(() -> service.probe(1L, "7001"))
@@ -324,15 +381,29 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldKeepTransportError_whenProbeFails() {
-    when(weidian.item(anyLong(), any())).thenThrow(new WeidianTransportException(true));
+    when(weidian.itemForSync(anyLong(), any())).thenThrow(new WeidianTransportException(true));
 
     assertThatThrownBy(() -> service.probe(1L, "7001"))
         .isInstanceOf(WeidianTransportException.class);
   }
 
   @Test
+  void shouldKeepRetryableFlag_whenProbeHitsFrequencyLimit() {
+    when(weidian.itemForSync(anyLong(), any()))
+        .thenThrow(new WeidianApiException(10004, "Weidian API error 10004", true));
+
+    assertThatThrownBy(() -> service.probe(1L, "7001"))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> {
+              assertThat(error.statusCode()).isEqualTo(10004);
+              assertThat(error.retryable()).isTrue();
+            });
+  }
+
+  @Test
   void shouldNotConfirmSeller_andRefuseUpdate_whenSellerIdDiffers() throws Exception {
-    when(weidian.item(eq(1L), any()))
+    when(weidian.itemForSync(eq(1L), any()))
         .thenReturn(parser.item(json.readTree(withSeller(minimalItemJson(), "other-seller"))));
 
     RemoteItem current = service.probe(1L, "7003").orElseThrow();
@@ -355,7 +426,7 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldFailUpdateBeforeCallingWeidian_whenDeliveryMethodsAreMissing() throws Exception {
-    when(weidian.item(eq(1L), any()))
+    when(weidian.itemForSync(eq(1L), any()))
         .thenReturn(
             parser.item(
                 json.readTree(
@@ -390,7 +461,7 @@ class WeidianItemSyncServiceTest {
          "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
          "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3}]}
         """;
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
 
     service.probe(1L, "7002");
 
@@ -407,7 +478,7 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldRejectUnknownSkuValue_withoutCallingWeidian() throws Exception {
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
     RemoteItem current = service.probe(1L, "7002").orElseThrow();
 
     assertThatThrownBy(
@@ -432,7 +503,7 @@ class WeidianItemSyncServiceTest {
          "status":"onsale","itemComment":"",
          "imgs":["https://img.example/a.jpg"],"itemDeliveryDTOs":[{"deliveryId":4}]}
         """;
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
 
     RemoteItem current = service.probe(1L, "7005").orElseThrow();
     service.update(
@@ -447,7 +518,8 @@ class WeidianItemSyncServiceTest {
 
   @Test
   void shouldRejectMissingRequiredValues_withoutCallingWeidian() throws Exception {
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(minimalItemJson())));
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
     RemoteItem current = service.probe(1L, "7003").orElseThrow();
 
     assertThatThrownBy(
@@ -473,7 +545,7 @@ class WeidianItemSyncServiceTest {
          "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
          "skus":[{"attr_ids":"101","price":"20.00","stock":3}]}
         """;
-    when(weidian.item(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
     RemoteItem current = service.probe(1L, "7006").orElseThrow();
 
     assertThatThrownBy(

@@ -267,8 +267,8 @@ public class WeidianBusinessApiParser {
   }
 
   /**
-   * Parses vdian.item.update (doc 232). A success envelope may arrive without a result and the item
-   * URL or status may be missing; both stay null instead of failing the sync detail.
+   * Parses vdian.item.update (doc 232). The item URL or status may be missing and stays null; a
+   * success envelope without a result was already rejected by the client (task 166 review).
    */
   public WeidianBusinessApi.UpdateItemResponse updateItem(JsonNode raw) {
     JsonNode result = innerResult(raw, "url");
