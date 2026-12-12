@@ -111,7 +111,10 @@ public class WeidianPushWorker implements ApplicationRunner {
     this.scheduled = new AtomicBoolean(enabled);
   }
 
-  /** False stops the scheduled poll; tests drive {@link #processRow} themselves. */
+  /**
+   * False stops background execution: no two-second poll and no startup {@code poll()}; tests drive
+   * {@link #processRow} themselves.
+   */
   public void setScheduled(boolean enabled) {
     scheduled.set(enabled);
   }

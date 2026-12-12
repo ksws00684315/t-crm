@@ -182,7 +182,10 @@ public class ProductSyncWorker implements ApplicationRunner {
     this.scheduled = new AtomicBoolean(enabled);
   }
 
-  /** False stops the scheduled poll; tests drive {@link #processTask} themselves. */
+  /**
+   * False stops background execution: no two-second poll and no startup resume; tests drive {@link
+   * #processTask} themselves.
+   */
   public void setScheduled(boolean enabled) {
     scheduled.set(enabled);
   }
