@@ -81,8 +81,8 @@ class WeidianPushIT {
     jdbc.update("DELETE FROM crm_weidian_push_inbox");
     jdbc.update("DELETE FROM crm_shop WHERE id IN (?, ?)", SHOP_ONE, SHOP_TWO);
     jdbc.update(
-        "INSERT INTO sys_tenant(id,tenant_code,name,status,create_time,update_time,is_deleted)"
-            + " VALUES(2,'t167','t167 company',1,now(),now(),false)"
+        "INSERT INTO sys_tenant(id,tenant_code,name,status,edition,create_time,update_time,"
+            + "is_deleted) VALUES(2,'t167','t167 company',1,'DISTRIBUTION',now(),now(),false)"
             + " ON CONFLICT (id) DO NOTHING");
     jdbc.update(
         "INSERT INTO crm_shop(id,tenant_id,shop_code,shop_name,weidian_shop_id,status,"
