@@ -661,14 +661,22 @@ onMounted(loadDetail);
           <template #header
             ><h2>{{ t("productLinks.graphicDetail") }}</h2></template
           >
-          <div v-if="blocks?.length" class="detail-preview">
-            <div v-for="(block, index) in blocks" :key="index">
-              <p v-if="block.text">{{ block.text }}</p>
-              <el-image
-                v-if="block.imageUrl?.startsWith('https://')"
-                :src="block.imageUrl"
-                fit="contain"
-              />
+          <div
+            v-if="blocks?.length"
+            class="detail-scroll"
+            role="region"
+            :aria-label="t('productLinks.graphicDetail')"
+            tabindex="0"
+          >
+            <div class="detail-preview">
+              <div v-for="(block, index) in blocks" :key="index">
+                <p v-if="block.text">{{ block.text }}</p>
+                <el-image
+                  v-if="block.imageUrl?.startsWith('https://')"
+                  :src="block.imageUrl"
+                  fit="contain"
+                />
+              </div>
             </div>
           </div>
           <el-empty
@@ -783,6 +791,15 @@ onMounted(loadDetail);
 }
 .link-page__grid--editor {
   grid-template-columns: minmax(0, 1fr);
+}
+.detail-scroll {
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.detail-scroll:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
 }
 .detail-preview {
   max-width: 440px;
