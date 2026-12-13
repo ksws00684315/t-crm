@@ -203,6 +203,8 @@ describe("Link management", () => {
     await flushPromises();
     expect(page.text()).toContain("母链接更新");
     expect(page.text()).toContain("图文详情");
+    await page.get(".el-table__expand-icon").trigger("click");
+    await flushPromises();
     expect(page.text()).toContain("子店铺");
     expect(listProductSyncTargets).toHaveBeenCalledWith("42", 1, 10);
     await page

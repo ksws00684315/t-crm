@@ -5,16 +5,14 @@ import { useI18n } from "vue-i18n";
 import {
   listProductUpdates,
   listProductSyncTasks,
-  listProductSyncTargets,
   manuallySyncProduct,
   type ProductUpdateEntry,
-  type ProductSyncTask,
-  type ProductSyncTarget
+  type ProductSyncTask
 } from "@/api/product/product-update-log";
 import { getSourceProduct, refreshSourceProduct } from "@/api/product/source-product";
 import type { PageResult } from "@/api/types";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
-import CopyText from "@/components/CopyText.vue";
+import ProductSyncTargets from "./ProductSyncTargets.vue";
 import { useUserStore } from "@/stores/user";
 import { formatInstant } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
@@ -28,7 +26,7 @@ const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const product = ref<Awaited<ReturnType<typeof getSourceProduct>>>();
 const action = ref<"pull" | "sync" | null>(null);
-const selectedTask = ref<ProductSyncTask>();
+const resultVersion = ref(0);
 const size = 10;
 
 function useHistory<T>(request: (page: number) => Promise<PageResult<T>>) {
@@ -67,21 +65,9 @@ const updates = useHistory<ProductUpdateEntry>(page =>
   listProductUpdates(props.productId, page, size)
 );
 const jobs = useHistory<ProductSyncTask>(page => listProductSyncTasks(props.productId, page, size));
-const targets = useHistory<ProductSyncTarget>(page =>
-  listProductSyncTargets(selectedTask.value!.id, page, size)
-);
-
-function openTask(task: ProductSyncTask) {
-  selectedTask.value = task;
-  void targets.load(1);
-}
-
 async function reload(reset = false) {
-  const id = selectedTask.value?.id;
   await Promise.all([updates.load(reset ? 1 : undefined), jobs.load(reset ? 1 : undefined)]);
-  const current = jobs.rows.value.find(task => task.id === id) ?? jobs.rows.value[0];
-  if (current) openTask(current);
-  else selectedTask.value = undefined;
+  resultVersion.value++;
 }
 
 async function run(kind: "pull" | "sync") {
@@ -93,7 +79,6 @@ async function run(kind: "pull" | "sync") {
     ElMessage.success(
       t(kind === "pull" ? "productLinks.pullCompleted" : "productLinks.syncQueued")
     );
-    selectedTask.value = undefined;
     await reload(true);
   } catch (error) {
     notifyError(error);
@@ -126,16 +111,7 @@ const taskColumns = computed<DataColumn[]>(() => [
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 170 },
   { key: "triggerType", label: t("productLinks.updateOrigin"), minWidth: 130 },
   { key: "status", label: t("common.status"), minWidth: 108 },
-  { key: "outcome", label: t("productLinks.syncOutcome"), minWidth: 220 },
-  { key: "actions", label: t("common.actions"), width: 100 }
-]);
-const targetColumns = computed<DataColumn[]>(() => [
-  { key: "targetType", label: t("productLinks.syncTarget"), minWidth: 105 },
-  { key: "shopName", label: t("productLinks.syncShop"), minWidth: 140 },
-  { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 125 },
-  { key: "status", label: t("common.status"), minWidth: 100 },
-  { key: "finishedAt", label: t("productLinks.syncFinishedAt"), minWidth: 155 },
-  { key: "result", label: t("productLinks.syncOutcome"), minWidth: 200, align: "left" }
+  { key: "outcome", label: t("productLinks.syncOutcome"), minWidth: 220 }
 ]);
 </script>
 
@@ -209,6 +185,8 @@ const targetColumns = computed<DataColumn[]>(() => [
       <DataTable
         plain
         table-id="product-sync-history"
+        expandable
+        :fixed-columns="false"
         :columns="taskColumns"
         :rows="jobs.rows.value"
         :page="jobs.page.value"
@@ -240,54 +218,11 @@ const targetColumns = computed<DataColumn[]>(() => [
             })
           }}
         </template>
-        <template #cell-actions="{ row }">
-          <el-button link type="primary" @click="openTask(row as ProductSyncTask)">{{
-            t("productLinks.viewSyncTargets")
-          }}</el-button>
-        </template>
-      </DataTable>
-    </el-card>
-
-    <el-card v-if="selectedTask" shadow="never">
-      <template #header>
-        <h2>{{ t("productLinks.syncTargetResults") }}</h2>
-        <span
-          >{{ formatInstant(selectedTask.createTime) }} ·
-          {{ translate("syncStates", selectedTask.status) }}</span
-        >
-      </template>
-      <DataTable
-        plain
-        table-id="product-sync-targets"
-        :columns="targetColumns"
-        :rows="targets.rows.value"
-        :page="targets.page.value"
-        :size="size"
-        :page-sizes="[size]"
-        :total="targets.total.value"
-        :loading="targets.loading.value"
-        :failed="targets.failed.value"
-        @update:page="targets.load"
-        @retry="targets.load()"
-      >
-        <template #cell-targetType="{ row }">{{
-          translate("syncTargets", (row as ProductSyncTarget).targetType)
-        }}</template>
-        <template #cell-weidianItemId="{ row }"
-          ><CopyText :value="(row as ProductSyncTarget).weidianItemId"
-        /></template>
-        <template #cell-status="{ row }">{{
-          translate("syncStates", (row as ProductSyncTarget).status)
-        }}</template>
-        <template #cell-finishedAt="{ row }">{{
-          formatInstant((row as ProductSyncTarget).finishedAt)
-        }}</template>
-        <template #cell-result="{ row }">
-          {{
-            (row as ProductSyncTarget).errorMessage ||
-            (row as ProductSyncTarget).remark ||
-            translate("syncStates", (row as ProductSyncTarget).status)
-          }}
+        <template #expand="{ row }">
+          <ProductSyncTargets
+            :key="`${(row as ProductSyncTask).id}-${resultVersion}`"
+            :task-id="(row as ProductSyncTask).id"
+          />
         </template>
       </DataTable>
     </el-card>
@@ -297,6 +232,8 @@ const targetColumns = computed<DataColumn[]>(() => [
 <style scoped>
 .product-update-log {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
   gap: 16px;
   min-width: 0;
 }
@@ -311,8 +248,18 @@ h1,
 h2 {
   margin: 0;
 }
-header span,
-:deep(.el-card__header span) {
+/* Plain tables grow with their page of results. Retain their horizontal table scrollbar. */
+.product-update-log :deep(.data-table.is-plain) {
+  min-width: 0;
+  max-height: none;
+}
+.product-update-log :deep(.data-table.is-plain > .data-table__body) {
+  flex: 0 0 auto;
+}
+.product-update-log :deep(.data-table__pager) {
+  flex-wrap: wrap;
+}
+header span {
   color: var(--tcrm-color-text-secondary);
 }
 </style>
