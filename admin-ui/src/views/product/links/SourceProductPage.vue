@@ -59,9 +59,52 @@ const editable = computed(
 const refreshing = ref(false);
 const bulkPrice = ref("");
 const bulkStock = ref<number | null>(null);
-const variantCategories = computed(
-  () => form.skus[0]?.attrValues.map(attr => attr.attrTitle) ?? []
-);
+type EditableSku = NonNullable<SourceProductDetail["skus"]>[number];
+const categoryOrder = ["颜色", "尺码", "款式", "型号"];
+const variantCategories = computed(() => {
+  const populated = new Set(
+    form.skus.flatMap(sku =>
+      sku.attrValues.filter(attr => attr.attrValue.trim()).map(attr => attr.attrTitle)
+    )
+  );
+  return [...new Set([...categoryOrder, ...populated])].filter(category => populated.has(category));
+});
+const skuCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const displayedSkus = computed(() => {
+  if (!form.skus.length) return [form];
+  const colors = new Map<string, EditableSku[]>();
+  for (const sku of form.skus) {
+    const color = specValue(sku, "颜色");
+    if (!colors.has(color)) colors.set(color, []);
+    colors.get(color)?.push(sku);
+  }
+  return [...colors.values()].flatMap(group =>
+    group.sort((first, second) => compareSizes(specValue(first, "尺码"), specValue(second, "尺码")))
+  );
+});
+
+function specValue(sku: EditableSku, title: string): string {
+  return sku.attrValues.find(attr => attr.attrTitle === title)?.attrValue.trim() ?? "";
+}
+
+function apparelSizeRank(value: string): number | undefined {
+  const size = value.toUpperCase();
+  const standard: Record<string, number> = { S: 0, M: 1, L: 2 };
+  if (size in standard) return standard[size];
+  const group = /^(?:(\d+)X|(X+))([SL])$/.exec(size);
+  if (!group) return undefined;
+  const count = group[1] ? Number(group[1]) : group[2].length;
+  return group[3] === "S" ? -count : 2 + count;
+}
+
+function compareSizes(first: string, second: string): number {
+  if (!first || !second) return Number(!first) - Number(!second);
+  const a = apparelSizeRank(first);
+  const b = apparelSizeRank(second);
+  if (a != null && b != null) return a - b;
+  if (a != null || b != null) return a != null ? -1 : 1;
+  return skuCollator.compare(first, second);
+}
 
 const blocks = ref<Awaited<ReturnType<typeof getSourceDetailBlocks>>>(null);
 const remoteLoading = ref(false);
@@ -72,6 +115,7 @@ const editing = ref(false);
 const saving = ref(false);
 const formRef = ref<FormInstance>();
 const form = reactive({
+  id: "single",
   name: "",
   images: [] as string[],
   price: "",
@@ -262,7 +306,7 @@ function applyBulkPrice(value: string): void {
     ElMessage.error(t("productLinks.invalidPriceStock"));
     return;
   }
-  form.skus.forEach(sku => {
+  displayedSkus.value.forEach(sku => {
     sku.price = price;
   });
 }
@@ -276,7 +320,7 @@ function applyBulkStock(value: number | null | undefined): void {
     value > 2147483647
   )
     return;
-  form.skus.forEach(sku => {
+  displayedSkus.value.forEach(sku => {
     sku.stock = value;
   });
 }
@@ -482,13 +526,7 @@ onMounted(loadDetail);
             </el-form-item>
           </el-form>
           <h3>{{ t("productLinks.priceAndStock") }}</h3>
-          <el-table
-            v-if="ready && form.skus.length"
-            :data="form.skus"
-            row-key="id"
-            stripe
-            class="sku-table"
-          >
+          <el-table v-if="ready" :data="displayedSkus" row-key="id" stripe class="sku-table">
             <el-table-column
               v-for="category in variantCategories"
               :key="category"
@@ -559,20 +597,6 @@ onMounted(loadDetail);
               /></template>
             </el-table-column>
           </el-table>
-          <el-form v-else-if="ready" inline>
-            <el-form-item :label="t('productLinks.price')"
-              ><el-input v-model="form.price" inputmode="decimal" :disabled="!editable"
-            /></el-form-item>
-            <el-form-item :label="t('productLinks.stock')"
-              ><el-input-number
-                v-model="form.stock"
-                :min="0"
-                :max="2147483647"
-                :step="1"
-                :precision="0"
-                :disabled="!editable"
-            /></el-form-item>
-          </el-form>
           <el-table v-else-if="inventory?.variants.length" :data="inventory.variants" stripe>
             <template v-if="hasVariantOptions">
               <el-table-column
@@ -859,6 +883,10 @@ onMounted(loadDetail);
 .sku-bulk-field {
   display: grid;
   gap: 4px;
+  text-align: center;
+}
+.sku-bulk-field :deep(.el-input__inner) {
+  text-align: center;
 }
 .sku-table :deep(.el-input-number) {
   width: 100%;
