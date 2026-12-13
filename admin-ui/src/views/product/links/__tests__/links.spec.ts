@@ -11,7 +11,6 @@ import {
   manuallySyncProduct
 } from "@/api/product/product-update-log";
 import {
-  deleteSourceProduct,
   editSourceProduct,
   getSourceDetailBlocks,
   getSourceInventory,
@@ -130,7 +129,6 @@ describe("Link management", () => {
     vi.mocked(editSourceProduct).mockResolvedValue(null);
     vi.mocked(uploadSourceProductImage).mockResolvedValue("https://example.com/new.png");
     vi.mocked(takeSourceProductOffSale).mockResolvedValue(null);
-    vi.mocked(deleteSourceProduct).mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -321,7 +319,7 @@ describe("Link management", () => {
     page.unmount();
   });
 
-  it("requires confirmation before taking a product off sale or deleting it", async () => {
+  it("confirms off-sale and hides manual deletion", async () => {
     const confirm = vi
       .spyOn(ElMessageBox, "confirm")
       .mockRejectedValueOnce("cancel")
@@ -333,10 +331,8 @@ describe("Link management", () => {
     await page.get('[data-test="source-product-off-sale"]').trigger("click");
     await flushPromises();
     expect(takeSourceProductOffSale).toHaveBeenCalledWith("31");
-    await page.get('[data-test="source-product-delete"]').trigger("click");
-    await flushPromises();
-    expect(deleteSourceProduct).toHaveBeenCalledWith("31");
-    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(page.find('[data-test="source-product-delete"]').exists()).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(2);
     page.unmount();
   });
 });

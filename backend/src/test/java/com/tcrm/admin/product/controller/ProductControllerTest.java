@@ -153,13 +153,7 @@ class ProductControllerTest {
   }
 
   @Test
-  void shouldDeleteOnlyWithEditAndStatusPermissions() throws Exception {
-    String editor =
-        AdminMvcSupport.actAs(
-            current, 1L, Role.STAFF, DataScope.ALL, java.util.Set.of("product:edit"));
-    mvc.perform(delete(BASE + "/1").header(AdminMvcSupport.TOKEN_HEADER, editor))
-        .andExpect(status().isForbidden());
-    verifyNoInteractions(products);
+  void shouldRejectManualProductDeletion() throws Exception {
     String manager =
         AdminMvcSupport.actAs(
             current,
@@ -168,8 +162,8 @@ class ProductControllerTest {
             DataScope.ALL,
             java.util.Set.of("product:edit", "product:status"));
     mvc.perform(delete(BASE + "/1").header(AdminMvcSupport.TOKEN_HEADER, manager))
-        .andExpect(status().isOk());
-    verify(products).delete(1L);
+        .andExpect(status().isMethodNotAllowed());
+    verifyNoInteractions(products);
   }
 
   @Test

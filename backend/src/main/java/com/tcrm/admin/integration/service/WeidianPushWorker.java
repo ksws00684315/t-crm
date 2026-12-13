@@ -189,7 +189,9 @@ public class WeidianPushWorker implements ApplicationRunner {
     if (claimedAt == null) {
       return;
     }
-    if (row.getItemId() != null && hasNewerPending(row)) {
+    if (row.getItemId() != null
+        && !Integer.valueOf(WeidianItemChangeApi.CHANGE_DELETE).equals(row.getChangeType())
+        && hasNewerPending(row)) {
       recordSuperseded(row, claimedAt);
       return;
     }

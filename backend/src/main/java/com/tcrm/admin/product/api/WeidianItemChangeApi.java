@@ -9,6 +9,8 @@ package com.tcrm.admin.product.api;
  * <p>The implementation runs in the company's scope so the tenant filter applies to every read.
  */
 public interface WeidianItemChangeApi {
+  int CHANGE_DELETE = 3;
+
   /**
    * Handles one inbox row inside {@code tenantId} and returns what the push worker must persist on
    * the row.

@@ -195,28 +195,21 @@ public class ProductService {
   }
 
   @Transactional(rollbackFor = Exception.class)
-  public void delete(Long id) {
-    ProductDO product = require(id);
+  public void deleteFromWeidian(ProductDO product) {
     products.lockShopItem(
         ProductRules.shopItemLockKey(product.getShopId(), product.getWeidianItemId()));
     int updated =
         products.update(
             null,
             new LambdaUpdateWrapper<ProductDO>()
-                .eq(ProductDO::getId, id)
-                .notExists(
-                    "SELECT 1 FROM crm_kol_item m WHERE m.product_id = crm_product.id AND m.tenant_id = crm_product.tenant_id")
-                .notExists(
-                    "SELECT 1 FROM crm_order_item oi WHERE oi.product_id = crm_product.id AND oi.tenant_id = crm_product.tenant_id")
+                .eq(ProductDO::getId, product.getId())
                 .set(ProductDO::getStatus, 0)
                 .set(ProductDO::getDeleted, true)
-                .set(ProductDO::getUpdateBy, current.id())
+                .set(ProductDO::getUpdateBy, 0L)
                 .set(ProductDO::getUpdateTime, Instant.now()));
-    if (updated == 0) {
-      require(id);
-      throw new BusinessException(ErrorCode.PRODUCT_IN_USE);
+    if (updated == 1) {
+      TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
     }
-    TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
   }
 
   /**

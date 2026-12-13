@@ -5,7 +5,6 @@ import { computed, onActivated, onDeactivated, onMounted, reactive, ref } from "
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import {
-  deleteSourceProduct,
   getSourceInventory,
   listSourceProducts,
   takeSourceProductOffSale,
@@ -112,41 +111,31 @@ function actions(row: SourceProduct): RowAction[] {
       testId: "source-product-off-sale",
       hidden: !abilities.value.canChangeStatus,
       disabled: row.status === 0 || pending.value !== null,
-      onClick: () => void changeProduct(row, "offSale")
-    },
-    {
-      key: "delete",
-      label: t("productLinks.delete"),
-      testId: "source-product-delete",
-      danger: true,
-      hidden: !abilities.value.canEditProduct || !abilities.value.canChangeStatus,
-      disabled: pending.value !== null,
-      onClick: () => void changeProduct(row, "delete")
+      onClick: () => void takeOffSale(row)
     }
   ];
 }
 
-async function changeProduct(row: SourceProduct, action: "offSale" | "delete"): Promise<void> {
+async function takeOffSale(row: SourceProduct): Promise<void> {
   if (pending.value) return;
   pending.value = row.id;
   try {
-    const deleting = action === "delete";
     const accepted = await ElMessageBox.confirm(
-      t(deleting ? "productLinks.deleteConfirm" : "productLinks.offSaleConfirm", {
+      t("productLinks.offSaleConfirm", {
         name: row.name
       }),
-      t(deleting ? "productLinks.delete" : "productLinks.takeOffSale"),
+      t("productLinks.takeOffSale"),
       {
         type: "warning",
-        confirmButtonText: t(deleting ? "productLinks.delete" : "productLinks.takeOffSale")
+        confirmButtonText: t("productLinks.takeOffSale")
       }
     ).then(
       () => true,
       () => false
     );
     if (!accepted) return;
-    await (deleting ? deleteSourceProduct(row.id) : takeSourceProductOffSale(row.id));
-    ElMessage.success(t(deleting ? "productLinks.deleted" : "productLinks.offSaleSaved"));
+    await takeSourceProductOffSale(row.id);
+    ElMessage.success(t("productLinks.offSaleSaved"));
     await load();
   } catch (error) {
     notifyError(error);

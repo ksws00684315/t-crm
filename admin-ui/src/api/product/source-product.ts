@@ -92,10 +92,6 @@ export function takeSourceProductOffSale(id: string): Promise<null> {
   });
 }
 
-export function deleteSourceProduct(id: string): Promise<null> {
-  return http.request({ method: "delete", url: `/product/products/${id}` });
-}
-
 export function listSourceProducts(query: SourceProductQuery): Promise<PageResult<SourceProduct>> {
   return http.request({ method: "get", url: "/product/products", params: query });
 }

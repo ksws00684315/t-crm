@@ -102,7 +102,7 @@ class WeidianItemChangeServiceTest {
             TestTransactions.template());
     service =
         new WeidianItemChangeService(
-            inboxes, products, kolItems, states, shops, weidian, sync, book);
+            inboxes, products, kolItems, states, shops, weidian, sync, book, productService);
     when(current.id()).thenReturn(99L);
     when(inboxes.selectById(INBOX_ID)).thenReturn(row(2));
     when(shops.findByWeidianId(WEIDIAN_SHOP_ID)).thenReturn(shop());
@@ -155,7 +155,7 @@ class WeidianItemChangeServiceTest {
   }
 
   @Test
-  void shouldIgnoreAnAdditionOrDeletion() {
+  void shouldIgnoreAnAddition() {
     when(inboxes.selectById(INBOX_ID)).thenReturn(row(1));
 
     ChangeResult result = service.handle(INBOX_ID, TENANT_ID);
@@ -163,6 +163,28 @@ class WeidianItemChangeServiceTest {
     assertThat(result.status()).isEqualTo(Status.IGNORED);
     assertThat(result.reason()).isEqualTo(WeidianItemChangeService.NOT_SUPPORTED_TYPE);
     verify(weidian, never()).probe(anyLong(), any());
+  }
+
+  @Test
+  void shouldDeleteTheCrmRecordWhenWeidianConfirmsItIsMissing() {
+    when(inboxes.selectById(INBOX_ID)).thenReturn(row(3));
+    when(weidian.probe(SHOP_ID, ITEM_ID)).thenReturn(Optional.empty());
+
+    assertThat(service.handle(INBOX_ID, TENANT_ID)).isEqualTo(ChangeResult.done(null));
+    verify(productService).deleteFromWeidian(any(ProductDO.class));
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+  }
+
+  @Test
+  void shouldKeepTheCrmRecordIfWeidianStillReturnsTheItemOrTheReadFails() {
+    when(inboxes.selectById(INBOX_ID)).thenReturn(row(3));
+    when(weidian.probe(SHOP_ID, ITEM_ID))
+        .thenReturn(Optional.of(mock(RemoteItem.class)))
+        .thenThrow(new IllegalStateException("temporary failure"));
+
+    assertThat(service.handle(INBOX_ID, TENANT_ID).status()).isEqualTo(Status.IGNORED);
+    assertThat(service.handle(INBOX_ID, TENANT_ID).status()).isEqualTo(Status.FAILED);
+    verify(productService, never()).deleteFromWeidian(any());
   }
 
   @Test

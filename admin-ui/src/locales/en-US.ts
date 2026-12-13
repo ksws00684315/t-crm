@@ -803,13 +803,9 @@ const enUS: MessageSchema = {
     variantName: "Variant",
     variantCode: "Variant code",
     takeOffSale: "Take off sale",
-    delete: "Delete",
     offSaleConfirm:
       "Take “{name}” off sale? The status will sync to the Weidian source listing and its active linked copies.",
-    deleteConfirm:
-      "Delete “{name}” from the CRM? Products with child links or order history are protected. The Weidian product remains available.",
     offSaleSaved: "Off-sale sync submitted. Check the update log for results.",
-    deleted: "CRM product record deleted",
     backToList: "Back to Link Management",
     basicInfo: "Basic information",
     catalogue: "Catalogue record",

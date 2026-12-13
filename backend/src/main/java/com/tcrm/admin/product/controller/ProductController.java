@@ -9,7 +9,6 @@ import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.R;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -59,14 +58,6 @@ public class ProductController {
   public R<java.util.List<ProductInventoryApi.DetailBlock>> detailBlocks(
       @PathVariable @Min(1) Long id) {
     return R.ok(products.detailBlocks(id));
-  }
-
-  @DeleteMapping("/{id}")
-  @SaCheckPermission({"product:edit", "product:status"})
-  @AuditLog(module = "PRODUCT", action = "Delete product record")
-  public R<Void> delete(@PathVariable @Min(1) Long id) {
-    products.delete(id);
-    return R.ok(null);
   }
 
   @PutMapping("/{id}")
