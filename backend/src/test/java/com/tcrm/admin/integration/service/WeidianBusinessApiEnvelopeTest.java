@@ -292,6 +292,7 @@ class WeidianBusinessApiEnvelopeTest {
                         null,
                         null,
                         null,
+                        null,
                         null)))
         .isInstanceOfSatisfying(
             WeidianApiException.class,
