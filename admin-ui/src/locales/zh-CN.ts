@@ -752,10 +752,10 @@ const zhCN = {
     variantCode: "型号编码",
     takeOffSale: "下架",
     delete: "删除",
-    offSaleConfirm: "将「{name}」在 CRM 中标为下架？此操作不会修改微店商品。",
+    offSaleConfirm: "确认下架「{name}」？下架状态将同步到微店母链接及已关联的有效子链接。",
     deleteConfirm:
       "删除 CRM 中的「{name}」档案？已关联子链接或订单的商品无法删除，微店商品不会被删除。",
-    offSaleSaved: "已在 CRM 下架",
+    offSaleSaved: "已提交下架同步，可到更新日志查看结果。",
     deleted: "已删除 CRM 商品档案",
     backToList: "返回链接管理",
     basicInfo: "基本信息",

@@ -805,10 +805,10 @@ const enUS: MessageSchema = {
     takeOffSale: "Take off sale",
     delete: "Delete",
     offSaleConfirm:
-      "Mark “{name}” as off sale in the CRM? This action leaves the Weidian product unchanged.",
+      "Take “{name}” off sale? The status will sync to the Weidian source listing and its active linked copies.",
     deleteConfirm:
       "Delete “{name}” from the CRM? Products with child links or order history are protected. The Weidian product remains available.",
-    offSaleSaved: "Marked as off sale in the CRM",
+    offSaleSaved: "Off-sale sync submitted. Check the update log for results.",
     deleted: "CRM product record deleted",
     backToList: "Back to Link Management",
     basicInfo: "Basic information",
