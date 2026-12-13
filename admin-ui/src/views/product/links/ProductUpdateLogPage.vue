@@ -147,7 +147,7 @@ const targetColumns = computed<DataColumn[]>(() => [
         <span v-if="product">{{ product.name }} · {{ product.weidianItemId }}</span>
       </div>
       <el-space wrap>
-        <el-button @click="reload()">{{ t("common.refresh") }}</el-button>
+        <el-button @click="reload()">{{ t("productLinks.refreshLog") }}</el-button>
         <template v-if="canEdit">
           <el-button :loading="action === 'pull'" :disabled="action != null" @click="run('pull')">
             {{ t("productLinks.manualPull") }}
