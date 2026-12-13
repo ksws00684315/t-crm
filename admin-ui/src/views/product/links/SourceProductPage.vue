@@ -556,6 +556,7 @@ onMounted(loadDetail);
                 <div class="sku-bulk-field">
                   <span>{{ t("productLinks.price") }}</span>
                   <el-input
+                    v-if="form.skus.length"
                     v-model="bulkPrice"
                     :placeholder="t('productLinks.bulkPrice')"
                     :aria-label="t('productLinks.bulkPrice')"
@@ -574,6 +575,7 @@ onMounted(loadDetail);
                 <div class="sku-bulk-field">
                   <span>{{ t("productLinks.stock") }}</span>
                   <el-input-number
+                    v-if="form.skus.length"
                     v-model="bulkStock"
                     :placeholder="t('productLinks.bulkStock')"
                     :aria-label="t('productLinks.bulkStock')"
