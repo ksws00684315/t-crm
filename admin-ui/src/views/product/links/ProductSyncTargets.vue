@@ -4,7 +4,6 @@ import { useI18n } from "vue-i18n";
 import { listProductSyncTargets, type ProductSyncTarget } from "@/api/product/product-update-log";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import CopyText from "@/components/CopyText.vue";
-import { formatInstant } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 
 const props = defineProps<{ taskId: string }>();
@@ -38,24 +37,21 @@ async function load(next = page.value) {
 onMounted(() => void load());
 
 function translate(group: string, value: string) {
+  if (!value) return "—";
   const key = `productLinks.${group}.${value}`;
   const label = t(key);
   return label === key ? value : label;
 }
 
 const targetColumns = computed<DataColumn[]>(() => [
-  { key: "targetType", label: t("productLinks.syncTarget"), minWidth: 105 },
-  { key: "shopName", label: t("productLinks.syncShop"), minWidth: 140 },
-  { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 125 },
-  { key: "status", label: t("common.status"), minWidth: 100 },
-  { key: "finishedAt", label: t("productLinks.syncFinishedAt"), minWidth: 155 },
-  { key: "result", label: t("productLinks.syncOutcome"), minWidth: 200, align: "left" }
+  { key: "weidianItemId", label: t("productLinks.childItemId"), minWidth: 130 },
+  { key: "shopName", label: t("productLinks.childShop"), minWidth: 130 },
+  { key: "result", label: t("productLinks.syncOutcome"), minWidth: 145 }
 ]);
 </script>
 
 <template>
   <div class="sync-targets">
-    <h3>{{ t("productLinks.syncTargetResults") }}</h3>
     <DataTable
       plain
       :fixed-columns="false"
@@ -71,39 +67,42 @@ const targetColumns = computed<DataColumn[]>(() => [
       @update:page="load"
       @retry="load()"
     >
-      <template #cell-targetType="{ row }">{{
-        translate("syncTargets", (row as ProductSyncTarget).targetType)
-      }}</template>
-      <template #cell-weidianItemId="{ row }"
-        ><CopyText :value="(row as ProductSyncTarget).weidianItemId"
-      /></template>
-      <template #cell-status="{ row }">{{
-        translate("syncStates", (row as ProductSyncTarget).status)
-      }}</template>
-      <template #cell-finishedAt="{ row }">{{
-        formatInstant((row as ProductSyncTarget).finishedAt)
-      }}</template>
+      <template #cell-weidianItemId="{ row }">
+        <CopyText :value="(row as ProductSyncTarget).weidianItemId" />
+      </template>
       <template #cell-result="{ row }">
-        {{
-          (row as ProductSyncTarget).errorMessage ||
-          (row as ProductSyncTarget).remark ||
-          translate("syncStates", (row as ProductSyncTarget).status)
-        }}
+        <el-tooltip
+          :disabled="!(row as ProductSyncTarget).errorMessage && !(row as ProductSyncTarget).remark"
+          :content="
+            (row as ProductSyncTarget).errorMessage ?? (row as ProductSyncTarget).remark ?? ''
+          "
+        >
+          <el-tag
+            :type="
+              (row as ProductSyncTarget).status === 'success'
+                ? 'success'
+                : (row as ProductSyncTarget).status === 'failed'
+                  ? 'danger'
+                  : 'info'
+            "
+          >
+            {{ translate("syncStates", (row as ProductSyncTarget).status) }}
+          </el-tag>
+        </el-tooltip>
       </template>
     </DataTable>
   </div>
 </template>
 
 <style scoped>
-.sync-targets {
-  position: sticky;
-  left: 0;
-  box-sizing: border-box;
-  max-inline-size: calc(100cqi - 2rem);
-  padding: 12px;
+.sync-targets :deep(.data-table.is-plain) {
+  max-height: none;
+  min-width: 0;
 }
-h3 {
-  margin: 0 0 8px;
-  font-size: var(--tcrm-font-size-body);
+.sync-targets :deep(.data-table__body) {
+  flex: 0 0 auto;
+}
+.sync-targets :deep(.data-table__pager) {
+  flex-wrap: wrap;
 }
 </style>

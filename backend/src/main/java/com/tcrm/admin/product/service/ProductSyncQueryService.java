@@ -80,6 +80,36 @@ public class ProductSyncQueryService {
         size);
   }
 
+  public PageResult<SyncTaskView> childTasks(Long productId, int page, int size) {
+    var history = tasks(productId, page, size);
+    if (history.items().isEmpty()) return history;
+    var counts =
+        items.countCopies(history.items().stream().map(SyncTaskView::id).toList()).stream()
+            .collect(
+                java.util.stream.Collectors.toMap(
+                    ProductSyncTaskItemMapper.CopyCounts::taskId, count -> count));
+    return history.map(
+        task -> {
+          var count =
+              counts.getOrDefault(
+                  task.id(), new ProductSyncTaskItemMapper.CopyCounts(task.id(), 0, 0, 0, 0));
+          return new SyncTaskView(
+              task.id(),
+              task.productId(),
+              task.triggerType(),
+              task.basedOnRevision(),
+              task.status(),
+              count.total(),
+              count.success(),
+              count.failed(),
+              count.skipped(),
+              task.createTime(),
+              task.startedAt(),
+              task.finishedAt(),
+              task.errorMessage());
+        });
+  }
+
   public PageResult<ProductSyncTaskMapper.ProductUpdate> updates(
       Long productId, int page, int size) {
     if (products.selectById(productId) == null) {
@@ -97,6 +127,11 @@ public class ProductSyncQueryService {
 
   /** Details of one task, optionally filtered by status, source first. */
   public PageResult<SyncTaskItemView> items(Long taskId, String status, int page, int size) {
+    return items(taskId, status, null, page, size);
+  }
+
+  public PageResult<SyncTaskItemView> items(
+      Long taskId, String status, String targetType, int page, int size) {
     require(taskId);
     var result =
         items.selectPage(
@@ -104,6 +139,7 @@ public class ProductSyncQueryService {
             new LambdaQueryWrapper<ProductSyncTaskItemDO>()
                 .eq(ProductSyncTaskItemDO::getTaskId, taskId)
                 .eq(status != null, ProductSyncTaskItemDO::getStatus, status)
+                .eq(targetType != null, ProductSyncTaskItemDO::getTargetType, targetType)
                 .orderByAsc(ProductSyncTaskItemDO::getId));
     List<ProductSyncTaskItemDO> rows = result.getRecords();
     Map<Long, String> kolCodes = kolCodes(rows);

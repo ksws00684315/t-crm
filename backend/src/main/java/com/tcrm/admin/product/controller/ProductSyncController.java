@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -39,9 +40,14 @@ public class ProductSyncController {
   @GetMapping("/products/{id}/sync-tasks")
   @SaCheckPermission("product:view")
   public R<PageResult<SyncTaskVO>> tasks(
-      @PathVariable @Min(1) Long id, @Valid @ModelAttribute SyncTaskPageQuery query) {
-    return R.ok(
-        queries.tasks(id, query.pageOrDefault(), query.sizeOrDefault()).map(SyncTaskVO::from));
+      @PathVariable @Min(1) Long id,
+      @Valid @ModelAttribute SyncTaskPageQuery query,
+      @RequestParam(defaultValue = "false") boolean childCounts) {
+    var page =
+        childCounts
+            ? queries.childTasks(id, query.pageOrDefault(), query.sizeOrDefault())
+            : queries.tasks(id, query.pageOrDefault(), query.sizeOrDefault());
+    return R.ok(page.map(SyncTaskVO::from));
   }
 
   @GetMapping("/products/{id}/update-logs")
@@ -73,10 +79,17 @@ public class ProductSyncController {
   @SaCheckPermission("product:view")
   public R<PageResult<SyncTaskItemVO>> items(
       @PathVariable @Min(1) Long taskId, @Valid @ModelAttribute SyncTaskItemQuery query) {
-    return R.ok(
-        queries
-            .items(taskId, query.statusFilter(), query.pageOrDefault(), query.sizeOrDefault())
-            .map(SyncTaskItemVO::from));
+    var page =
+        query.targetType() == null
+            ? queries.items(
+                taskId, query.statusFilter(), query.pageOrDefault(), query.sizeOrDefault())
+            : queries.items(
+                taskId,
+                query.statusFilter(),
+                query.targetType(),
+                query.pageOrDefault(),
+                query.sizeOrDefault());
+    return R.ok(page.map(SyncTaskItemVO::from));
   }
 
   @PostMapping("/sync-tasks/{taskId}/retries")

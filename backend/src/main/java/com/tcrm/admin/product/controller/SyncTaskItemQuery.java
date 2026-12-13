@@ -9,7 +9,8 @@ import jakarta.validation.constraints.Pattern;
 public record SyncTaskItemQuery(
     @Pattern(regexp = "\\s*(pending|processing|success|failed|skipped)?\\s*") String status,
     @Min(1) @Max(PageResult.MAX_PAGE) Integer page,
-    @Min(1) @Max(100) Integer size) {
+    @Min(1) @Max(100) Integer size,
+    @Pattern(regexp = "SOURCE|COPY") String targetType) {
   public int pageOrDefault() {
     return page == null ? 1 : page;
   }

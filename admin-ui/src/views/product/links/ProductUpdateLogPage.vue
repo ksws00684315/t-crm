@@ -26,6 +26,8 @@ const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const product = ref<Awaited<ReturnType<typeof getSourceProduct>>>();
 const action = ref<"pull" | "sync" | null>(null);
+const detailTaskId = ref<string>();
+const showDetails = ref(false);
 const resultVersion = ref(0);
 const size = 10;
 
@@ -97,9 +99,29 @@ onMounted(() => {
 });
 
 function translate(map: string, value: string) {
+  if (!value) return "—";
   const key = `productLinks.${map}.${value}`;
   const label = t(key);
   return label === key ? value : label;
+}
+
+function taskStatusType(status: string) {
+  switch (status) {
+    case "completed":
+      return "success";
+    case "partial_failed":
+    case "conflict":
+      return "warning";
+    case "failed":
+      return "danger";
+    default:
+      return "info";
+  }
+}
+
+function openDetails(task: ProductSyncTask) {
+  detailTaskId.value = task.id;
+  showDetails.value = true;
 }
 
 const updateColumns = computed<DataColumn[]>(() => [
@@ -111,7 +133,8 @@ const taskColumns = computed<DataColumn[]>(() => [
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 170 },
   { key: "triggerType", label: t("productLinks.updateOrigin"), minWidth: 130 },
   { key: "status", label: t("common.status"), minWidth: 108 },
-  { key: "outcome", label: t("productLinks.syncOutcome"), minWidth: 220 }
+  { key: "outcome", label: t("productLinks.syncOutcome"), minWidth: 250 },
+  { key: "actions", label: t("common.actions"), width: 110 }
 ]);
 </script>
 
@@ -185,7 +208,6 @@ const taskColumns = computed<DataColumn[]>(() => [
       <DataTable
         plain
         table-id="product-sync-history"
-        expandable
         :fixed-columns="false"
         :columns="taskColumns"
         :rows="jobs.rows.value"
@@ -204,28 +226,48 @@ const taskColumns = computed<DataColumn[]>(() => [
         <template #cell-triggerType="{ row }">{{
           translate("syncOrigins", (row as ProductSyncTask).triggerType)
         }}</template>
-        <template #cell-status="{ row }">{{
-          translate("syncStates", (row as ProductSyncTask).status)
-        }}</template>
-        <template #cell-outcome="{ row }">
-          {{
-            (row as ProductSyncTask).errorMessage ||
-            t("productLinks.syncCounts", {
-              success: (row as ProductSyncTask).successCount,
-              failed: (row as ProductSyncTask).failCount,
-              skipped: (row as ProductSyncTask).skipCount,
-              total: (row as ProductSyncTask).totalCount
-            })
-          }}
+        <template #cell-status="{ row }">
+          <el-tag :type="taskStatusType((row as ProductSyncTask).status)">
+            {{ translate("syncStates", (row as ProductSyncTask).status) }}
+          </el-tag>
         </template>
-        <template #expand="{ row }">
-          <ProductSyncTargets
-            :key="`${(row as ProductSyncTask).id}-${resultVersion}`"
-            :task-id="(row as ProductSyncTask).id"
-          />
+        <template #cell-outcome="{ row }">
+          <span class="task-result">
+            <el-tag>{{ t("copyJob.total", { n: (row as ProductSyncTask).totalCount }) }}</el-tag>
+            <el-tag type="success">{{
+              t("copyJob.success", { n: (row as ProductSyncTask).successCount })
+            }}</el-tag>
+            <el-tag :type="(row as ProductSyncTask).failCount ? 'danger' : 'info'">{{
+              t("copyJob.fail", { n: (row as ProductSyncTask).failCount })
+            }}</el-tag>
+            <el-tag type="info">{{
+              t("productLinks.syncSkippedCount", { n: (row as ProductSyncTask).skipCount })
+            }}</el-tag>
+          </span>
+        </template>
+        <template #actions="{ row }">
+          <el-button
+            v-if="row.id"
+            link
+            type="primary"
+            @click="openDetails(row as ProductSyncTask)"
+            >{{ t("productLinks.viewSyncTargets") }}</el-button
+          >
         </template>
       </DataTable>
     </el-card>
+    <el-dialog
+      v-model="showDetails"
+      :title="t('productLinks.syncTargetResults')"
+      width="min(720px, 94vw)"
+      destroy-on-close
+    >
+      <ProductSyncTargets
+        v-if="detailTaskId"
+        :key="`${detailTaskId}-${resultVersion}`"
+        :task-id="detailTaskId"
+      />
+    </el-dialog>
   </div>
 </template>
 
@@ -258,6 +300,14 @@ h2 {
 }
 .product-update-log :deep(.data-table__pager) {
   flex-wrap: wrap;
+}
+.task-result {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.task-result :deep(.el-tag) {
+  flex: none;
 }
 header span {
   color: var(--tcrm-color-text-secondary);

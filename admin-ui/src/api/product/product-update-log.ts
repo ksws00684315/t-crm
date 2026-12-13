@@ -53,7 +53,7 @@ export function listProductSyncTasks(
   return http.request({
     method: "get",
     url: `/product/products/${id}/sync-tasks`,
-    params: { page, size }
+    params: { page, size, childCounts: true }
   });
 }
 
@@ -65,7 +65,7 @@ export function listProductSyncTargets(
   return http.request({
     method: "get",
     url: `/product/sync-tasks/${id}/items`,
-    params: { page, size }
+    params: { page, size, targetType: "COPY" }
   });
 }
 
