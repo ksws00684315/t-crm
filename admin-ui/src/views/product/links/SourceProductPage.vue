@@ -482,7 +482,13 @@ onMounted(loadDetail);
             </el-form-item>
           </el-form>
           <h3>{{ t("productLinks.priceAndStock") }}</h3>
-          <el-table v-if="ready && form.skus.length" :data="form.skus" row-key="id" stripe>
+          <el-table
+            v-if="ready && form.skus.length"
+            :data="form.skus"
+            row-key="id"
+            stripe
+            class="sku-table"
+          >
             <el-table-column
               v-for="category in variantCategories"
               :key="category"
@@ -854,7 +860,7 @@ onMounted(loadDetail);
   display: grid;
   gap: 4px;
 }
-.sku-bulk-field :deep(.el-input-number) {
+.sku-table :deep(.el-input-number) {
   width: 100%;
 }
 .variant-image {
