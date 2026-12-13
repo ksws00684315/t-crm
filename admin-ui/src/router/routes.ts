@@ -188,7 +188,8 @@ export const routes: RouteRecordRaw[] = [
             meta: {
               title: "productLinks.updateLog",
               permission: "product:view",
-              hideInMenu: true
+              hideInMenu: true,
+              componentName: "ProductUpdateLogPage"
             }
           },
           {

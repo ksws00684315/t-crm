@@ -20,6 +20,8 @@ import { formatInstant } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 import { productAbilities } from "@/utils/permission";
 
+defineOptions({ name: "ProductUpdateLogPage" });
+
 const props = defineProps<{ productId: string }>();
 const { t } = useI18n();
 const user = useUserStore();
@@ -169,6 +171,7 @@ const targetColumns = computed<DataColumn[]>(() => [
       <DataTable
         plain
         table-id="product-update-history"
+        row-key="revision"
         :columns="updateColumns"
         :rows="updates.rows.value"
         :page="updates.page.value"
