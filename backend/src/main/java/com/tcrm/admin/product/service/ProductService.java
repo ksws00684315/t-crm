@@ -205,7 +205,7 @@ public class ProductService {
                 .eq(ProductDO::getId, product.getId())
                 .set(ProductDO::getStatus, 0)
                 .set(ProductDO::getDeleted, true)
-                .set(ProductDO::getUpdateBy, 0L)
+                .set(ProductDO::getUpdateBy, null)
                 .set(ProductDO::getUpdateTime, Instant.now()));
     if (updated == 1) {
       TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
