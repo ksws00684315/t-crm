@@ -181,6 +181,17 @@ export const routes: RouteRecordRaw[] = [
             }
           },
           {
+            path: "links/:id/update-log",
+            name: "ProductLinkUpdateLog",
+            component: () => import("@/views/product/links/ProductUpdateLogPage.vue"),
+            props: route => ({ productId: String(route.params.id) }),
+            meta: {
+              title: "productLinks.updateLog",
+              permission: "product:view",
+              hideInMenu: true
+            }
+          },
+          {
             path: "copy-tokens",
             name: "CopyTokenList",
             component: () => import("@/views/product/copy-token/index.vue"),

@@ -4,7 +4,12 @@ import { createPinia, setActivePinia } from "pinia";
 import { KeepAlive, h, type VNode } from "vue";
 import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listKolItems } from "@/api/product/kol-item";
+import {
+  listProductUpdates,
+  listProductSyncTasks,
+  listProductSyncTargets,
+  manuallySyncProduct
+} from "@/api/product/product-update-log";
 import {
   deleteSourceProduct,
   editSourceProduct,
@@ -12,6 +17,7 @@ import {
   getSourceInventory,
   getSourceProduct,
   listSourceProducts,
+  refreshSourceProduct,
   takeSourceProductOffSale,
   uploadSourceProductImage
 } from "@/api/product/source-product";
@@ -19,8 +25,9 @@ import { i18n } from "@/locales";
 import { useUserStore } from "@/stores/user";
 import LinksPage from "../index.vue";
 import SourceProductPage from "../SourceProductPage.vue";
+import ProductUpdateLogPage from "../ProductUpdateLogPage.vue";
 
-vi.mock("@/api/product/kol-item");
+vi.mock("@/api/product/product-update-log");
 vi.mock("@/api/product/source-product");
 
 const product = {
@@ -63,6 +70,12 @@ async function openPage(permissions: string[]) {
     history: createMemoryHistory(),
     routes: [
       { path: "/product/links", name: "ProductLinks", component: LinksPage },
+      {
+        path: "/product/links/:id/update-log",
+        name: "ProductLinkUpdateLog",
+        component: ProductUpdateLogPage,
+        props: route => ({ productId: String(route.params.id) })
+      },
       {
         path: "/product/links/:id/edit",
         name: "ProductLinkEdit",
@@ -113,7 +126,7 @@ describe("Link management", () => {
     });
     vi.mocked(getSourceDetailBlocks).mockResolvedValue([{ text: "测试详情", imageUrl: null }]);
     vi.mocked(getSourceProduct).mockResolvedValue(product);
-    vi.mocked(listKolItems).mockResolvedValue({ items: [], page: 1, size: 10, total: "0" });
+
     vi.mocked(editSourceProduct).mockResolvedValue(null);
     vi.mocked(uploadSourceProductImage).mockResolvedValue("https://example.com/new.png");
     vi.mocked(takeSourceProductOffSale).mockResolvedValue(null);
@@ -125,19 +138,85 @@ describe("Link management", () => {
     document.body.replaceChildren();
   });
 
-  it("loads a read-only detail and queries only links for the selected CRM product", async () => {
+  it("shows a reduced read-only product record", async () => {
     const page = await openPage(["product:view"]);
     expect(page.find('[data-test="source-product-edit"]').exists()).toBe(false);
     await page.get('[data-test="source-product-detail"]').trigger("click");
     await flushPromises();
     expect(getSourceProduct).toHaveBeenCalledWith("31");
-    expect(listKolItems).toHaveBeenCalledWith({
-      sourceProductId: "31",
-      page: 1,
-      size: 10,
-      status: "ENABLED"
+    expect(page.text()).toContain("来源店铺");
+    expect(page.text()).toContain("母商品ID");
+    expect(page.text()).not.toContain("关联的有效子链接");
+    page.unmount();
+  });
+
+  it("opens update history and requests a manual pull and sync", async () => {
+    const pageInfo = { total: "1", page: 1, size: 10 };
+    vi.mocked(listProductUpdates).mockResolvedValue({
+      ...pageInfo,
+      items: [
+        {
+          revision: "4",
+          origin: "DETAIL_CHANGE",
+          updateTime: "2026-12-13T06:30:00Z",
+          changedFields: ["detail"]
+        }
+      ]
     });
-    expect(document.body.textContent).toContain("关联的有效子链接");
+    vi.mocked(listProductSyncTasks).mockResolvedValue({
+      ...pageInfo,
+      items: [
+        {
+          id: "42",
+          basedOnRevision: "4",
+          triggerType: "DETAIL_CHANGE",
+          status: "completed",
+          createTime: "2026-12-13T06:30:00Z",
+          finishedAt: "2026-12-13T06:30:01Z",
+          errorMessage: null,
+          successCount: 1,
+          failCount: 0,
+          skipCount: 0,
+          totalCount: 1
+        }
+      ]
+    });
+    vi.mocked(listProductSyncTargets).mockResolvedValue({
+      ...pageInfo,
+      items: [
+        {
+          id: "77",
+          targetType: "COPY",
+          shopName: "子店铺",
+          weidianItemId: "5566",
+          status: "success",
+          errorMessage: null,
+          remark: null,
+          finishedAt: "2026-12-13T06:30:01Z"
+        }
+      ]
+    });
+    vi.mocked(refreshSourceProduct).mockResolvedValue(product);
+    vi.mocked(manuallySyncProduct).mockResolvedValue(null);
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-update-log"]').trigger("click");
+    await flushPromises();
+    expect(page.text()).toContain("母链接更新");
+    expect(page.text()).toContain("图文详情");
+    expect(page.text()).toContain("子店铺");
+    expect(listProductSyncTargets).toHaveBeenCalledWith("42", 1, 10);
+    await page
+      .findAll("button")
+      .find(button => button.text() === "手动拉取更新")
+      ?.trigger("click");
+    await flushPromises();
+    expect(refreshSourceProduct).toHaveBeenCalledWith("31");
+    await page
+      .findAll("button")
+      .find(button => button.text() === "手动同步")
+      ?.trigger("click");
+    await flushPromises();
+    expect(manuallySyncProduct).toHaveBeenCalledWith("31");
     page.unmount();
   });
 

@@ -864,6 +864,55 @@ const enUS: MessageSchema = {
     invalidImageCount: "Keep 1–15 product images",
     invalidPriceStock:
       "Enter a valid price with up to two decimals and a nonnegative whole stock quantity",
+    motherItemId: "Source item ID",
+    updateLog: "Update log",
+    motherUpdated: "Source item updated",
+    updateOrigin: "Origin",
+    updateContent: "Changes",
+    motherUpdates: "Source item updates",
+    syncHistory: "Sync tasks",
+    syncOutcome: "Sync result",
+    syncTarget: "Target",
+    syncShop: "Shop",
+    syncFinishedAt: "Finished at",
+    viewSyncTargets: "View results",
+    syncTargetResults: "Link sync results",
+    manualPull: "Pull updates",
+    manualSync: "Sync now",
+    pullCompleted: "Updates pulled from Weidian",
+    syncQueued: "Sync task queued",
+    syncCounts: "{success} succeeded / {failed} failed / {skipped} skipped ({total} total)",
+    syncOrigins: {
+      SYSTEM_EDIT: "CRM edit",
+      WEIDIAN_CHANGE: "Weidian edit",
+      DETAIL_CHANGE: "Weidian detail update",
+      REFRESH: "Manual pull",
+      MANUAL: "Manual sync"
+    },
+    updateFields: {
+      name: "Title",
+      images: "Product images",
+      price: "Price",
+      stock: "Stock",
+      status: "Sale status",
+      skus: "SKU specifications or prices",
+      detail: "Product detail",
+      product: "Product information"
+    },
+    syncStates: {
+      pending: "Pending",
+      processing: "Syncing",
+      completed: "Completed",
+      partial_failed: "Partially failed",
+      failed: "Failed",
+      conflict: "Conflict",
+      success: "Succeeded",
+      skipped: "Skipped"
+    },
+    syncTargets: {
+      SOURCE: "Source link",
+      COPY: "Child link"
+    },
     saved: "Saved. Changes are processed through sync tasks."
   },
   route: {

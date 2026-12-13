@@ -809,6 +809,55 @@ const zhCN = {
     imageTooLarge: "单张图片不能超过 2 MB",
     invalidImageCount: "请保留 1–15 张商品图片",
     invalidPriceStock: "请输入有效价格和非负整数库存，价格最多保留两位小数",
+    motherItemId: "母商品ID",
+    updateLog: "更新日志",
+    motherUpdated: "母链接更新时间",
+    updateOrigin: "来源",
+    updateContent: "更新内容",
+    motherUpdates: "母链接更新",
+    syncHistory: "同步任务",
+    syncOutcome: "同步结果",
+    syncTarget: "同步对象",
+    syncShop: "店铺",
+    syncFinishedAt: "完成时间",
+    viewSyncTargets: "查看结果",
+    syncTargetResults: "链接同步结果",
+    manualPull: "手动拉取更新",
+    manualSync: "手动同步",
+    pullCompleted: "已从微店拉取更新",
+    syncQueued: "已提交同步任务",
+    syncCounts: "成功 {success} / 失败 {failed} / 跳过 {skipped}（共 {total}）",
+    syncOrigins: {
+      SYSTEM_EDIT: "CRM 修改",
+      WEIDIAN_CHANGE: "微店修改",
+      DETAIL_CHANGE: "微店图文更新",
+      REFRESH: "手动拉取",
+      MANUAL: "手动同步"
+    },
+    updateFields: {
+      name: "商品标题",
+      images: "商品图片",
+      price: "价格",
+      stock: "库存",
+      status: "上下架状态",
+      skus: "SKU 规格或价格",
+      detail: "图文详情",
+      product: "商品资料"
+    },
+    syncStates: {
+      pending: "待同步",
+      processing: "同步中",
+      completed: "已完成",
+      partial_failed: "部分失败",
+      failed: "失败",
+      conflict: "待处理冲突",
+      success: "成功",
+      skipped: "已跳过"
+    },
+    syncTargets: {
+      SOURCE: "母链接",
+      COPY: "子链接"
+    },
     saved: "已保存，变更将通过同步任务处理"
   },
   route: {

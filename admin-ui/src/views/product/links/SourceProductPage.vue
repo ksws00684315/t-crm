@@ -4,7 +4,6 @@ import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
-import { listKolItems } from "@/api/product/kol-item";
 import {
   editSourceProduct,
   getSourceDetailBlocks,
@@ -14,12 +13,10 @@ import {
   uploadSourceProductImage,
   type SourceProductDetail
 } from "@/api/product/source-product";
-import type { KolItemVO } from "@/api/types";
 import CopyText from "@/components/CopyText.vue";
-import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import { useUserStore } from "@/stores/user";
 import { useTabsStore } from "@/stores/tabs";
-import { formatAmountWithCurrency, formatInstant, formatNameWithCode } from "@/utils/format";
+import { formatAmountWithCurrency, formatNameWithCode } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 import { productAbilities } from "@/utils/permission";
 import { serverFieldErrors } from "@/utils/validation";
@@ -123,13 +120,6 @@ const form = reactive({
   skus: [] as NonNullable<SourceProductDetail["skus"]>
 });
 const fieldErrors = ref<Record<string, string>>({});
-const children = ref<KolItemVO[]>([]);
-const childPage = ref(1);
-const childSize = ref(10);
-const childTotal = ref(0);
-const childrenLoading = ref(false);
-const childrenFailed = ref(false);
-let childRequest = 0;
 
 const IMAGE_URL = /^https:\/\/[^\s/?#]+\S*$/;
 const previewUrl = computed(() => {
@@ -143,23 +133,6 @@ const rules = computed<FormRules>(() => ({
     { max: 100, message: t("productLinks.titleLimit"), trigger: "blur" }
   ]
 }));
-
-const sourceUrl = computed(() => {
-  const itemId = detail.value?.weidianItemId;
-  return itemId ? `https://weidian.com/item.html?itemID=${encodeURIComponent(itemId)}` : "";
-});
-
-const childColumns = computed<DataColumn[]>(() => [
-  {
-    key: "targetShopName",
-    label: t("mapping.targetShop"),
-    minWidth: 120,
-    align: "left",
-    tooltip: true
-  },
-  { key: "targetItemId", label: t("mapping.targetItemId"), minWidth: 130 },
-  { key: "targetItemUrl", label: t("mapping.targetItemUrl"), minWidth: 125 }
-]);
 
 function openEdit(): void {
   void router.push({ name: "ProductLinkEdit", params: { id: props.productId } });
@@ -185,7 +158,6 @@ async function loadDetail(): Promise<void> {
     detail.value = await getSourceProduct(props.productId);
     if (props.startInEdit) beginEdit();
     if (props.startInEdit) void loadRemote();
-    void loadChildren();
   } catch (error) {
     detailFailed.value = true;
     notifyError(error);
@@ -206,31 +178,6 @@ async function loadRemote(): Promise<void> {
   }
 }
 
-async function loadChildren(): Promise<void> {
-  const request = ++childRequest;
-  childrenLoading.value = true;
-  childrenFailed.value = false;
-  try {
-    const result = await listKolItems({
-      sourceProductId: props.productId,
-      status: "ENABLED",
-      page: childPage.value,
-      size: childSize.value
-    });
-    if (request !== childRequest) return;
-    children.value = result.items;
-    childTotal.value = Number(result.total);
-  } catch (error) {
-    if (request !== childRequest) return;
-    childrenFailed.value = true;
-    children.value = [];
-    childTotal.value = 0;
-    notifyError(error);
-  } finally {
-    if (request === childRequest) childrenLoading.value = false;
-  }
-}
-
 function goBack(): void {
   const path = route.path;
   void router.push({ name: "ProductLinks" }).then(failure => {
@@ -241,21 +188,6 @@ function goBack(): void {
 function cancel(): void {
   if (props.startInEdit) goBack();
   else editing.value = false;
-}
-
-function pageChildren(next: number): void {
-  childPage.value = next;
-  void loadChildren();
-}
-
-function resizeChildren(next: number): void {
-  childSize.value = next;
-  pageChildren(1);
-}
-
-function openChild(row: object): void {
-  const url = (row as KolItemVO).targetItemUrl;
-  if (url?.startsWith("https://")) window.open(url, "_blank", "noopener,noreferrer");
 }
 
 async function uploadImages(event: Event): Promise<void> {
@@ -694,68 +626,13 @@ onMounted(loadDetail);
             <el-descriptions-item :label="t('productLinks.sourceShop')">
               {{ formatNameWithCode(detail?.shopName, detail?.weidianShopId) }}
             </el-descriptions-item>
-            <el-descriptions-item :label="t('productLinks.itemId')"
+            <el-descriptions-item :label="t('productLinks.motherItemId')"
               ><CopyText :value="detail?.weidianItemId"
             /></el-descriptions-item>
-            <el-descriptions-item :label="t('productLinks.productCode')"
-              ><CopyText :value="detail?.productCode"
-            /></el-descriptions-item>
-            <el-descriptions-item :label="t('productLinks.category')">{{
-              detail?.category || "—"
-            }}</el-descriptions-item>
-            <el-descriptions-item :label="t('productLinks.displayPrice')">{{
-              formatAmountWithCurrency(detail?.price, detail?.priceCurrency)
-            }}</el-descriptions-item>
             <el-descriptions-item :label="t('common.status')">{{
               t(detail?.status === 1 ? "productLinks.onSale" : "productLinks.offSale")
             }}</el-descriptions-item>
-            <el-descriptions-item :label="t('productLinks.updatedAt')">{{
-              formatInstant(detail?.updateTime)
-            }}</el-descriptions-item>
-            <el-descriptions-item :label="t('productLinks.originalUrl')">
-              <div v-if="sourceUrl" class="source-link">
-                <el-link
-                  type="primary"
-                  :href="sourceUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >{{ t("mapping.open") }}</el-link
-                >
-                <CopyText :value="sourceUrl" />
-              </div>
-              <span v-else>—</span>
-            </el-descriptions-item>
           </el-descriptions>
-          <h3>{{ t("productLinks.childLinks") }}</h3>
-          <DataTable
-            table-id="source-product-child-links"
-            plain
-            :rows="children"
-            :columns="childColumns"
-            :loading="childrenLoading"
-            :failed="childrenFailed"
-            :page="childPage"
-            :size="childSize"
-            :total="childTotal"
-            @update:page="pageChildren"
-            @update:size="resizeChildren"
-            @retry="loadChildren"
-          >
-            <template #cell-targetItemId="{ row }"
-              ><CopyText :value="(row as KolItemVO).targetItemId"
-            /></template>
-            <template #cell-targetItemUrl="{ row }">
-              <el-button
-                v-if="(row as KolItemVO).targetItemUrl"
-                link
-                type="primary"
-                @click="openChild(row)"
-              >
-                {{ t("mapping.open") }}
-              </el-button>
-              <span v-else>—</span>
-            </template>
-          </DataTable>
         </el-card>
       </div>
     </template>
@@ -821,12 +698,6 @@ onMounted(loadDetail);
   gap: var(--tcrm-space-2);
   align-content: start;
   overflow-wrap: anywhere;
-}
-.source-link {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--tcrm-space-2);
 }
 .main-image {
   width: 128px;

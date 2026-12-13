@@ -68,7 +68,7 @@ const columns = computed<DataColumn[]>(() => [
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
   { key: "status", label: t("common.status"), minWidth: 85 },
   { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 125 },
-  { key: "actions", label: t("common.actions"), minWidth: 155 }
+  { key: "actions", label: t("common.actions"), minWidth: 205 }
 ]);
 
 const filterCount = computed(
@@ -99,6 +99,12 @@ function actions(row: SourceProduct): RowAction[] {
       testId: "source-product-edit",
       hidden: !abilities.value.canEditProduct,
       onClick: () => openProduct(row.id, true)
+    },
+    {
+      key: "update-log",
+      label: t("productLinks.updateLog"),
+      testId: "source-product-update-log",
+      onClick: () => void router.push({ name: "ProductLinkUpdateLog", params: { id: row.id } })
     },
     {
       key: "off-sale",
