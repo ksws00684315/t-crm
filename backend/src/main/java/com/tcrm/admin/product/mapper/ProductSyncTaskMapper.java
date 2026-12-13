@@ -1,16 +1,41 @@
 package com.tcrm.admin.product.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.tcrm.admin.product.model.ProductSyncTaskDO;
 import java.time.Instant;
 import java.util.List;
 import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 @Mapper
 public interface ProductSyncTaskMapper extends BaseMapper<ProductSyncTaskDO> {
+  @Insert(
+      """
+      INSERT INTO crm_product_update_log (tenant_id, product_id, revision, origin, changed_fields, update_time)
+      VALUES (#{tenantId}, #{productId}, #{revision}, #{origin}, #{fields}, #{time})
+      """)
+  void recordUpdate(
+      @Param("tenantId") Long tenantId,
+      @Param("productId") Long productId,
+      @Param("revision") long revision,
+      @Param("origin") String origin,
+      @Param("fields") String fields,
+      @Param("time") Instant time);
+
+  @Select(
+      """
+      SELECT revision, origin, changed_fields, update_time
+      FROM crm_product_update_log WHERE product_id = #{productId}
+      ORDER BY revision DESC
+      """)
+  IPage<ProductUpdate> updates(IPage<ProductUpdate> page, @Param("productId") Long productId);
+
+  record ProductUpdate(Long revision, String origin, String changedFields, Instant updateTime) {}
+
   /**
    * Unfinished tasks with at least one due detail, for the worker's two-second poll. Runs in system
    * scope, so both tables are read without a company filter.

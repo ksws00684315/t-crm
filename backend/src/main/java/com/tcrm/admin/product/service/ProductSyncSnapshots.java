@@ -265,6 +265,29 @@ final class ProductSyncSnapshots {
     return true;
   }
 
+  static List<String> changedFields(String previousJson, RemoteItem remote, boolean ignoreStock) {
+    if (previousJson == null) return List.of();
+    JsonNode previous = JSON.readTree(previousJson);
+    JsonNode current = JSON.readTree(of(remote, List.of()));
+    List<String> fields = new ArrayList<>();
+    for (String key : List.of(NAME, IMAGES, PRICE, STOCK, STATUS, SKUS)) {
+      if ((ignoreStock && STOCK.equals(key))
+          || !previous.hasNonNull(key)
+          || !current.hasNonNull(key)) {
+        continue;
+      }
+      if (SKUS.equals(key)) {
+        if (complete(remote.skus())
+            && !sameSkus(previous.get(SKUS), skuSnapshots(remote.skus(), List.of()), ignoreStock)) {
+          fields.add(key);
+        }
+      } else if (!previous.get(key).equals(current.get(key))) {
+        fields.add(key);
+      }
+    }
+    return fields;
+  }
+
   /**
    * True when the system rows differ from the read item on a synchronised field. Used by a refresh
    * to decide whether the copies need a task; a field the read does not carry is not compared.

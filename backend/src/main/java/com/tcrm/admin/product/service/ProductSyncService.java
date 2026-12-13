@@ -152,7 +152,8 @@ public class ProductSyncService {
           List<ProductSkuDO> skuRows = skuRows(id);
           validateEdit(locked, skuRows, c);
           Instant now = Instant.now();
-          boolean syncChanged = syncFieldsChanged(locked, skuRows, c);
+          List<String> changedFields = editedFields(locked, skuRows, c);
+          boolean syncChanged = !changedFields.isEmpty();
           long revision = state.getRevision();
           LambdaUpdateWrapper<ProductSyncStateDO> guard =
               new LambdaUpdateWrapper<ProductSyncStateDO>()
@@ -167,6 +168,7 @@ public class ProductSyncService {
           if (!syncChanged) {
             return;
           }
+          recordUpdate(locked, revision + 1, ProductSyncTasks.SYSTEM_EDIT, changedFields, now);
           state.setRevision(revision + 1);
           taskBook.createForRevision(locked, state, revision + 1, ProductSyncTasks.SYSTEM_EDIT);
         });
@@ -205,6 +207,7 @@ public class ProductSyncService {
                     .set(ProductDO::getStatus, newStatus)
                     .set(ProductDO::getUpdateBy, current.id())
                     .set(ProductDO::getUpdateTime, now));
+            recordUpdate(locked, revision, ProductSyncTasks.SYSTEM_EDIT, List.of("status"), now);
             state.setRevision(revision);
             taskBook.createForRevision(locked, state, revision, ProductSyncTasks.SYSTEM_EDIT);
             TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
@@ -477,6 +480,19 @@ public class ProductSyncService {
       state.setCreateTime(now);
     }
     long revision = created ? 1 : state.getRevision() + 1;
+    if (changed) {
+      boolean fromPush =
+          ProductSyncTasks.WEIDIAN_CHANGE.equals(trigger)
+              || ProductSyncTasks.DETAIL_CHANGE.equals(trigger);
+      var fields =
+          new java.util.ArrayList<>(
+              ProductSyncSnapshots.changedFields(state.getRemoteSnapshot(), remote, fromPush));
+      if (ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail)) {
+        fields.add("detail");
+      }
+      if (fields.isEmpty()) fields.add("product");
+      recordUpdate(product, revision, trigger, fields, now);
+    }
     int copies = kolItems.countCurrentByProduct(product.getId());
     state.setRevision(revision);
     state.setSourceSyncedRevision(revision);
@@ -734,34 +750,36 @@ public class ProductSyncService {
    * True when the edit changes a synchronised field (name, image list, price, stock or a model's
    * price/stock). Category and rate are system-only fields and never create a task (ADR-041 §1).
    */
-  private boolean syncFieldsChanged(
+  private List<String> editedFields(
       ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c) {
-    if (!c.name().strip().equals(product.getName())) {
-      return true;
-    }
-    if (!c.images().equals(ProductSyncSnapshots.images(product))) {
-      return true;
-    }
-    if (!skuRows.isEmpty()) {
+    var fields = new java.util.ArrayList<String>();
+    if (!c.name().strip().equals(product.getName())) fields.add("name");
+    if (!c.images().equals(ProductSyncSnapshots.images(product))) fields.add("images");
+    boolean priceChanged = false;
+    boolean stockChanged = false;
+    if (skuRows.isEmpty()) {
+      priceChanged =
+          c.price() != null
+              && (product.getPrice() == null || c.price().compareTo(product.getPrice()) != 0);
+      stockChanged = !Objects.equals(c.stock(), product.getStock());
+    } else {
       Map<Long, EditProductCommand.EditSku> edits = new HashMap<>();
-      for (EditProductCommand.EditSku edit : c.skus()) {
-        edits.put(edit.id(), edit);
-      }
+      for (EditProductCommand.EditSku edit : c.skus()) edits.put(edit.id(), edit);
       for (ProductSkuDO row : skuRows) {
         EditProductCommand.EditSku edit = edits.get(row.getId());
-        if (edit == null
-            || edit.price().compareTo(row.getPrice()) != 0
-            || !Objects.equals(edit.stock(), row.getStock())) {
-          return true;
-        }
+        priceChanged |= edit.price().compareTo(row.getPrice()) != 0;
+        stockChanged |= !Objects.equals(edit.stock(), row.getStock());
       }
-      return false;
     }
-    if (c.price() != null
-        && (product.getPrice() == null || c.price().compareTo(product.getPrice()) != 0)) {
-      return true;
-    }
-    return !Objects.equals(c.stock(), product.getStock());
+    if (priceChanged) fields.add("price");
+    if (stockChanged) fields.add("stock");
+    return fields;
+  }
+
+  private void recordUpdate(
+      ProductDO product, long revision, String origin, List<String> fields, Instant time) {
+    tasks.recordUpdate(
+        product.getTenantId(), product.getId(), revision, origin, String.join(",", fields), time);
   }
 
   private ProductDO require(Long id) {

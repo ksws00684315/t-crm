@@ -8,6 +8,8 @@ import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.R;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
+import java.time.Instant;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -41,6 +43,25 @@ public class ProductSyncController {
     return R.ok(
         queries.tasks(id, query.pageOrDefault(), query.sizeOrDefault()).map(SyncTaskVO::from));
   }
+
+  @GetMapping("/products/{id}/update-logs")
+  @SaCheckPermission("product:view")
+  public R<PageResult<UpdateLog>> updates(
+      @PathVariable @Min(1) Long id, @Valid @ModelAttribute SyncTaskPageQuery query) {
+    return R.ok(
+        queries
+            .updates(id, query.pageOrDefault(), query.sizeOrDefault())
+            .map(
+                row ->
+                    new UpdateLog(
+                        row.revision(),
+                        row.origin(),
+                        List.of(row.changedFields().split(",")),
+                        row.updateTime())));
+  }
+
+  public record UpdateLog(
+      Long revision, String origin, List<String> changedFields, Instant updateTime) {}
 
   @GetMapping("/sync-tasks/{taskId}")
   @SaCheckPermission("product:view")

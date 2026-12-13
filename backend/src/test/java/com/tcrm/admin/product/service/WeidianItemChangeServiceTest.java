@@ -3,6 +3,7 @@ package com.tcrm.admin.product.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -135,6 +136,14 @@ class WeidianItemChangeServiceTest {
     ChangeResult result = service.handle(INBOX_ID, TENANT_ID);
 
     assertThat(result.status()).isEqualTo(Status.DONE);
+    verify(tasks)
+        .recordUpdate(
+            eq(TENANT_ID),
+            eq(PRODUCT_ID),
+            eq(4L),
+            eq(ProductSyncTasks.DETAIL_CHANGE),
+            eq("detail"),
+            any());
     verify(products, never()).update(isNull(), any());
     var captured = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
     verify(tasks).insert(captured.capture());

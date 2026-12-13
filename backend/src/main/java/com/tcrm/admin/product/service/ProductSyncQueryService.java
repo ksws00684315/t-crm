@@ -80,6 +80,15 @@ public class ProductSyncQueryService {
         size);
   }
 
+  public PageResult<ProductSyncTaskMapper.ProductUpdate> updates(
+      Long productId, int page, int size) {
+    if (products.selectById(productId) == null) {
+      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+    }
+    var result = tasks.updates(new Page<>(page, size), productId);
+    return new PageResult<>(result.getRecords(), result.getTotal(), page, size);
+  }
+
   /** Task detail; a conflict task carries the system/Weidian comparison. */
   public SyncTaskView.Detail task(Long taskId) {
     ProductSyncTaskDO task = require(taskId);
