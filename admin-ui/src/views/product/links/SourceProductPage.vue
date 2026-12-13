@@ -551,52 +551,61 @@ onMounted(loadDetail);
                 <span v-else>—</span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('productLinks.price')" min-width="160">
+            <el-table-column :label="t('productLinks.price')" min-width="194">
               <template #header>
                 <div class="sku-bulk-field">
                   <span>{{ t("productLinks.price") }}</span>
-                  <el-input
-                    v-if="form.skus.length"
-                    v-model="bulkPrice"
-                    :placeholder="t('productLinks.bulkPrice')"
-                    :aria-label="t('productLinks.bulkPrice')"
-                    :disabled="!editable"
-                    inputmode="decimal"
-                    @change="applyBulkPrice"
-                  />
+                  <div class="sku-value-field" v-if="form.skus.length">
+                    <el-input
+                      v-model="bulkPrice"
+                      :placeholder="t('productLinks.bulkPrice')"
+                      :aria-label="t('productLinks.bulkPrice')"
+                      :disabled="!editable"
+                      inputmode="decimal"
+                      @change="applyBulkPrice"
+                    /><span>{{ t("productLinks.skuYuan") }}</span>
+                  </div>
                 </div>
               </template>
               <template #default="{ row }"
-                ><el-input v-model="row.price" inputmode="decimal" :disabled="!editable"
-              /></template>
+                ><div class="sku-value-field">
+                  <el-input v-model="row.price" inputmode="decimal" :disabled="!editable" /><span>{{
+                    t("productLinks.skuYuan")
+                  }}</span>
+                </div></template
+              >
             </el-table-column>
-            <el-table-column :label="t('productLinks.stock')" min-width="180">
+            <el-table-column :label="t('productLinks.stock')" min-width="194">
               <template #header>
                 <div class="sku-bulk-field">
                   <span>{{ t("productLinks.stock") }}</span>
-                  <el-input-number
-                    v-if="form.skus.length"
-                    v-model="bulkStock"
-                    :placeholder="t('productLinks.bulkStock')"
-                    :aria-label="t('productLinks.bulkStock')"
-                    :controls="false"
-                    :min="0"
-                    :max="2147483647"
-                    :precision="0"
-                    :disabled="!editable"
-                    @change="applyBulkStock"
-                  />
+                  <div class="sku-value-field" v-if="form.skus.length">
+                    <el-input-number
+                      v-model="bulkStock"
+                      :placeholder="t('productLinks.bulkStock')"
+                      :aria-label="t('productLinks.bulkStock')"
+                      :controls="false"
+                      :min="0"
+                      :max="2147483647"
+                      :precision="0"
+                      :disabled="!editable"
+                      @change="applyBulkStock"
+                    /><span>{{ t("productLinks.skuPieces") }}</span>
+                  </div>
                 </div>
               </template>
               <template #default="{ row }"
-                ><el-input-number
-                  v-model="row.stock"
-                  :min="0"
-                  :max="2147483647"
-                  :step="1"
-                  :precision="0"
-                  :disabled="!editable"
-              /></template>
+                ><div class="sku-value-field">
+                  <el-input-number
+                    v-model="row.stock"
+                    :min="0"
+                    :max="2147483647"
+                    :step="1"
+                    :precision="0"
+                    :disabled="!editable"
+                  /><span>{{ t("productLinks.skuPieces") }}</span>
+                </div></template
+              >
             </el-table-column>
           </el-table>
           <el-table v-else-if="inventory?.variants.length" :data="inventory.variants" stripe>
@@ -890,7 +899,22 @@ onMounted(loadDetail);
 .sku-bulk-field :deep(.el-input__inner) {
   text-align: center;
 }
-.sku-table :deep(.el-input-number) {
+.sku-table :deep(th.el-table__cell) {
+  background-color: var(--el-fill-color-light);
+}
+.sku-value-field {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.sku-value-field :deep(.el-input),
+.sku-value-field :deep(.el-input-number) {
+  width: 144px;
+  flex: none;
+}
+.sku-value-field :deep(.el-input-number .el-input) {
   width: 100%;
 }
 .variant-image {

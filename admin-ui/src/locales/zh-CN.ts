@@ -790,6 +790,8 @@ const zhCN = {
     variantImage: "图片",
     variantReadOnly: "型号、价格和库存来自微店，当前仅供查看。",
     multilevel: "多级型号",
+    skuYuan: "元",
+    skuPieces: "件",
     bulkPrice: "一键设置价格",
     bulkStock: "一键设置库存",
     priceAndStock: "价格与库存",
