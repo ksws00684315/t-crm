@@ -425,7 +425,6 @@ onActivated(() => {
                       <th>{{ t("productLinks.variantName") }}</th>
                       <th>{{ t("productLinks.price") }}</th>
                       <th>{{ t("productLinks.stock") }}</th>
-                      <th>{{ t("productLinks.variantCode") }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -438,7 +437,6 @@ onActivated(() => {
                         {{ variant.price == null ? "—" : formatAmountWithCurrency(variant.price) }}
                       </td>
                       <td>{{ variant.stock ?? "—" }}</td>
-                      <td>{{ variant.code || "—" }}</td>
                     </tr>
                   </tbody>
                 </table>
