@@ -45,6 +45,7 @@ class ProductSyncTasks {
   static final String ITEM_SKIPPED = "skipped";
 
   static final String SYSTEM_EDIT = "SYSTEM_EDIT";
+  static final String DETAIL_CHANGE = "DETAIL_CHANGE";
   static final String WEIDIAN_CHANGE = "WEIDIAN_CHANGE";
   static final String REFRESH = "REFRESH";
   static final String MANUAL = "MANUAL";

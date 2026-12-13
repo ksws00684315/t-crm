@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
 import com.tcrm.admin.product.mapper.KolItemMapper;
@@ -124,7 +125,8 @@ public class ProductSyncService {
     taskBook.requireNoActiveTask(id);
     requireShop(product);
     RemoteItem remote = read(product);
-    tx.executeWithoutResult(status -> refreshInTx(id, remote));
+    List<DetailContent> detail = readDetail(remote);
+    tx.executeWithoutResult(status -> refreshInTx(id, remote, detail));
     return productService.get(id);
   }
 
@@ -285,7 +287,14 @@ public class ProductSyncService {
           if (!source && copies.isEmpty()) {
             throw new BusinessException(ErrorCode.COMMON_CONFLICT);
           }
-          taskBook.create(product, revision, ProductSyncTasks.MANUAL, source, copies);
+          taskBook.create(
+              product,
+              revision,
+              ProductSyncTasks.DETAIL_CHANGE.equals(task.getTriggerType())
+                  ? ProductSyncTasks.DETAIL_CHANGE
+                  : ProductSyncTasks.MANUAL,
+              source,
+              copies);
         });
   }
 
@@ -313,7 +322,8 @@ public class ProductSyncService {
     }
     requireShop(product);
     RemoteItem remote = read(product);
-    tx.executeWithoutResult(status -> refreshInTx(id, remote));
+    List<DetailContent> detail = readDetail(remote);
+    tx.executeWithoutResult(status -> refreshInTx(id, remote, detail));
   }
 
   private void resolveWithSystem(ProductDO product) {
@@ -355,7 +365,7 @@ public class ProductSyncService {
         });
   }
 
-  private void refreshInTx(Long id, RemoteItem remote) {
+  private void refreshInTx(Long id, RemoteItem remote, List<DetailContent> detail) {
     ProductDO product = products.selectById(id);
     if (product == null) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
@@ -366,7 +376,16 @@ public class ProductSyncService {
     List<ProductSkuDO> skuRows = skuRows(id);
     boolean changed = ProductSyncSnapshots.differsFromSystem(product, skuRows, remote);
     write(product, remote, current.id());
-    saveRefreshedState(product, state, remote, changed, ProductSyncTasks.REFRESH);
+    boolean detailChanged =
+        ProductSyncSnapshots.detailChanged(
+            state == null ? null : state.getDetailSnapshot(), detail);
+    saveRefreshedState(
+        product,
+        state,
+        remote,
+        detail,
+        changed || detailChanged,
+        detailChanged && !changed ? ProductSyncTasks.DETAIL_CHANGE : ProductSyncTasks.REFRESH);
   }
 
   /**
@@ -375,7 +394,8 @@ public class ProductSyncService {
    * row lock. A product without unpushed changes takes the read values, a product with unpushed
    * changes gets a conflict task instead so an operator decides.
    */
-  ApplyChangeResult applyRemoteChange(ProductDO product, RemoteItem remote) {
+  ApplyChangeResult applyRemoteChange(
+      ProductDO product, RemoteItem remote, List<DetailContent> detail) {
     return tx.execute(
         status -> {
           ProductDO locked = products.selectById(product.getId());
@@ -391,8 +411,11 @@ public class ProductSyncService {
             return new ApplyChangeResult(ApplyChangeOutcome.DEFERRED, null);
           }
           // The baseline may have moved to this same read while we were outside the transaction.
-          if (ProductSyncSnapshots.matchesBaselineIgnoringStock(
-              state.getRemoteSnapshot(), remote)) {
+          boolean itemChanged =
+              !ProductSyncSnapshots.matchesBaselineIgnoringStock(state.getRemoteSnapshot(), remote);
+          boolean detailChanged =
+              ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail);
+          if (!itemChanged && !detailChanged) {
             return new ApplyChangeResult(ApplyChangeOutcome.NO_CHANGE, null);
           }
           long revision = state.getRevision() == null ? 0L : state.getRevision();
@@ -408,9 +431,17 @@ public class ProductSyncService {
                     CONFLICT_FOUND);
             return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
           }
-          write(locked, remote, null);
+          if (itemChanged) {
+            write(locked, remote, null);
+          }
           Long taskId =
-              saveRefreshedState(locked, state, remote, true, ProductSyncTasks.WEIDIAN_CHANGE);
+              saveRefreshedState(
+                  locked,
+                  state,
+                  remote,
+                  detail,
+                  true,
+                  itemChanged ? ProductSyncTasks.WEIDIAN_CHANGE : ProductSyncTasks.DETAIL_CHANGE);
           return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
         });
   }
@@ -434,6 +465,7 @@ public class ProductSyncService {
       ProductDO product,
       ProductSyncStateDO state,
       RemoteItem remote,
+      List<DetailContent> detail,
       boolean changed,
       String trigger) {
     Instant now = Instant.now();
@@ -460,6 +492,7 @@ public class ProductSyncService {
             skus.selectList(
                 new LambdaQueryWrapper<ProductSkuDO>()
                     .eq(ProductSkuDO::getProductId, product.getId()))));
+    if (detail != null) state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
     state.setSyncStatus(settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
     state.setCopyFailed(0);
     state.setCopyTotal(copies);
@@ -749,6 +782,16 @@ public class ProductSyncService {
     shops.requireEnabled(product.getShopId());
     if (!copies.isShopAuthorized(product.getShopId())) {
       throw new BusinessException(ErrorCode.WEIDIAN_SHOP_NOT_AUTHORIZED);
+    }
+  }
+
+  private List<DetailContent> readDetail(RemoteItem remote) {
+    try {
+      return weidian.readDetail(remote).orElse(null);
+    } catch (BusinessException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, WEIDIAN_FAILED, null);
     }
   }
 

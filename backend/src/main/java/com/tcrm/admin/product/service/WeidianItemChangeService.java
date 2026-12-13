@@ -3,6 +3,7 @@ package com.tcrm.admin.product.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.tcrm.admin.product.api.WeidianItemChangeApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
@@ -14,6 +15,7 @@ import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.product.model.WeidianChangeInboxRow;
 import com.tcrm.admin.shared.TenantScope;
+import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -115,21 +117,24 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
       return ChangeResult.ignored(NO_RELEVANT_CHANGE);
     }
     RemoteItem remote;
+    List<DetailContent> detail;
     try {
       remote =
           weidian
               .probe(product.getShopId(), product.getWeidianItemId())
               .filter(RemoteItem::sellerConfirmed)
               .orElseThrow(() -> new IllegalStateException("微店中找不到该商品"));
+      detail = weidian.readDetail(remote).orElse(null);
     } catch (RuntimeException e) {
       return ChangeResult.failed(ProductSyncWorker.message(e));
     }
-    if (ProductSyncSnapshots.matchesBaselineIgnoringStock(state.getRemoteSnapshot(), remote)) {
+    if (ProductSyncSnapshots.matchesBaselineIgnoringStock(state.getRemoteSnapshot(), remote)
+        && !ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail)) {
       return ChangeResult.ignored(NO_RELEVANT_CHANGE);
     }
     ProductSyncService.ApplyChangeResult applied;
     try {
-      applied = sync.applyRemoteChange(product, remote);
+      applied = sync.applyRemoteChange(product, remote, detail);
     } catch (RuntimeException e) {
       LOG.warn(
           "Weidian change for product {} failed: {}",

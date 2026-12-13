@@ -17,6 +17,7 @@ import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.api.WeidianItemChangeApi.ChangeResult;
 import com.tcrm.admin.product.api.WeidianItemChangeApi.ChangeResult.Status;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
@@ -122,6 +123,26 @@ class WeidianItemChangeServiceTest {
               return 1;
             });
     when(taskItems.insert(any(ProductSyncTaskItemDO.class))).thenReturn(1);
+  }
+
+  @Test
+  void queuesCopyOnlyTaskWhenOnlyTheDetailChanged() {
+    RemoteItem remote = item("t171_商品", "20.00", 3, true, List.of());
+    when(weidian.probe(SHOP_ID, ITEM_ID)).thenReturn(Optional.of(remote));
+    var detail = List.of(new DetailContent(1, null, null, "new detail", null, 1));
+    when(weidian.readDetail(remote)).thenReturn(Optional.of(detail));
+
+    ChangeResult result = service.handle(INBOX_ID, TENANT_ID);
+
+    assertThat(result.status()).isEqualTo(Status.DONE);
+    verify(products, never()).update(isNull(), any());
+    var captured = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
+    verify(tasks).insert(captured.capture());
+    assertThat(captured.getValue().getTriggerType()).isEqualTo(ProductSyncTasks.DETAIL_CHANGE);
+    assertThat(captured.getValue().getIncludeSource()).isFalse();
+    var state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).updateById(state.capture());
+    assertThat(ProductSyncSnapshots.detail(state.getValue().getDetailSnapshot())).isEqualTo(detail);
   }
 
   @Test

@@ -29,6 +29,17 @@ public class ProductSyncStateDO extends BaseEntity {
   @TableField(typeHandler = JsonbStringTypeHandler.class)
   private String remoteSnapshot;
 
+  @TableField(typeHandler = JsonbStringTypeHandler.class)
+  private String detailSnapshot;
+
+  public String getDetailSnapshot() {
+    return detailSnapshot;
+  }
+
+  public void setDetailSnapshot(String detailSnapshot) {
+    this.detailSnapshot = detailSnapshot;
+  }
+
   private String syncStatus;
   private Integer copyTotal;
   private Integer copyFailed;

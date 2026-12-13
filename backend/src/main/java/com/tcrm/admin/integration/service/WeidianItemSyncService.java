@@ -124,6 +124,65 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
 
   @Override
   public void update(RemoteItem current, ItemValues values) {
+    update(current, values, null);
+  }
+
+  @Override
+  public Optional<List<DetailContent>> readDetail(RemoteItem current) {
+    requireOwned(current);
+    var response =
+        weidian.itemDetail(
+            current.shopId(),
+            new WeidianBusinessApi.ItemDetailRequest(itemIdNumber(current.itemId())));
+    if (response == null
+        || response.detailContent() == null
+        || response.detailContent().stream()
+            .anyMatch(block -> block == null || block.type() == null)) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        WeidianItemCopyService.toSaveBlocks(response).stream()
+            .map(
+                block ->
+                    new DetailContent(
+                        block.type(),
+                        block.url(),
+                        block.videoType(),
+                        block.text(),
+                        block.faceUrl(),
+                        block.position()))
+            .sorted(java.util.Comparator.comparing(DetailContent::position))
+            .toList());
+  }
+
+  @Override
+  public void updateWithDetail(RemoteItem current, ItemValues values, List<DetailContent> detail) {
+    requireOwned(current);
+    var blocks =
+        detail.stream()
+            .map(
+                block ->
+                    new WeidianBusinessApi.SaveItemDetailBlock(
+                        block.type(),
+                        block.url(),
+                        block.videoType(),
+                        block.text(),
+                        block.faceUrl(),
+                        block.position()))
+            .toList();
+    var result =
+        weidian.saveItemDetail(
+            current.shopId(), new WeidianBusinessApi.SaveItemDetailRequest(blocks));
+    if (result == null
+        || result.temporaryDetailId() == null
+        || result.temporaryDetailId().isBlank()) {
+      throw new BusinessException(
+          ErrorCode.WEIDIAN_API_FAILED, "Weidian did not return a temporary detail ID", null);
+    }
+    update(current, values, result.temporaryDetailId());
+  }
+
+  private void update(RemoteItem current, ItemValues values, String detailId) {
     Objects.requireNonNull(values, "values");
     if (values.name() == null || values.name().isBlank()) {
       throw new IllegalArgumentException("item name is required");
@@ -163,7 +222,8 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
             flag(raw, "tempAttr", "changeTempAttr"),
             nullable(attributes(raw)),
             skus.isEmpty() ? null : skus,
-            shopProperties(raw)));
+            shopProperties(raw),
+            detailId));
   }
 
   @Override

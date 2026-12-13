@@ -20,6 +20,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
@@ -134,6 +135,34 @@ class ProductSyncWorkerTest {
     when(kolItems.selectList(any())).thenReturn(List.of());
     when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(remote("t169_系统名")));
     when(weidian.retryable(any())).thenReturn(false);
+  }
+
+  @Test
+  void pushesOnlyDetailAndKeepsTargetProductFields() {
+    var task = task(false);
+    task.setTriggerType(ProductSyncTasks.DETAIL_CHANGE);
+    when(tasks.selectById(TASK_ID)).thenReturn(task);
+    var state = state();
+    var detail = List.of(new DetailContent(1, null, null, "new detail", null, 1));
+    state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
+    when(states.selectOne(any())).thenReturn(state);
+    RemoteItem target = remote("Target name");
+    when(weidian.probe(eq(4L), eq("7001"))).thenReturn(Optional.of(target));
+    when(weidian.readDetail(target)).thenReturn(Optional.of(List.of()));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian)
+        .updateWithDetail(
+            target,
+            new ItemValues(
+                target.name(), target.images(), target.price(), target.onSale(), List.of()),
+            detail);
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+    verify(weidian, never()).update(any(), any());
   }
 
   @Test

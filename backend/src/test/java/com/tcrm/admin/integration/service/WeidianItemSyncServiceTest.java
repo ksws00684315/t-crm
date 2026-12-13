@@ -20,6 +20,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdateRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.UpdateItemRequest;
 import com.tcrm.admin.product.api.ShopAccessApi;
 import com.tcrm.admin.product.api.ShopAccessDTO;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
@@ -57,6 +58,40 @@ class WeidianItemSyncServiceTest {
   @AfterEach
   void tearDown() {
     syncLogger.detachAppender(logs);
+  }
+
+  @Test
+  void attachesTheTemporaryDetailIdToTheTargetUpdate() {
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(
+            parser.item(
+                json.readTree(
+                    """
+        {"itemid":"7001","item_name":"Target","seller_id":"shop-1","price":"99.00",
+         "status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],"skus":[]}
+        """)));
+    var target = service.probe(1L, "7001").orElseThrow();
+    var block = new DetailContent(1, null, null, "new content", null, 1);
+    when(weidian.saveItemDetail(eq(1L), any()))
+        .thenReturn(new WeidianBusinessApi.SaveItemDetailResponse("temp-id", null));
+
+    service.updateWithDetail(
+        target,
+        new ItemValues(target.name(), target.images(), target.price(), target.onSale(), List.of()),
+        List.of(block));
+
+    verify(weidian)
+        .saveItemDetail(
+            1L,
+            new WeidianBusinessApi.SaveItemDetailRequest(
+                List.of(
+                    new WeidianBusinessApi.SaveItemDetailBlock(
+                        1, null, null, "new content", null, 1))));
+    var update = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), update.capture());
+    assertThat(update.getValue().itemId()).isEqualTo(7001L);
+    assertThat(update.getValue().temporaryDetailId()).isEqualTo("temp-id");
   }
 
   @Test

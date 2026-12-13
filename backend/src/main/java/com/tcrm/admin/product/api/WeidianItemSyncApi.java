@@ -50,6 +50,15 @@ public interface WeidianItemSyncApi {
    */
   void update(RemoteItem current, ItemValues values);
 
+  /** Returns the ordered detail, or empty if Weidian did not return a usable list. */
+  Optional<List<DetailContent>> readDetail(RemoteItem current);
+
+  /** Saves the supplied detail and attaches it to this specific target item. */
+  void updateWithDetail(RemoteItem current, ItemValues values, List<DetailContent> detail);
+
+  record DetailContent(
+      Integer type, String url, String videoType, String text, String faceUrl, Integer position) {}
+
   /**
    * Calls {@code vdian.item.stock.update} 1.0 once with {@code type=set} for one item. Use it for
    * items without SKUs: {@code vdian.item.update} has no item-level stock field.

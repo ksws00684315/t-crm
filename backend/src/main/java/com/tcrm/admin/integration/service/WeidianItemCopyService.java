@@ -441,7 +441,7 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
     return msg.length() > 120 ? msg.substring(0, 120) : msg;
   }
 
-  private static List<SaveItemDetailBlock> toSaveBlocks(ItemDetailResponse detail) {
+  static List<SaveItemDetailBlock> toSaveBlocks(ItemDetailResponse detail) {
     if (detail == null || detail.detailContent() == null || detail.detailContent().isEmpty()) {
       return List.of();
     }

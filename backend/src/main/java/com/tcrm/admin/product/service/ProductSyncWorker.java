@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
@@ -36,6 +37,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -293,7 +295,7 @@ public class ProductSyncWorker implements ApplicationRunner {
           || ProductSyncTasks.terminal(copy.getStatus())) {
         continue;
       }
-      Outcome outcome = processCopy(task, product, copy);
+      Outcome outcome = processCopy(task, product, copy, source == null);
       if (outcome == Outcome.RETRY || outcome == Outcome.STOP) {
         return;
       }
@@ -342,7 +344,7 @@ public class ProductSyncWorker implements ApplicationRunner {
   }
 
   private Outcome processCopy(
-      ProductSyncTaskDO task, ProductDO product, ProductSyncTaskItemDO copy) {
+      ProductSyncTaskDO task, ProductDO product, ProductSyncTaskItemDO copy, boolean copyOnlyTask) {
     if (!claimItem(copy)) {
       // Backing off or owned by another worker: let the other due copies of this round proceed.
       return Outcome.OK;
@@ -359,7 +361,19 @@ public class ProductSyncWorker implements ApplicationRunner {
       // Read the revision right before the push, so an edit made while pushing stays behind.
       ProductSyncStateDO before = state(product.getId());
       Long pushedRevision = before == null ? null : before.getRevision();
-      String remark = pushCopy(product, remote);
+      List<DetailContent> detail =
+          before == null ? null : ProductSyncSnapshots.detail(before.getDetailSnapshot());
+      boolean detailOnly =
+          copyOnlyTask
+              && ProductSyncTasks.DETAIL_CHANGE.equals(task.getTriggerType())
+              && Objects.equals(task.getBasedOnRevision(), pushedRevision);
+      String remark;
+      if (detailOnly) {
+        pushDetailOnly(remote, detail);
+        remark = null;
+      } else {
+        remark = pushCopy(product, remote, detail);
+      }
       recordSuccess(copy, pushedRevision, null, remark);
       return Outcome.OK;
     } catch (RuntimeException e) {
@@ -391,11 +405,16 @@ public class ProductSyncWorker implements ApplicationRunner {
    * keyed is left untouched and named in the detail's remark; a Weidian refusal of an add or delete
    * fails the detail with a reason that says the structure needs manual work.
    */
-  private String pushCopy(ProductDO product, RemoteItem remote) {
+  private String pushCopy(ProductDO product, RemoteItem remote, List<DetailContent> detail) {
     List<ProductSkuDO> rows = skuRows(product.getId());
     // A read without a model list is not "the copy has no models": reconcile nothing (task 168).
     SkuPlan plan = skuPlan(rows, remote.skus());
-    weidian.update(remote, values(product, rows, plan.values()));
+    ItemValues values = values(product, rows, plan.values());
+    if (detailNeedsWrite(remote, detail)) {
+      weidian.updateWithDetail(remote, values, detail);
+    } else {
+      weidian.update(remote, values);
+    }
     for (SkuAddition addition : plan.additions()) {
       changeSku(() -> weidian.addSku(remote, addition));
     }
@@ -409,6 +428,24 @@ public class ProductSyncWorker implements ApplicationRunner {
       weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
     }
     return plan.remark();
+  }
+
+  private void pushDetailOnly(RemoteItem remote, List<DetailContent> detail) {
+    if (detail == null) {
+      throw new IllegalStateException("Source product detail is unavailable");
+    }
+    if (!detailNeedsWrite(remote, detail)) return;
+    if (remote.onSale() == null) {
+      throw new IllegalStateException("Copy sale status could not be read");
+    }
+    weidian.updateWithDetail(
+        remote,
+        new ItemValues(remote.name(), remote.images(), remote.price(), remote.onSale(), List.of()),
+        detail);
+  }
+
+  private boolean detailNeedsWrite(RemoteItem remote, List<DetailContent> detail) {
+    return detail != null && !detail.equals(weidian.readDetail(remote).orElse(null));
   }
 
   private ItemValues values(ProductDO product, List<ProductSkuDO> rows, List<SkuValue> skus) {
