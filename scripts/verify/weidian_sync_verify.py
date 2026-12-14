@@ -13,11 +13,15 @@ Safety:
 - The only source products it writes to are --item-no-sku and --item-with-sku.
   Every other item id (copies taken from the sync details) is read-only.
 - Each write is announced as ``WRITE item=<id> op=<...>`` before it is sent.
+- A write is marked as attempted before the request leaves: a timeout or a 5xx
+  still triggers the restore, because the backend may already have committed.
+- Every write step first makes sure the pre-write values of its products are
+  recorded. A missing snapshot is read once, read-only; a failed read refuses
+  the write instead of guessing.
 - --dry-run prints the plan of every step (HTTP method, path, body summary,
   SQL) and sends no request and opens no database connection.
-- A failed step stops the run unless --continue-on-fail is given. When writes
-  already happened and step 8 was selected, step 8 still runs to restore the
-  system-side values recorded in step 1.
+- A failed step stops the run; there is no continue-on-fail switch. When a
+  write was attempted, step 8 still runs to restore the system-side values.
 """
 
 import argparse
@@ -31,7 +35,8 @@ import unicodedata
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from urllib.parse import unquote
 
 STEP_TITLES = {
     1: "回查真实返回",
@@ -43,11 +48,22 @@ STEP_TITLES = {
     7: "调用量",
     8: "收尾恢复",
 }
-READ_STEPS = {1, 3, 6, 7}
 WRITE_STEPS = {2, 4, 5, 8}
 TERMINAL_TASK = {"completed", "partial_failed", "failed", "conflict"}
 TOKEN_HEADER_DEFAULT = "X-Admin-Token"
 STEP_ORDER = [1, 2, 3, 4, 5, 6, 7, 8]
+# Synchronised fields stored in crm_product_sync_state.remote_snapshot.
+SYNC_FIELDS = ["name", "images", "price", "stock", "status", "skus"]
+# Raw vdian.item.get fields ADR-041 §9 row 3 asks about; only the log names them.
+LOG_FIELDS = [
+    "crossedPrice",
+    "weight",
+    "skus",
+    "attrList",
+    "cate_ids",
+    "itemDeliveryDTOs",
+    "itemTemplateInfo",
+]
 # ADR-041 §9 row 1 asks whether these non-synchronised fields survive an update.
 NON_SYNC_FIELDS = [
     ("crossedPrice", "划线价"),
@@ -73,6 +89,15 @@ def iso(value):
     return value.isoformat(timespec="seconds")
 
 
+def parse_time(value):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
 def money(value):
     """Normalise a money value to two decimals without float rounding."""
     if value is None:
@@ -95,17 +120,31 @@ def same_rate(left, right):
 
 
 def psql_target(dsn):
-    """Split the password out of a postgresql:// DSN for psql (kept in PGPASSWORD)."""
+    """Build a psql target without the password (kept in PGPASSWORD).
+
+    Only a standard libpq URI is accepted: a key=value DSN can carry a password
+    that cannot be moved out of the process arguments, so it is refused.
+    """
     match = re.match(
-        r"^(?P<head>[A-Za-z0-9+]+://)(?P<user>[^:/@]*):(?P<password>[^@/]*)@(?P<rest>.+)$", dsn
+        r"^(?P<head>postgres(?:ql)?://)"
+        r"(?:(?P<user>[^:/@]*)(?::(?P<password>[^@/]*))?@)?"
+        r"(?P<rest>[^/]+/.+)$",
+        dsn,
     )
     if not match:
-        return dsn, dict(os.environ), dsn
-    user, password, rest = match.group("user"), match.group("password"), match.group("rest")
-    head = match.group("head")
+        raise VerifyError(
+            "--dsn 只接受标准 URI（postgresql://user:password@host:port/db）；"
+            "key=value 写法无法把密码移出 argv，拒绝执行"
+        )
+    head = "postgresql://" if match.group("head").startswith("postgresql") else "postgres://"
+    user = match.group("user")
+    rest = match.group("rest")
     env = dict(os.environ)
-    env["PGPASSWORD"] = password
-    target = f"{head}{user}@{rest}"
+    password = match.group("password")
+    if password is not None:
+        env["PGPASSWORD"] = unquote(password)
+    target = f"{head}{unquote(user) + '@' if user else ''}{rest}"
+    # target never contains a password, so it is safe as argv and as the report line.
     return target, env, target
 
 
@@ -197,6 +236,8 @@ class Api:
             ) from exc
         except urllib.error.URLError as exc:
             raise VerifyError(f"{method} {path} 连接失败：{exc.reason}") from exc
+        except TimeoutError as exc:
+            raise VerifyError(f"{method} {path} 超时（120s）：{exc}") from exc
         if not raw.strip():
             return None
         try:
@@ -282,6 +323,8 @@ class Runner:
         self.item_list = [args.item_no_sku, args.item_with_sku]
         self.read_only_items = set(args.copy_of_no_sku)
         self.applied = False
+        self.applied_items = set()
+        self.first_write_at = None
         self.recorded_steps = set()
         self.refresh_calls = 0
         self.started_at = utcnow()
@@ -291,9 +334,6 @@ class Runner:
         if item not in self.item_list:
             raise VerifyError(f"拒绝写非指定商品 item={item}")
         print(f"WRITE item={item} op={op}")
-
-    def source_item(self, with_sku):
-        return self.args.item_with_sku if with_sku else self.args.item_no_sku
 
     def pid_of(self, item):
         if item not in self.pid:
@@ -356,6 +396,28 @@ class Runner:
             task=task_id,
         )
 
+    def active_task(self, product_id):
+        return self.db.one(
+            "select coalesce(json_agg(t), '[]')::text from ("
+            " select id, status from crm_product_sync_task"
+            "  where product_id = :product and status in ('pending', 'processing')"
+            "  order by id limit 1) t",
+            product=product_id,
+        )
+
+    def wait_active_tasks_finish(self, product_id, label):
+        deadline = time.monotonic() + self.args.wait_seconds
+        while True:
+            active = self.active_task(product_id)
+            if not active:
+                return
+            if time.monotonic() > deadline:
+                raise VerifyError(
+                    f"{label} 前有未结束的同步任务（task={active.get('id')} "
+                    f"status={active.get('status')}），等待 {self.args.wait_seconds}s 后放弃"
+                )
+            time.sleep(5)
+
     def wait_task(self, product_id, since_id, label):
         deadline = time.monotonic() + self.args.wait_seconds
         while True:
@@ -403,9 +465,18 @@ class Runner:
             "syncStatus": detail.get("syncStatus"),
         }
 
-    def require_originals(self, item):
-        if item not in self.originals:
-            raise VerifyError(f"第 1 步没有记录商品 {item} 的原值，请把 --steps 加上 1")
+    def remember_original(self, item, detail, source):
+        original = self.original_from(detail)
+        original["source"] = source
+        self.originals[item] = original
+
+    def ensure_originals(self, item):
+        """A write step must know the pre-write values; a failed read refuses the write."""
+        if item in self.originals:
+            return
+        detail = self.get_detail(self.pid_of(item))
+        self.remember_original(item, detail, "写前只读补记")
+        print(f"[前置] item={item} 没有原值快照，已只读补记当前值（失败恢复用）")
 
     def edit_body(self, detail, **overrides):
         # category and rate are written unconditionally by the edit endpoint, so they are
@@ -435,19 +506,26 @@ class Runner:
             body["rate"] = overrides["rate"]
         return body
 
+    def mark_write_started(self, item):
+        # Marked before the request leaves: a timeout or a 5xx may still have committed it.
+        self.applied = True
+        self.applied_items.add(item)
+        if self.first_write_at is None:
+            self.first_write_at = utcnow()
+
     def send_edit(self, item, detail, label, **overrides):
         self.guard_write(item, f"PUT /admin-api/product/products/{detail['id']} {label}")
         body = self.edit_body(detail, **overrides)
+        self.mark_write_started(item)
         self.api.put(f"/admin-api/product/products/{detail['id']}", body)
-        self.applied = True
         return body
 
     def send_status(self, item, detail, status):
         self.guard_write(
             item, f"PUT /admin-api/product/products/{detail['id']}/status status={status}"
         )
+        self.mark_write_started(item)
         self.api.put(f"/admin-api/product/products/{detail['id']}/status", {"status": status})
-        self.applied = True
 
     def snapshot_gaps(self, snapshot, keys):
         present = [key for key in keys if key in snapshot]
@@ -552,18 +630,77 @@ class Runner:
         except OSError as exc:
             raise VerifyError(f"读不到后端日志 {path}：{exc}") from exc
 
-    def read_log_field_names(self, item):
+    def log_line(self, item):
         pattern = f"Weidian vdian.item.get item={item} "
         found = None
         for line in self.log_lines():
             if pattern in line:
                 found = line.rstrip("\n")
+        return found
+
+    def read_log_field_names(self, item):
+        found = self.log_line(item)
         if not found:
             return None
         match = re.search(r"fields=(\[.*?\])\s+skus=", found)
         if not match:
             return None
-        return [token.strip().strip("'\"") for token in match.group(1).strip("[]").split(",") if token.strip()]
+        return [
+            token.strip().strip("'\"")
+            for token in match.group(1).strip("[]").split(",")
+            if token.strip()
+        ]
+
+    @staticmethod
+    def split_list_entries(text):
+        """Split '[a, [b, c]]' style entries of one Java list at the top level."""
+        entries, depth, current = [], 0, []
+        for char in text:
+            if char == "[":
+                depth += 1
+                current.append(char)
+            elif char == "]":
+                if depth == 0:
+                    break
+                depth -= 1
+                current.append(char)
+            elif char == "," and depth == 0:
+                entries.append("".join(current))
+                current = []
+            else:
+                current.append(char)
+        if current:
+            entries.append("".join(current))
+        return entries
+
+    def read_log_skus(self, item):
+        """Parse ``skus=[900:[1, 2], ...]`` of the last vdian.item.get log line."""
+        found = self.log_line(item)
+        if not found:
+            return None
+        marker = "skus=["
+        index = found.find(marker)
+        if index < 0:
+            return None
+        text = found[index + len(marker) :]
+        skus = []
+        for entry in self.split_list_entries(text):
+            entry = entry.strip()
+            if not entry:
+                continue
+            if ":" not in entry:
+                skus.append({"id": None, "attrIds": None})
+                continue
+            sku_id, attr_ids = entry.split(":", 1)
+            sku_id = sku_id.strip()
+            attr_ids = attr_ids.strip()
+            skus.append(
+                {
+                    "id": sku_id if sku_id.isdigit() else None,
+                    "attrIds": None if attr_ids in ("", "?") else attr_ids,
+                }
+            )
+        return skus
 
     def update_request_log_line(self):
         found = None
@@ -632,6 +769,24 @@ class Runner:
             self.pid[item] = by_item[item]["id"]
         print("系统 ID：" + " ".join(f"{item} -> {self.pid[item]}" for item in self.item_list))
 
+    def write_items_for(self, step):
+        if step == 2:
+            return [self.args.item_no_sku]
+        if step in (4, 5):
+            return list(self.item_list)
+        return []
+
+    def prepare_write(self, step):
+        for item in self.write_items_for(step):
+            self.ensure_originals(item)
+
+    def fail_step(self, step, message):
+        self.recorded_steps.add(step)
+        self.results.append(
+            self.result(step, self.expected_of(step), f"失败：{message}", "FAIL", [message])
+        )
+        print(f"第 {step} 步失败：{message}")
+
     def execute(self):
         stopped_at = None
         for step in STEP_ORDER:
@@ -644,26 +799,30 @@ class Runner:
                 self.mark_skip(step, "未执行", f"第 {stopped_at} 步失败后停止")
                 continue
             if step in WRITE_STEPS:
-                print(f"[第 {step} 步] 写入步骤：只对 {', '.join(self.item_list)} 操作")
+                scope = self.write_items_for(step) or list(self.item_list)
+                print(f"[第 {step} 步] 写入步骤：只对 {', '.join(scope)} 操作")
             try:
+                self.prepare_write(step)
                 self.run_step(step)
             except VerifyError as exc:
-                self.recorded_steps.add(step)
-                self.results.append(
-                    self.result(step, self.expected_of(step), f"失败：{exc}", "FAIL", [str(exc)])
-                )
-                print(f"第 {step} 步失败：{exc}")
-                if not self.args.continue_on_fail:
+                self.fail_step(step, f"第 {step} 步：{exc}")
+                if stopped_at is None:
+                    stopped_at = step
+                    self.auto_restore(step)
+            except Exception as exc:  # a step must never end the run with a traceback
+                self.fail_step(step, f"第 {step} 步内部错误 {type(exc).__name__}：{exc}")
+                if stopped_at is None:
                     stopped_at = step
                     self.auto_restore(step)
         return self.finish(stopped_at)
 
     def auto_restore(self, failed_step):
-        if failed_step == 8 or not self.applied or 8 not in self.steps:
+        if failed_step == 8 or not self.applied:
             return
         if not self.originals:
+            print("警告：已尝试写入但没有原值快照，无法自动恢复；请人工核对两个测试商品")
             return
-        print("检测到已经写入过测试商品，自动执行第 8 步恢复系统侧原值")
+        print("检测到已经尝试过写入，自动执行第 8 步恢复系统侧原值")
         self.recorded_steps.discard(8)
         try:
             self.run_step(8)
@@ -671,6 +830,13 @@ class Runner:
             self.recorded_steps.add(8)
             self.results.append(
                 self.result(8, self.expected_of(8), f"自动恢复失败：{exc}", "FAIL", [str(exc)])
+            )
+        except Exception as exc:
+            self.recorded_steps.add(8)
+            self.results.append(
+                self.result(
+                    8, self.expected_of(8), f"自动恢复内部错误 {type(exc).__name__}：{exc}", "FAIL", [str(exc)]
+                )
             )
 
     def run_step(self, step):
@@ -699,20 +865,21 @@ class Runner:
 
     def expected_of(self, step):
         return {
-            1: "回查成功，快照含同步字段，系统字段与快照一致，日志字段齐全",
+            1: "回查成功，快照含字段且每个型号有 skuId，系统字段与快照一致；缺字段或缺日志即未确认",
             2: "只改名称后同步成功，系统其它字段不变，非同步字段清单给出",
-            3: "回查与回传的店铺属性参数名一致",
+            3: "店铺属性参数名只能给线索；往返一致要有证据，否则未确认",
             4: "下架再上架各同步成功，系统状态与任务明细一致",
-            5: "改库存/型号价格与库存后源商品与副本明细均成功",
-            6: "收件箱记录列全，能判断连续保存与回声",
-            7: "本轮调用量可推导，频次上限有证据或未确认",
-            8: "第 2/4/5 步改过的系统字段恢复为原值",
+            5: "系统侧改库存与型号价格/库存成功；微店侧型号结构与副本 skuId 需人工/第二轮",
+            6: "连续保存只处理一次、回声不建任务两条判据都有证据",
+            7: "写调用、回查调用与脚本自身请求分开计数并合计",
+            8: "第 2/4/5 步改过的系统字段（含 images）恢复为原值",
         }[step]
 
     # ---------------------------------------------------------------- step 1
     def step1(self):
         evidence = []
         failures = []
+        unverified = []
         for item in self.item_list:
             product_id = self.pid_of(item)
             since = self.latest_task_id(product_id)
@@ -730,33 +897,78 @@ class Runner:
             if not row:
                 raise VerifyError(f"回查后找不到 item={item} 的源商品")
             detail = self.get_detail(product_id)
-            self.originals[item] = self.original_from(detail)
+            self.remember_original(item, detail, "第 1 步回查后")
             snapshot = row.get("remote_snapshot") or {}
-            present, missing = self.snapshot_gaps(
-                snapshot, ["name", "images", "price", "stock", "status", "skus"]
-            )
-            compared, all_checks = self.compare_system_vs_snapshot(row, self.sku_rows(product_id))
+            sku_rows = self.sku_rows(product_id)
+            present, missing = self.snapshot_gaps(snapshot, SYNC_FIELDS)
+            compared, all_checks = self.compare_system_vs_snapshot(row, sku_rows)
             bad = [check for check in compared if not check[3]]
             if bad:
                 failures.append(f"item={item} 系统字段与快照不一致：{bad}")
+            if not snapshot:
+                failures.append(f"item={item} 回查后 remote_snapshot 为空，无法形成基线")
             log_fields = self.read_log_field_names(item)
+            log_skus = self.read_log_skus(item)
             if log_fields is None:
-                log_note = "未提供 --backend-log，无法回答第 3 行（字段名日志）"
-            else:
-                wanted = [
-                    "crossedPrice",
-                    "weight",
-                    "skus",
-                    "attrList",
-                    "cate_ids",
-                    "itemDeliveryDTOs",
-                    "itemTemplateInfo",
-                ]
-                found = [name for name in wanted if name in log_fields]
-                absent = [name for name in wanted if name not in log_fields]
-                log_note = (
-                    f"回查日志字段：有 {found}；缺 {absent}；全部字段 {log_fields}"
+                log_note = "未提供 --backend-log：字段名与型号 id 未核对"
+                unverified.append(
+                    f"item={item} 没有回查日志（--backend-log），§9 第 3 行的字段与型号 id 未核对"
                 )
+            else:
+                found = [name for name in LOG_FIELDS if name in log_fields]
+                absent = [name for name in LOG_FIELDS if name not in log_fields]
+                log_note = f"回查日志字段：有 {found}；缺 {absent}；全部字段 {log_fields}"
+                if absent:
+                    unverified.append(
+                        f"item={item} 微店回查未返回 {absent}（第 3 行：读不到，不能回传）"
+                    )
+                for key in ("name", "images", "price", "status"):
+                    if key in log_fields and key not in snapshot:
+                        failures.append(
+                            f"item={item} 回查日志含 {key}，但 remote_snapshot 没有该字段"
+                        )
+                if "stock" in log_fields and not sku_rows and "stock" not in snapshot:
+                    failures.append(
+                        f"item={item} 回查日志含 stock，但无型号商品的快照没有 stock"
+                    )
+                if "skus" in log_fields and "skus" not in snapshot:
+                    failures.append(
+                        f"item={item} 回查日志含 skus，但 remote_snapshot 没有 skus"
+                    )
+                if "skus" in log_fields and log_skus is None:
+                    unverified.append(
+                        f"item={item} 回查日志里的 skus 无法解析，型号 skuId/attrIds 未核对"
+                    )
+            if log_skus is None:
+                if sku_rows:
+                    unverified.append(
+                        f"item={item} 有 {len(sku_rows)} 个系统型号，但没有日志，型号 skuId/attrIds 未核对"
+                    )
+            else:
+                if any(entry["id"] is None for entry in log_skus):
+                    failures.append(f"item={item} 回查日志里有型号没有 skuId：{log_skus}")
+                if len(log_skus) != len(sku_rows):
+                    failures.append(
+                        f"item={item} 日志型号数 {len(log_skus)} 与系统型号行 {len(sku_rows)} 不一致"
+                    )
+                if "skus" in snapshot and len(snapshot.get("skus") or []) != len(log_skus):
+                    failures.append(
+                        f"item={item} 快照型号数 {len(snapshot.get('skus') or [])} "
+                        f"与日志型号数 {len(log_skus)} 不一致"
+                    )
+                evidence.append(
+                    f"  item={item} 型号 skuId:attrIds = "
+                    + (
+                        " ".join(
+                            f"{entry['id']}:{entry['attrIds']}" for entry in log_skus
+                        )
+                        or "无"
+                    )
+                )
+            if log_fields is not None and not sku_rows and "stock" not in log_fields:
+                unverified.append(f"item={item} 微店回查未返回 stock（无型号商品的库存读不到）")
+            if log_fields is None and not sku_rows and "stock" not in snapshot:
+                unverified.append(f"item={item} 无型号商品的快照没有 stock")
             if task and task.get("status") != "completed":
                 failures.append(f"item={item} 回查后的推送任务状态 {task.get('status')}")
             evidence.append(
@@ -786,10 +998,20 @@ class Runner:
             )
         if failures:
             raise VerifyError("；".join(failures))
+        if unverified:
+            evidence.append("未确认原因：" + "；".join(unverified))
+            self.record(
+                1,
+                self.expected_of(1),
+                "快照与系统字段一致，但存在未确认项（见证据）：缺字段或没有日志证据",
+                "UNVERIFIED",
+                evidence,
+            )
+            return
         self.record(
             1,
             self.expected_of(1),
-            f"两个商品回查任务完成，快照与系统字段一致；日志字段{'已核对' if self.args.backend_log else '未核对'}",
+            "两个商品回查任务完成，快照与系统字段一致，日志字段与型号 skuId 齐全",
             "PASS",
             evidence,
         )
@@ -797,7 +1019,6 @@ class Runner:
     # ---------------------------------------------------------------- step 2
     def step2(self):
         item = self.args.item_no_sku
-        self.require_originals(item)
         original = self.originals[item]
         product_id = self.pid_of(item)
         detail = self.get_detail(product_id)
@@ -869,7 +1090,7 @@ class Runner:
             self.record(
                 3,
                 self.expected_of(3),
-                "没有回查日志（--backend-log），无法判断店铺属性参数名；需第二轮验证",
+                "没有回查日志（--backend-log），店铺属性参数名未确认；需人工或第二轮验证",
                 "UNVERIFIED",
                 ["未提供 --backend-log 或日志里没有 item={} 的回查行".format(item)],
             )
@@ -886,21 +1107,31 @@ class Runner:
                     sent_name = candidate
         evidence.append(f"回查字段含店铺属性：{read_name or '无'}")
         evidence.append(
-            "回传请求体日志：" + ("有 vdian.item.update 行" if update_line else "没有（后端不记录请求体）")
+            "回传请求体日志："
+            + ("有 vdian.item.update 行" if update_line else "没有（后端不记录请求体）")
             + (f"，参数名 {sent_name}" if sent_name else "")
         )
-        if not read_name or not sent_name:
-            self.record(
-                3,
-                self.expected_of(3),
-                "回查或回传缺店铺属性证据，分不清原因；需第二轮验证",
-                "UNVERIFIED",
-                evidence,
+        if read_name and sent_name and read_name != sent_name:
+            raise VerifyError(
+                f"item={item} 回查参数名 {read_name} 与回传参数名 {sent_name} 不一致"
             )
-            return
-        if read_name != sent_name:
-            raise VerifyError(f"回查参数名 {read_name} 与回传参数名 {sent_name} 不一致")
-        self.record(3, self.expected_of(3), f"回查与回传都用 {read_name}", "PASS", evidence)
+        if not read_name:
+            evidence.append("回查没有店铺属性字段：读不到，也就无法判断回传是否生效")
+        if not sent_name:
+            evidence.append("没有回传请求体证据：后端不记录请求体，脚本无法证明往返一致")
+        evidence.append(
+            "结论边界：参数名不能证明值往返一致；快照不含店铺属性，"
+            "需人工在微店后台核对这两个测试商品的店铺属性是否保留，必要时第二轮验证"
+        )
+        self.record(
+            3,
+            self.expected_of(3),
+            "参数名证据"
+            + (f"（回查={read_name or '无'}，回传={sent_name or '无'}）" if read_name or sent_name else "缺失")
+            + "不能证明往返一致；需人工/第二轮，未确认",
+            "UNVERIFIED",
+            evidence,
+        )
 
     # ---------------------------------------------------------------- step 4
     def step4(self):
@@ -909,6 +1140,10 @@ class Runner:
             product_id = self.pid_of(item)
             detail = self.get_detail(product_id)
             current = detail.get("status")
+            if current not in (0, 1):
+                raise VerifyError(
+                    f"item={item} 系统状态是 {current}，不是 0/1；先运行第 1 步刷新再试"
+                )
             plan = [0, 1] if current == 1 else [1, 0]
             for status in plan:
                 since = self.latest_task_id(product_id)
@@ -933,15 +1168,15 @@ class Runner:
     # ---------------------------------------------------------------- step 5
     def step5(self):
         evidence = []
+        unverified = []
         item = self.args.item_no_sku
-        self.require_originals(item)
         product_id = self.pid_of(item)
         detail = self.get_detail(product_id)
         if detail.get("skus"):
             raise VerifyError(f"item={item} 已有型号，与「无型号测试商品」不符")
         base_stock = detail.get("stock")
         if base_stock is None:
-            raise VerifyError(f"item={item} 系统库存为空，先做第 1 步刷新")
+            raise VerifyError(f"item={item} 系统库存为空；先运行第 1 步刷新再试第 5 步")
         new_stock = int(base_stock) + 1
         since = self.latest_task_id(product_id)
         self.send_edit(item, detail, f"库存 {base_stock} -> {new_stock}", stock=new_stock)
@@ -971,15 +1206,26 @@ class Runner:
                 raise VerifyError("副本明细缺少 --copy-of-no-sku 指定的商品")
 
         item = self.args.item_with_sku
-        self.require_originals(item)
         product_id = self.pid_of(item)
         detail = self.get_detail(product_id)
         skus = detail.get("skus") or []
         if not skus:
             raise VerifyError(f"item={item} 没有型号，与「有型号测试商品」不符")
+        for sku in skus:
+            if sku.get("price") is None or sku.get("stock") is None:
+                raise VerifyError(
+                    f"item={item} 型号 id={sku.get('id')} 的价格或库存为空"
+                    f"（price={sku.get('price')} stock={sku.get('stock')}）；"
+                    "先运行第 1 步刷新，仍为空则按缺陷记录"
+                )
         target = skus[0]
-        new_price = money(Decimal(str(target["price"])) + Decimal("0.01"))
-        sku_new_stock = int(target.get("stock") or 0) + 1
+        try:
+            new_price = money(Decimal(str(target["price"])) + Decimal("0.01"))
+        except InvalidOperation as exc:
+            raise VerifyError(
+                f"item={item} 型号 id={target.get('id')} 的价格无法解析：{target.get('price')!r}"
+            ) from exc
+        sku_new_stock = int(target["stock"]) + 1
         edited = []
         for sku in skus:
             price = new_price if sku["id"] == target["id"] else sku["price"]
@@ -1021,11 +1267,41 @@ class Runner:
             }
         )
         evidence.append(f"  副本明细：{copy_ids}")
+        log_skus = self.read_log_skus(item)
+        if log_skus:
+            if any(entry["id"] is None for entry in log_skus):
+                raise VerifyError(
+                    f"item={item} 回查日志里有型号没有 skuId：{log_skus}；"
+                    "ADR-041 §9 第 4 行无法确认"
+                )
+            evidence.append(
+                "  源商品型号 skuId:attrIds = "
+                + " ".join(f"{entry['id']}:{entry['attrIds']}" for entry in log_skus)
+            )
+        else:
+            unverified.append(
+                f"item={item} 源商品型号 skuId/attrIds 未核对（缺 --backend-log 或日志行）"
+            )
+        remarks = [
+            line for line in self.item_evidence(items) if "remark=" in line or "error=" in line
+        ]
+        if remarks:
+            evidence.append("  明细备注/失败原因：" + " | ".join(remarks))
+            unverified.append("明细备注或失败原因里有型号相关说明，需人工判读")
+        evidence.append(
+            "  微店侧型号结构（需人工在微店后台操作，脚本不做）：给源商品新增一个型号，"
+            "等同步后在系统内改价触发推送，确认副本出现该型号；再删一个型号，确认副本也没有"
+        )
+        unverified.append(
+            "副本侧每个型号的 skuId/attrIds 不在任务明细或日志里，无法由脚本证明；"
+            "需人工在微店后台核对或第二轮验证"
+        )
+        evidence.append("未确认原因：" + "；".join(unverified))
         self.record(
             5,
             self.expected_of(5),
-            "无型号改库存、有型号改价格与库存，源商品与副本明细全部成功",
-            "PASS",
+            "系统侧通过；微店侧型号结构与副本 skuId 需人工/第二轮，未确认",
+            "UNVERIFIED",
             evidence,
         )
 
@@ -1064,33 +1340,92 @@ class Runner:
                 f"reason={row.get('result_reason')} task={row.get('task_id')} "
                 f"received={row.get('received_at')}"
             )
-        superseded = [row for row in rows if row.get("result_reason") == "SUPERSEDED"]
-        ignored = [row for row in rows if row.get("status") == "ignored"]
-        with_task = [row for row in rows if row.get("task_id")]
-        evidence.append(
-            f"合计 {len(rows)} 条，ignored {len(ignored)} 条，SUPERSEDED {len(superseded)} 条，"
-            f"产生任务的 {len(with_task)} 条"
+        evidence.append(f"合计 {len(rows)} 条")
+        unverified = []
+        dedupe_ok = []
+        for item in self.item_list:
+            item_rows = [row for row in rows if str(row.get("item_id")) == str(item)]
+            edits = [row for row in item_rows if row.get("change_type") == 2]
+            superseded = [row for row in edits if row.get("result_reason") == "SUPERSEDED"]
+            done = [row for row in edits if row.get("status") == "done"]
+            if len(edits) < 2:
+                unverified.append(
+                    f"item={item} 编辑推送只有 {len(edits)} 条，无法证明连续三次保存只处理一次"
+                )
+                continue
+            if superseded and len(done) <= 1:
+                dedupe_ok.append(item)
+                evidence.append(
+                    f"item={item} 编辑消息 {len(edits)} 条，SUPERSEDED {len(superseded)} 条，"
+                    f"done {len(done)} 条：「连续保存只处理一次」成立"
+                )
+            else:
+                unverified.append(
+                    f"item={item} 编辑消息 {len(edits)} 条，SUPERSEDED {len(superseded)} 条，"
+                    f"done {len(done)} 条，未达到判据"
+                )
+        echo_tasks = self.db.rows(
+            "select coalesce(json_agg(t), '[]')::text from ("
+            " select id, trigger_type, status, create_time"
+            "   from crm_product_sync_task"
+            "  where trigger_type = 'WEIDIAN_CHANGE' and create_time >= :'since'"
+            "    and product_id in (:p1, :p2)"
+            "  order by id) t",
+            since=self.started_at.isoformat(timespec="seconds"),
+            p1=self.pid[self.args.item_no_sku],
+            p2=self.pid[self.args.item_with_sku],
         )
         evidence.append(
-            "判断依据：连续保存只处理一次 → 同一商品的多条消息里出现 SUPERSEDED；"
-            "系统自身写入不建新任务 → 本轮写入时段没有产生 WEIDIAN_CHANGE 任务"
+            "SQL   crm_product_sync_task 中 trigger_type = 'WEIDIAN_CHANGE' 的本轮任务数："
+            f"{len(echo_tasks)}（审查意见里的 kind 就是这一列）"
         )
+        echo_ok = False
+        if self.first_write_at is None:
+            unverified.append("本次运行没有写操作，无法判断系统自身写入是否引起推送")
+        else:
+            window_rows = [
+                row
+                for row in rows
+                if parse_time(row.get("received_at")) is not None
+                and parse_time(row.get("received_at")) >= self.first_write_at
+            ]
+            if not window_rows:
+                unverified.append("写入时段没有收到推送消息，回声未确认")
+            elif echo_tasks:
+                unverified.append(
+                    f"写入时段有 {len(echo_tasks)} 个 WEIDIAN_CHANGE 任务，"
+                    "需人工区分是系统回声还是微店侧人工修改"
+                )
+            else:
+                echo_ok = True
+                evidence.append(
+                    f"写入时段收到 {len(window_rows)} 条推送，"
+                    "但没有新的 WEIDIAN_CHANGE 任务：「系统自身写入不建新任务」成立"
+                )
+        if unverified:
+            evidence.append("未确认原因：" + "；".join(unverified))
+        if dedupe_ok and echo_ok and not unverified:
+            self.record(
+                6,
+                self.expected_of(6),
+                "连续保存只处理一次与回声不建任务两条判据均成立",
+                "PASS",
+                evidence,
+            )
+            return
         self.record(
             6,
             self.expected_of(6),
-            f"收件箱 {len(rows)} 条，SUPERSEDED {len(superseded)} 条；"
-            "「三次连续保存」与「回声不建任务」按上方证据判读",
-            "PASS",
+            "收件箱有记录，但「连续保存只处理一次」或「回声不建任务」证据不足，未确认",
+            "UNVERIFIED",
             evidence,
         )
 
     # ---------------------------------------------------------------- step 7
     def step7(self):
         evidence = []
-        scripted = len(self.api.log)
-        evidence.append(f"脚本发起的接口请求 {scripted} 次（含管理端登录）：{self.api.log}")
-        total_weidian = 0
-        task_attempts = 0
+        script_calls = len(self.api.log)
+        write_calls = 0
         rate_limited = []
         for item in self.item_list:
             product_id = self.pid_of(item)
@@ -1111,13 +1446,13 @@ class Runner:
                 since=self.started_at.isoformat(timespec="seconds"),
             )
             for task in tasks:
-                # attempts counts every Weidian call the detail made, failures and re-tries included.
-                pushes = int(task.get("attempts") or 0)
-                task_attempts += pushes
+                # attempts counts every Weidian call the detail made, re-tries included.
+                attempts = int(task.get("attempts") or 0)
+                write_calls += attempts
                 evidence.append(
                     f"item={item} task={task.get('id')} trigger={task.get('trigger_type')} "
                     f"status={task.get('status')} 明细={task.get('items')} "
-                    f"成功={task.get('ok')} 尝试合计={task.get('attempts')}"
+                    f"成功={task.get('ok')} 写调用（尝试合计）={attempts}"
                 )
                 errors = task.get("errors") or ""
                 if "10004" in errors or "10005" in errors:
@@ -1132,13 +1467,19 @@ class Runner:
             since=self.started_at.isoformat(timespec="seconds"),
         )
         processed_pushes = int((inbox or {}).get("processed") or 0)
-        total_weidian = task_attempts + self.refresh_calls + processed_pushes
+        read_calls = self.refresh_calls + processed_pushes
+        total_weidian = write_calls + read_calls
         evidence.append(
-            f"明细尝试合计 {task_attempts} 次；本轮回查 {self.refresh_calls} 次；"
-            f"本轮收件箱已处理 {processed_pushes} 条"
+            "口径：写调用 = crm_product_sync_task_item.attempts 合计，每次明细尝试算一次微店请求"
+            "（推送前是否另有一次回查无法从明细区分，所以这是上限）；"
         )
         evidence.append(
-            f"本轮微店调用合计约 {total_weidian} 次；"
+            f"口径：回查调用 = 本次「从微店刷新」{self.refresh_calls} 次 + 已处理推送 "
+            f"{processed_pushes} 条各一次回查；脚本自身发出的管理端请求 {script_calls} 次，"
+            "不是微店调用，单列不计入合计"
+        )
+        evidence.append(
+            f"写调用 {write_calls} + 回查调用 {read_calls} = 微店调用合计约 {total_weidian} 次；"
             "ADR-041 估算一轮约为「副本数 × 2 + 3」"
         )
         if rate_limited:
@@ -1146,8 +1487,11 @@ class Runner:
             actual = "发现 10004/10005 频次上限证据"
         else:
             evidence.append("没有 10004/10005；上限记为「未确认」")
-            actual = f"推送尝试 {total_weidian} 次，未出现频次上限"
-        self.record(7, self.expected_of(7), actual, "PASS", evidence)
+            actual = f"写调用 {write_calls} + 回查 {read_calls} 约 {total_weidian} 次，未出现频次上限"
+        status = "PASS" if total_weidian else "UNVERIFIED"
+        if not total_weidian:
+            evidence.append("本轮没有可计数的调用记录，调用量未确认")
+        self.record(7, self.expected_of(7), actual, status, evidence)
 
     # ---------------------------------------------------------------- step 8
     def step8(self):
@@ -1156,20 +1500,28 @@ class Runner:
             self.record(
                 8,
                 self.expected_of(8),
-                "本次运行没有第 1 步的原值，无法恢复",
+                "本次运行没有原值快照，无需恢复",
                 "SKIP",
-                ["请先运行 --steps 1,2,4,5,8"],
+                ["没有第 1 步或写前只读补记的原值"],
             )
             return
+        unverified = []
         for item in self.item_list:
             product_id = self.pid_of(item)
-            original = self.originals[item]
+            original = self.originals.get(item)
+            if original is None:
+                if item in self.applied_items:
+                    unverified.append(f"item={item} 已尝试写入但没有原值快照，无法恢复；需人工")
+                continue
+            self.wait_active_tasks_finish(product_id, f"恢复 item={item}")
             detail = self.get_detail(product_id)
             changes = []
             if detail.get("name") != original["name"]:
                 changes.append(f"name {detail.get('name')} -> {original['name']}")
             if list(detail.get("images") or []) != list(original["images"]):
-                changes.append("images 恢复为原列表")
+                changes.append(
+                    f"images {len(detail.get('images') or [])} 张 -> 原 {len(original['images'])} 张"
+                )
             if not same_money(detail.get("price"), original["price"]):
                 changes.append(f"price {detail.get('price')} -> {original['price']}")
             if (detail.get("category") or None) != (original["category"] or None):
@@ -1179,21 +1531,47 @@ class Runner:
             if not original["skus"] and detail.get("stock") != original["stock"]:
                 changes.append(f"stock {detail.get('stock')} -> {original['stock']}")
             current_skus = {sku["id"]: sku for sku in (detail.get("skus") or [])}
+            original_by_id = {sku["id"]: sku for sku in original["skus"]}
+            missing_models = [
+                sku_id for sku_id in original_by_id if sku_id not in current_skus
+            ]
+            extra_models = [
+                sku_id for sku_id in current_skus if sku_id not in original_by_id
+            ]
+            if missing_models:
+                unverified.append(
+                    f"item={item} 型号 {missing_models} 已不在系统里（微店侧删除），结构恢复需人工"
+                )
+            if extra_models:
+                unverified.append(
+                    f"item={item} 新增型号 {extra_models}（微店侧新增），保留当前价格/库存，"
+                    "结构属微店侧变更"
+                )
+            restores = []
             sku_changed = False
-            for sku in original["skus"]:
-                current = current_skus.get(sku["id"])
-                if current is None:
-                    raise VerifyError(f"item={item} 型号 {sku['id']} 已不存在，无法恢复")
-                if not same_money(current.get("price"), sku["price"]) or current.get("stock") != sku["stock"]:
-                    sku_changed = True
+            for sku_id, current in current_skus.items():
+                wanted = original_by_id.get(sku_id)
+                if wanted is None:
+                    restores.append(
+                        {"id": sku_id, "price": current["price"], "stock": current["stock"]}
+                    )
+                else:
+                    restores.append(
+                        {"id": sku_id, "price": wanted["price"], "stock": wanted["stock"]}
+                    )
+                    if not same_money(current.get("price"), wanted["price"]) or current.get(
+                        "stock"
+                    ) != wanted["stock"]:
+                        sku_changed = True
             if sku_changed:
                 changes.append("skus 价格/库存恢复为原值")
-            if changes:
-                restores = []
-                for sku in original["skus"]:
-                    restores.append(
-                        {"id": sku["id"], "price": sku["price"], "stock": sku["stock"]}
-                    )
+            can_edit = bool(detail.get("skus")) or not original["skus"]
+            if changes and not can_edit:
+                unverified.append(
+                    f"item={item} 系统里已没有型号，编辑接口要求无型号商品有库存，"
+                    "无法恢复；需人工"
+                )
+            if changes and can_edit:
                 overrides = {
                     "name": original["name"],
                     "category": original["category"],
@@ -1202,10 +1580,12 @@ class Runner:
                     "price": original["price"],
                     "skus": restores,
                 }
-                if not original["skus"]:
+                if not detail.get("skus"):
                     overrides["stock"] = original["stock"]
                 since = self.latest_task_id(product_id)
-                self.send_edit(item, detail, "恢复系统侧原值：" + "；".join(changes), **overrides)
+                self.send_edit(
+                    item, detail, "恢复系统侧原值：" + "；".join(changes), **overrides
+                )
                 task = self.wait_task(product_id, since, f"恢复 item={item}")
                 items = self.task_items(task["id"])
                 evidence.append(f"item={item} 恢复：" + "；".join(changes))
@@ -1214,6 +1594,7 @@ class Runner:
                     evidence.append("  " + line)
                 detail = self.get_detail(product_id)
             if detail.get("status") != original["status"]:
+                self.wait_active_tasks_finish(product_id, f"恢复状态 item={item}")
                 since = self.latest_task_id(product_id)
                 self.send_status(item, detail, original["status"])
                 task = self.wait_task(product_id, since, f"恢复状态 item={item}")
@@ -1229,6 +1610,8 @@ class Runner:
             problems = []
             if final.get("name") != original["name"]:
                 problems.append(f"name={final.get('name')} 期望 {original['name']}")
+            if list(final.get("images") or []) != list(original["images"]):
+                problems.append("images 未恢复")
             if not same_money(final.get("price"), original["price"]):
                 problems.append(f"price={final.get('price')} 期望 {original['price']}")
             if final.get("status") != original["status"]:
@@ -1242,16 +1625,34 @@ class Runner:
             final_skus = {sku["id"]: sku for sku in (final.get("skus") or [])}
             for sku in original["skus"]:
                 current = final_skus.get(sku["id"])
-                if current is None or not same_money(current.get("price"), sku["price"]) or current.get("stock") != sku["stock"]:
+                if current is None:
+                    continue  # recorded as a missing model above; structure is the owner's call
+                if not same_money(current.get("price"), sku["price"]) or current.get(
+                    "stock"
+                ) != sku["stock"]:
                     problems.append(f"型号 {sku['id']} 未恢复")
             if problems:
                 raise VerifyError(f"item={item} 恢复后仍有差异：{problems}")
-            evidence.append(f"item={item} 恢复校验通过（name/price/status/skus）")
-        self.record(8, self.expected_of(8), "系统侧字段已恢复为第 1 步记录的原值", "PASS", evidence)
+            evidence.append(
+                f"item={item} 恢复校验通过（name/images/price/category/rate/status/skus）"
+            )
+        if unverified:
+            evidence.append("未确认原因：" + "；".join(unverified))
+        status = "UNVERIFIED" if unverified else "PASS"
+        actual = (
+            "系统侧字段已恢复为第 1 步记录的原值"
+            if not unverified
+            else "可恢复的字段已恢复；型号结构差异需人工"
+        )
+        self.record(8, self.expected_of(8), actual, status, evidence)
 
     # --------------------------------------------------------------- dry run
     def print_plan(self):
         items = self.item_list
+        print("\n安全约束：")
+        print("  - 写请求发出前先标记已写：超时或 5xx 也按「可能已落库」走恢复")
+        print("  - 写步骤执行前先确保两个测试商品的原值快照；缺则只读补记，读取失败则拒绝写入")
+        print("  - 失败即停，没有 --continue-on-fail；已尝试写入时自动执行第 8 步恢复")
         for step in STEP_ORDER:
             if step not in self.steps:
                 continue
@@ -1328,15 +1729,20 @@ class Runner:
                 lines.append(f"- {entry}")
             lines.append("")
         if self.originals:
-            lines += ["## 第 1 步记录的原值（第 8 步据此恢复）", ""]
-            lines += ["| item | name | price | stock | status | skus |", "|---|---|---|---|---|---|"]
+            lines += ["## 原值快照（第 8 步据此恢复）", ""]
+            lines += [
+                "| item | 来源 | name | price | stock | status | images | skus |",
+                "|---|---|---|---|---|---|---|---|",
+            ]
             for item, original in self.originals.items():
                 skus = "; ".join(
                     f"{sku['id']}:{sku['price']}/{sku['stock']}" for sku in original["skus"]
                 )
                 lines.append(
-                    f"| {item} | {_cell(original['name'])} | {original['price']} | "
-                    f"{original['stock']} | {original['status']} | {_cell(skus) or '无'} |"
+                    f"| {item} | {_cell(original.get('source') or '未记录')} | "
+                    f"{_cell(_shown(original['name']))} | {_shown(original['price'])} | "
+                    f"{_shown(original['stock'])} | {_shown(original['status'])} | "
+                    f"{len(original['images'])} 张 | {_cell(skus) or '无'} |"
                 )
             lines.append("")
         if stopped_at:
@@ -1352,6 +1758,10 @@ class Runner:
 
 def _cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def _shown(value):
+    return "—" if value is None or value == "" else value
 
 
 # ------------------------------------------------------------------ dry plan
@@ -1371,6 +1781,9 @@ def _plan_step1(runner, items):
             " from crm_product_sync_task_item where task_id = <task-id>",
             "日志  grep 'Weidian vdian.item.get item=<item>'（--backend-log）取 fields= 与 skus=",
             "比对  remote_snapshot 的 name/images/price/stock/status/skus 与 crm_product、crm_product_sku",
+            "判定  快照缺字段或缺 --backend-log（含型号 skuId）→ 未确认；",
+            "      日志有字段但快照没有、或型号数与日志不一致 → 失败",
+            "记录  第 1 步原值快照（第 8 步恢复用）",
         ]
     return lines
 
@@ -1378,6 +1791,7 @@ def _plan_step1(runner, items):
 def _plan_step2(runner, items):
     item = items[0]
     return [
+        f"前置  确保 item={item} 的原值快照已记录：缺则 GET 详情只读补记；读取失败则拒绝写入",
         f"GET   /admin-api/product/products/<product-id of {item}>",
         "PUT   /admin-api/product/products/<product-id>",
         "      请求体 {name: 原名称 + ' [T165]', category/rate 原值回传, images: 当前图片列表,"
@@ -1394,7 +1808,8 @@ def _plan_step3(runner, items):
     return [
         f"日志  grep 'Weidian vdian.item.get item={item}' 取 fields=，检查 shopPropertyDOS / shopProperties",
         "日志  grep 'vdian.item.update' 取回传请求体（后端目前不记录请求体）",
-        "判定  两处参数名一致才算通过，缺证据输出「需第二轮验证」",
+        "判定  参数名不一致 → 失败；参数名一致或缺失都不给 PASS：",
+        "      快照不含店铺属性，往返一致无法证明，输出「需人工 / 需第二轮」",
     ]
 
 
@@ -1402,7 +1817,9 @@ def _plan_step4(runner, items):
     lines = []
     for item in items:
         lines += [
-            f"GET   /admin-api/product/products/<product-id of {item}> 读当前 status",
+            f"前置  确保 item={item} 的原值快照已记录：缺则 GET 详情只读补记；读取失败则拒绝写入",
+            f"GET   /admin-api/product/products/<product-id of {item}> 读当前 status"
+            "（不是 0/1 则停止）",
             f"PUT   /admin-api/product/products/<product-id of {item}>/status {{status: 0 或 1}}"
             "（先切相反的，再切回当前）",
             f"WRITE item={item} op=PUT /admin-api/product/products/<id>/status",
@@ -1414,6 +1831,7 @@ def _plan_step4(runner, items):
 
 def _plan_step5(runner, items):
     return [
+        f"前置  确保 item={items[0]} 与 item={items[1]} 的原值快照已记录；读取失败则拒绝写入",
         f"无型号 {items[0]}：PUT /admin-api/product/products/<product-id>"
         " {name, images, price, stock: 当前库存+1, expectedRevision}",
         f"WRITE item={items[0]} op=PUT /admin-api/product/products/<id> 库存 +1",
@@ -1422,6 +1840,10 @@ def _plan_step5(runner, items):
         f"WRITE item={items[1]} op=PUT /admin-api/product/products/<id> 型号价格与库存",
         "SQL   select id, attr_key, price, stock from crm_product_sku where product_id = <product-id>",
         "SQL   读 crm_product_sync_task_item 核对 SOURCE 与 COPY 明细；副本 ID 与 --copy-of-no-sku 比较",
+        "日志  源商品型号 skuId:attrIds 取自 vdian.item.get 行；任一型号没有 skuId → 失败",
+        "人工  微店侧型号结构脚本不做：新增一个型号 → 等同步 → 系统内改价触发 → 副本出现；",
+        "      再删一个型号 → 副本也没有。副本每个型号的 skuId/attrIds 无日志与明细证据，需人工核对",
+        "判定  系统侧通过只记 UNVERIFIED，微店侧结构变化不冒充已验收",
     ]
 
 
@@ -1431,15 +1853,21 @@ def _plan_step6(runner, items):
         " FROM crm_weidian_push_inbox"
         " WHERE weidian_shop_id = '<shop>' AND item_id IN ('<item-no-sku>', '<item-with-sku>')"
         " ORDER BY id",
-        "判读  SUPERSEDED 说明连续保存被合并；本轮写入时段没有 WEIDIAN_CHANGE 任务说明回声被挡",
+        "判据  连续三次保存只处理一次：同一 item_id 的编辑消息 ≥2 条、SUPERSEDED ≥1、done ≤1；",
+        "      否则未确认（脚本不替负责人判定）",
+        "SQL   crm_product_sync_task 按 trigger_type = 'WEIDIAN_CHANGE' 统计写入时段的新任务；",
+        "      写入时段收到推送且没有新任务 → 回声不建任务成立；有任务或无推送 → 未确认",
         "人工  负责人在微店后台依次做：人工修改、系统修改、下单扣库存",
     ]
 
 
 def _plan_step7(runner, items):
     return [
-        "SQL   按本轮起始时间取 crm_product_sync_task 与 crm_product_sync_task_item 的尝试次数",
-        "计数  脚本接口请求次数 + 本轮推送尝试次数（一轮约为副本数 × 2 + 3）",
+        "SQL   按本轮起始时间取 crm_product_sync_task 与 crm_product_sync_task_item 的 attempts",
+        "计数  写调用 = 明细 attempts 合计（重试累加；是否含推送前回查无法区分，按上限计）",
+        "计数  回查调用 = 本次刷新次数 + 已处理推送条数（每条一次回查）",
+        "单列  脚本自身发出的管理端请求次数，不是微店调用，不计入合计",
+        "合计  写调用 + 回查调用，并标注估算口径；一轮参考值为「副本数 × 2 + 3」",
         "扫描  明细 error_message 中的 10004 / 10005，作为每日上限证据",
     ]
 
@@ -1449,11 +1877,13 @@ def _plan_step8(runner, items):
     for item in items:
         lines += [
             f"GET   /admin-api/product/products/<product-id of {item}> 与第 1 步原值比较",
+            "SQL   先等未结束的同步任务收尾，避免和失败的推送抢任务",
             f"PUT   /admin-api/product/products/<product-id of {item}>"
             " {name, images, price, stock 或 skus, expectedRevision}（只补差异项）",
             f"WRITE item={item} op=PUT /admin-api/product/products/<id> 恢复原值",
             f"PUT   /admin-api/product/products/<product-id of {item}>/status {{status: 原状态}}",
-            "SQL   任务终态与明细，再读一次详情校验与第 1 步一致",
+            "SQL   任务终态与明细，再读一次详情检查 name/images/price/category/rate/status/skus",
+            "边界  微店侧新增/删除的型号按当前结构保留；型号结构恢复需人工，结果记未确认",
         ]
     return lines
 
@@ -1476,7 +1906,11 @@ def parse_args(argv):
         description="ADR-041 §9 微店源商品同步验收脚本（任务 165）。不执行真实调用时加 --dry-run。"
     )
     parser.add_argument("--base-url", required=True, help="预览环境后端地址，如 http://127.0.0.1:8890")
-    parser.add_argument("--dsn", required=True, help="预览库 DSN，如 postgresql://user:pass@host:port/db")
+    parser.add_argument(
+        "--dsn",
+        required=True,
+        help="预览库 DSN，只接受 URI：postgresql://user:pass@host:port/db；密码只经 PGPASSWORD",
+    )
     parser.add_argument("--shop-id", required=True, help="微店店铺 ID（crm_shop.weidian_shop_id）")
     parser.add_argument("--item-no-sku", required=True, help="无型号测试商品的微店 item id")
     parser.add_argument("--item-with-sku", required=True, help="有型号测试商品的微店 item id")
@@ -1496,7 +1930,6 @@ def parse_args(argv):
         help="按 ADR-041 §9 行号选做，逗号分隔，默认全部",
     )
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不联网、不连库")
-    parser.add_argument("--continue-on-fail", action="store_true", help="某步失败后继续执行后续步骤")
     parser.add_argument("--report", help="markdown 报告输出路径")
     parser.add_argument(
         "--backend-log",
@@ -1539,7 +1972,11 @@ def validate(args, parser):
 
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    return Runner(args).run()
+    try:
+        return Runner(args).run()
+    except VerifyError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
