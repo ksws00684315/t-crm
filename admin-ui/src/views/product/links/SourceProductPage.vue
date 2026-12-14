@@ -359,6 +359,7 @@ onMounted(loadDetail);
             ref="formRef"
             :model="form"
             :rules="rules"
+            hide-required-asterisk
             label-width="112px"
             label-position="left"
             :disabled="saving"

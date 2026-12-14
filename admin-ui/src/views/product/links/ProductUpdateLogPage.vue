@@ -130,7 +130,7 @@ const updateColumns = computed<DataColumn[]>(() => [
   { key: "changedFields", label: t("productLinks.updateContent"), minWidth: 250, align: "left" }
 ]);
 const taskColumns = computed<DataColumn[]>(() => [
-  { key: "createTime", label: t("productLinks.createdAt"), minWidth: 170 },
+  { key: "createTime", label: t("productLinks.createdAt"), minWidth: 175, align: "left" },
   { key: "triggerType", label: t("productLinks.updateOrigin"), minWidth: 130 },
   { key: "status", label: t("common.status"), minWidth: 108 },
   { key: "outcome", label: t("productLinks.syncOutcome"), minWidth: 250 },
