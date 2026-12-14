@@ -10,7 +10,8 @@ public record SyncTaskItemQuery(
     @Pattern(regexp = "\\s*(pending|processing|success|failed|skipped)?\\s*") String status,
     @Min(1) @Max(PageResult.MAX_PAGE) Integer page,
     @Min(1) @Max(100) Integer size,
-    @Pattern(regexp = "SOURCE|COPY") String targetType) {
+    @Pattern(regexp = "SOURCE|COPY") String targetType,
+    @Pattern(regexp = "[0-9]{1,32}") String itemId) {
   public int pageOrDefault() {
     return page == null ? 1 : page;
   }

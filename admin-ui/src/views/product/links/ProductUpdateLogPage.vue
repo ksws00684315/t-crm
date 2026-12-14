@@ -25,7 +25,7 @@ const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const product = ref<Awaited<ReturnType<typeof getSourceProduct>>>();
 const action = ref<"pull" | "sync" | null>(null);
-const detailTaskId = ref<string>();
+const selected = ref<SyncHistoryRow>();
 const showDetails = ref(false);
 const resultVersion = ref(0);
 const size = 10;
@@ -129,8 +129,8 @@ function taskStatusType(status: string) {
   }
 }
 
-function openDetails(id: string) {
-  detailTaskId.value = id;
+function openDetails(row: SyncHistoryRow) {
+  selected.value = row;
   showDetails.value = true;
 }
 </script>
@@ -260,14 +260,9 @@ function openDetails(id: string) {
           >
           <el-table-column :label="t('common.actions')" width="96" fixed="right" align="center"
             ><template #default="{ row }"
-              ><el-button
-                v-if="row.taskId"
-                class="detail-link"
-                link
-                type="primary"
-                @click="openDetails(row.taskId)"
-                >{{ t("productLinks.viewSyncTargets") }}</el-button
-              ><span v-else>—</span></template
+              ><el-button class="detail-link" link type="primary" @click="openDetails(row)">{{
+                t("productLinks.viewSyncTargets")
+              }}</el-button></template
             ></el-table-column
           >
         </el-table>
@@ -281,18 +276,28 @@ function openDetails(id: string) {
         />
       </template>
     </el-card>
-    <el-dialog
+    <el-drawer
       v-model="showDetails"
-      :title="t('productLinks.syncTargetResults')"
-      width="min(720px, 94vw)"
+      direction="rtl"
+      size="min(940px, 100vw)"
       destroy-on-close
+      :title="t('productLinks.drawerTitle')"
     >
+      <template #header
+        ><div v-if="selected">
+          <h2>{{ t("productLinks.drawerTitle") }}</h2>
+          <span
+            >{{ t("productLinks.historyParent") }} {{ selected.itemId }} ·
+            {{ selected.title }}</span
+          >
+        </div></template
+      >
       <ProductSyncTargets
-        v-if="detailTaskId"
-        :key="`${detailTaskId}-${resultVersion}`"
-        :task-id="detailTaskId"
+        v-if="selected"
+        :key="[selected.productId, selected.revision, selected.taskId, resultVersion].join('-')"
+        :entry="selected"
       />
-    </el-dialog>
+    </el-drawer>
   </div>
 </template>
 

@@ -164,11 +164,13 @@ public class ProductSyncService {
           if (states.update(null, guard) != 1) {
             throw new BusinessException(ErrorCode.PRODUCT_REVISION_CONFLICT);
           }
+          var before = snapshot(locked, skuRows, null);
           writeEdit(locked, skuRows, c, now);
           if (!syncChanged) {
             return;
           }
-          recordUpdate(locked, revision + 1, ProductSyncTasks.SYSTEM_EDIT, changedFields, now);
+          recordUpdate(
+              locked, revision + 1, ProductSyncTasks.SYSTEM_EDIT, changedFields, now, before, null);
           state.setRevision(revision + 1);
           taskBook.createForRevision(locked, state, revision + 1, ProductSyncTasks.SYSTEM_EDIT);
         });
@@ -212,7 +214,9 @@ public class ProductSyncService {
                 revision,
                 ProductSyncTasks.SYSTEM_EDIT,
                 List.of(newStatus == 1 ? "onSale" : "offSale"),
-                now);
+                now,
+                snapshot(locked, List.of(), null),
+                null);
             state.setRevision(revision);
             taskBook.createForRevision(locked, state, revision, ProductSyncTasks.SYSTEM_EDIT);
             TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
@@ -383,6 +387,7 @@ public class ProductSyncService {
     taskBook.requireNoActiveTask(id);
     List<ProductSkuDO> skuRows = skuRows(id);
     boolean changed = ProductSyncSnapshots.differsFromSystem(product, skuRows, remote);
+    var before = snapshot(product, skuRows, state == null ? null : state.getDetailSnapshot());
     write(product, remote, current.id());
     boolean detailChanged =
         ProductSyncSnapshots.detailChanged(
@@ -392,6 +397,7 @@ public class ProductSyncService {
         state,
         remote,
         detail,
+        before,
         changed || detailChanged,
         detailChanged && !changed ? ProductSyncTasks.DETAIL_CHANGE : ProductSyncTasks.REFRESH);
   }
@@ -439,6 +445,7 @@ public class ProductSyncService {
                     CONFLICT_FOUND);
             return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
           }
+          var before = snapshot(locked, skuRows(locked.getId()), state.getDetailSnapshot());
           if (itemChanged) {
             write(locked, remote, null);
           }
@@ -448,6 +455,7 @@ public class ProductSyncService {
                   state,
                   remote,
                   detail,
+                  before,
                   true,
                   itemChanged ? ProductSyncTasks.WEIDIAN_CHANGE : ProductSyncTasks.DETAIL_CHANGE);
           return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
@@ -474,6 +482,7 @@ public class ProductSyncService {
       ProductSyncStateDO state,
       RemoteItem remote,
       List<DetailContent> detail,
+      Map<String, Object> before,
       boolean changed,
       String trigger) {
     Instant now = Instant.now();
@@ -499,7 +508,7 @@ public class ProductSyncService {
         fields.add(remote.onSale() ? "onSale" : "offSale");
       }
       if (fields.isEmpty()) fields.add("product");
-      recordUpdate(product, revision, trigger, fields, now);
+      recordUpdate(product, revision, trigger, fields, now, before, detail);
     }
     int copies = kolItems.countCurrentByProduct(product.getId());
     state.setRevision(revision);
@@ -784,10 +793,59 @@ public class ProductSyncService {
     return fields;
   }
 
+  // Capture SKU values before writeSkuEdit mutates its input rows.
+  private static Map<String, Object> snapshot(
+      ProductDO product, List<ProductSkuDO> rows, String detail) {
+    Map<String, Object> values = new HashMap<>();
+    values.put("name", product.getName());
+    values.put("price", product.getPrice());
+    values.put("stock", product.getStock());
+    values.put("status", product.getStatus());
+    values.put("images", ProductSyncSnapshots.images(product));
+    values.put("detail", ProductSyncSnapshots.detail(detail));
+    values.put(
+        "skus",
+        rows.stream()
+            .map(
+                row ->
+                    new SkuValue(
+                        row.getAttrKey(),
+                        row.getAttrValues() == null ? null : JSON.readTree(row.getAttrValues()),
+                        row.getPrice(),
+                        row.getStock(),
+                        row.getImageUrl()))
+            .toList());
+    return values;
+  }
+
+  private record SkuValue(
+      String key, Object attributes, BigDecimal price, Integer stock, String image) {}
+
   private void recordUpdate(
-      ProductDO product, long revision, String origin, List<String> fields, Instant time) {
+      ProductDO product,
+      long revision,
+      String origin,
+      List<String> fields,
+      Instant time,
+      Map<String, Object> before,
+      List<DetailContent> detail) {
+    var after = snapshot(require(product.getId()), skuRows(product.getId()), null);
+    after.put("detail", detail);
+    var keys = new java.util.HashSet<>(fields);
+    if (keys.contains("offSale") || keys.contains("onSale")) keys.add("status");
+    if (keys.contains("price") || keys.contains("stock")) keys.add("skus");
+    if (!keys.contains("product")) {
+      before.keySet().retainAll(keys);
+      after.keySet().retainAll(keys);
+    }
     tasks.recordUpdate(
-        product.getTenantId(), product.getId(), revision, origin, String.join(",", fields), time);
+        product.getTenantId(),
+        product.getId(),
+        revision,
+        origin,
+        String.join(",", fields),
+        time,
+        JSON.writeValueAsString(Map.of("before", before, "after", after)));
   }
 
   private ProductDO require(Long id) {

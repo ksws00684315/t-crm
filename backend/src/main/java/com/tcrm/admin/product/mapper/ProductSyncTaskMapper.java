@@ -16,8 +16,8 @@ import org.apache.ibatis.annotations.Select;
 public interface ProductSyncTaskMapper extends BaseMapper<ProductSyncTaskDO> {
   @Insert(
       """
-      INSERT INTO crm_product_update_log (tenant_id, product_id, revision, origin, changed_fields, update_time)
-      VALUES (#{tenantId}, #{productId}, #{revision}, #{origin}, #{fields}, #{time})
+      INSERT INTO crm_product_update_log (tenant_id, product_id, revision, origin, changed_fields, update_time, change_values)
+      VALUES (#{tenantId}, #{productId}, #{revision}, #{origin}, #{fields}, #{time}, CAST(#{values} AS JSONB))
       """)
   void recordUpdate(
       @Param("tenantId") Long tenantId,
@@ -25,7 +25,15 @@ public interface ProductSyncTaskMapper extends BaseMapper<ProductSyncTaskDO> {
       @Param("revision") long revision,
       @Param("origin") String origin,
       @Param("fields") String fields,
-      @Param("time") Instant time);
+      @Param("time") Instant time,
+      @Param("values") String values);
+
+  @Select(
+      """
+      SELECT CAST(change_values AS TEXT) FROM crm_product_update_log
+      WHERE product_id = #{productId} AND revision = #{revision}
+      """)
+  String changeValues(@Param("productId") Long productId, @Param("revision") Long revision);
 
   @Select(
       """

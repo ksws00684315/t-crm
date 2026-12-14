@@ -143,6 +143,7 @@ class WeidianItemChangeServiceTest {
             eq(4L),
             eq(ProductSyncTasks.DETAIL_CHANGE),
             eq("detail"),
+            any(),
             any());
     verify(products, never()).update(isNull(), any());
     var captured = ArgumentCaptor.forClass(ProductSyncTaskDO.class);

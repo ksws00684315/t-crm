@@ -9,6 +9,7 @@ export interface HistoryFilters {
 }
 
 export interface SyncHistoryRow {
+  productId: string;
   itemId: string;
   title: string;
   revision: string;
@@ -29,6 +30,9 @@ export interface SyncHistoryRow {
 export interface ProductSyncTarget {
   id: string;
   targetType: string;
+  kolId: string | null;
+  kolCode: string | null;
+  kolName: string | null;
   shopName: string | null;
   weidianItemId: string;
   status: string;
@@ -50,15 +54,46 @@ export function listSyncHistory(
   });
 }
 
+export interface RevisionValues {
+  name?: string;
+  price?: number;
+  stock?: number;
+  status?: number;
+  images?: string[];
+  detail?: { text?: string; url?: string; faceUrl?: string }[];
+  skus?: {
+    key: string;
+    attributes: { attrValue: string }[];
+    price: number;
+    stock: number;
+    image?: string;
+  }[];
+}
+
+export function getChangeValues(
+  id: string,
+  revision: string
+): Promise<{ before: RevisionValues; after: RevisionValues } | null> {
+  return http.request({ method: "get", url: `/product/products/${id}/update-logs/${revision}` });
+}
+
 export function listProductSyncTargets(
   id: string,
   page: number,
-  size: number
+  size: number,
+  status: string,
+  itemId: string
 ): Promise<PageResult<ProductSyncTarget>> {
   return http.request({
     method: "get",
     url: `/product/sync-tasks/${id}/items`,
-    params: { page, size, targetType: "COPY" }
+    params: {
+      page,
+      size,
+      targetType: "COPY",
+      status: status || undefined,
+      itemId: itemId || undefined
+    }
   });
 }
 

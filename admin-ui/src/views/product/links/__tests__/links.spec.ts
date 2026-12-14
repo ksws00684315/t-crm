@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   listSyncHistory,
   listProductSyncTargets,
+  getChangeValues,
   manuallySyncProduct
 } from "@/api/product/product-update-log";
 import {
@@ -153,6 +154,7 @@ describe("Link management", () => {
       ...pageInfo,
       items: [
         {
+          productId: "31",
           itemId: "123456",
           title: "测试母链接",
           revision: "4",
@@ -171,12 +173,16 @@ describe("Link management", () => {
         }
       ]
     });
+    vi.mocked(getChangeValues).mockResolvedValue(null);
     vi.mocked(listProductSyncTargets).mockResolvedValue({
       ...pageInfo,
       items: [
         {
           id: "77",
           targetType: "COPY",
+          kolName: "测试达人",
+          kolId: "9",
+          kolCode: "K009",
           shopName: "子店铺",
           weidianItemId: "5566",
           status: "success",
@@ -198,8 +204,8 @@ describe("Link management", () => {
       .find(button => button.text() === "查看明细")
       ?.trigger("click");
     await flushPromises();
-    await vi.waitFor(() => expect(document.body.textContent).toContain("子店铺"));
-    expect(listProductSyncTargets).toHaveBeenCalledWith("42", 1, 10);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("测试达人"));
+    expect(listProductSyncTargets).toHaveBeenCalledWith("42", 1, 50, "", "");
     await page
       .findAll("button")
       .find(button => button.text() === "手动拉取更新")

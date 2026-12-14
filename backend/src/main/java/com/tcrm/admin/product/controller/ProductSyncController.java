@@ -38,6 +38,13 @@ public class ProductSyncController {
     this.queries = queries;
   }
 
+  @GetMapping("/products/{id}/update-logs/{revision}")
+  @SaCheckPermission("product:view")
+  public R<tools.jackson.databind.JsonNode> changeValues(
+      @PathVariable @Min(1) Long id, @PathVariable @Min(0) Long revision) {
+    return R.ok(queries.changeValues(id, revision));
+  }
+
   @GetMapping("/sync-history")
   @SaCheckPermission("product:view")
   public R<PageResult<SyncHistoryRow>> history(
@@ -94,13 +101,14 @@ public class ProductSyncController {
   public R<PageResult<SyncTaskItemVO>> items(
       @PathVariable @Min(1) Long taskId, @Valid @ModelAttribute SyncTaskItemQuery query) {
     var page =
-        query.targetType() == null
+        query.targetType() == null && query.itemId() == null
             ? queries.items(
                 taskId, query.statusFilter(), query.pageOrDefault(), query.sizeOrDefault())
             : queries.items(
                 taskId,
                 query.statusFilter(),
                 query.targetType(),
+                query.itemId(),
                 query.pageOrDefault(),
                 query.sizeOrDefault());
     return R.ok(page.map(SyncTaskItemVO::from));
