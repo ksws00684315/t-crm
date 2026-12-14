@@ -303,6 +303,72 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("groups the model table by colour and orders each group by apparel size", async () => {
+    const variant = (id: string, attributes: Array<[string, string]>) => ({
+      id,
+      attrValues: attributes.map(([attrTitle, attrValue]) => ({ attrTitle, attrValue })),
+      price: "12.00",
+      stock: 5,
+      imageUrl: null
+    });
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      skus: [
+        variant("1", [
+          ["尺码", "L"],
+          ["颜色", "红"]
+        ]),
+        variant("2", [
+          ["尺码", "S"],
+          ["颜色", "红"]
+        ]),
+        variant("3", [
+          ["尺码", "XL"],
+          ["颜色", "蓝"]
+        ]),
+        variant("4", [
+          ["尺码", "XL"],
+          ["颜色", "红"]
+        ]),
+        variant("5", [
+          ["尺码", "M"],
+          ["颜色", "红"]
+        ]),
+        variant("6", [
+          ["尺码", "S"],
+          ["颜色", "蓝"]
+        ]),
+        variant("7", [["尺码", "M"]]),
+        variant("8", [["颜色", "红"]])
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const rows = page
+      .get(".sku-table")
+      .findAll(".el-table__body-wrapper tbody tr")
+      .map(row =>
+        row
+          .findAll(".el-table__cell")
+          .slice(0, 2)
+          .map(cell => cell.text())
+      );
+    expect(rows).toEqual([
+      ["红", "S"],
+      ["红", "M"],
+      ["红", "L"],
+      ["红", "XL"],
+      ["红", "—"],
+      ["蓝", "S"],
+      ["蓝", "XL"],
+      ["—", "M"]
+    ]);
+    page.unmount();
+  });
+
   it("sends independent product name and item ID and loads the model summary", async () => {
     const page = await openPage(["product:view"]);
     const inputs = page.findAll(".link-filters input");
