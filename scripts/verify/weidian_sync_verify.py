@@ -111,6 +111,11 @@ def money(value):
         return str(value)
 
 
+def id_text(value):
+    """DB rows decode ids as int; the product API returns them as str."""
+    return None if value is None else str(value)
+
+
 def same_money(left, right):
     return money(left) == money(right)
 
@@ -595,8 +600,8 @@ class Runner:
                     ("skus", f"{len(snap_skus)} 个型号", "系统无型号行", not snap_skus)
                 )
             else:
-                snap_by_key = {entry.get("attrKey"): entry for entry in snap_skus}
-                system_by_key = {entry.get("attr_key"): entry for entry in sku_rows}
+                snap_by_key = {id_text(entry.get("attrKey")): entry for entry in snap_skus}
+                system_by_key = {id_text(entry.get("attr_key")): entry for entry in sku_rows}
                 same_keys = set(snap_by_key) == set(system_by_key)
                 same_values = same_keys and all(
                     same_money(snap_by_key[key].get("price"), system_by_key[key].get("price"))
@@ -1361,10 +1366,12 @@ class Runner:
                 f"item={item} 型号 id={target.get('id')} 的价格无法解析：{target.get('price')!r}"
             ) from exc
         sku_new_stock = int(target["stock"]) + 1
+        target_id = id_text(target["id"])
         edited = []
         for sku in skus:
-            price = new_price if sku["id"] == target["id"] else sku["price"]
-            stock = sku_new_stock if sku["id"] == target["id"] else sku["stock"]
+            is_target = id_text(sku["id"]) == target_id
+            price = new_price if is_target else sku["price"]
+            stock = sku_new_stock if is_target else sku["stock"]
             edited.append({"id": sku["id"], "price": price, "stock": stock})
         since = self.latest_task_id(product_id)
         self.send_edit(
@@ -1376,11 +1383,11 @@ class Runner:
         task = self.wait_task(product_id, since, f"改型号 item={item}")
         items = self.task_items(task["id"])
         after_skus = {
-            entry["id"]: entry for entry in self.sku_rows(product_id)
+            id_text(entry["id"]): entry for entry in self.sku_rows(product_id)
         }
-        stored = after_skus.get(target["id"])
+        stored = after_skus.get(target_id)
         if not stored:
-            raise VerifyError(f"item={item} 型号 {target['id']} 在系统里找不到")
+            raise VerifyError(f"item={item} 型号 {target_id} 在系统里找不到")
         if not same_money(stored.get("price"), new_price):
             raise VerifyError(f"型号 {target['id']} 价格是 {stored.get('price')}，期望 {new_price}")
         if stored.get("stock") != sku_new_stock:
@@ -1692,8 +1699,8 @@ class Runner:
                 changes.append(f"rate {detail.get('rate')} -> {original['rate']}")
             if not original["skus"] and detail.get("stock") != original["stock"]:
                 changes.append(f"stock {detail.get('stock')} -> {original['stock']}")
-            current_skus = {sku["id"]: sku for sku in (detail.get("skus") or [])}
-            original_by_id = {sku["id"]: sku for sku in original["skus"]}
+            current_skus = {id_text(sku["id"]): sku for sku in (detail.get("skus") or [])}
+            original_by_id = {id_text(sku["id"]): sku for sku in original["skus"]}
             missing_models = [
                 sku_id for sku_id in original_by_id if sku_id not in current_skus
             ]
@@ -1784,9 +1791,9 @@ class Runner:
                 problems.append(f"rate={final.get('rate')} 期望 {original['rate']}")
             if not original["skus"] and final.get("stock") != original["stock"]:
                 problems.append(f"stock={final.get('stock')} 期望 {original['stock']}")
-            final_skus = {sku["id"]: sku for sku in (final.get("skus") or [])}
+            final_skus = {id_text(sku["id"]): sku for sku in (final.get("skus") or [])}
             for sku in original["skus"]:
-                current = final_skus.get(sku["id"])
+                current = final_skus.get(id_text(sku["id"]))
                 if current is None:
                     continue  # recorded as a missing model above; structure is the owner's call
                 if not same_money(current.get("price"), sku["price"]) or current.get(
