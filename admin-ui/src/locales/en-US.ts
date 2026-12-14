@@ -905,6 +905,8 @@ const enUS: MessageSchema = {
     WEIDIAN_CREDENTIAL_INVALID: "The Weidian appkey or secret is invalid.",
     WEIDIAN_API_FAILED: "The Weidian API request failed. Try again later.",
     WEIDIAN_RATE_LIMITED: "The Weidian API rate limit was reached. Try again later.",
+    WEIDIAN_WRITE_NOT_ALLOWED:
+      "The Weidian write allowlist of this environment does not allow this operation.",
     GOOGLE_CREDENTIAL_MISSING:
       "No Google service account is configured. Ask a super administrator to upload the key file.",
     GOOGLE_CREDENTIAL_INVALID:
