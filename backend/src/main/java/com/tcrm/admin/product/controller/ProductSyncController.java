@@ -114,6 +114,15 @@ public class ProductSyncController {
     return R.ok(page.map(SyncTaskItemVO::from));
   }
 
+  @PostMapping("/sync-tasks/{taskId}/failed-copy-retries")
+  @SaCheckPermission("product:edit")
+  @AuditLog(module = "PRODUCT", action = "Retry failed product copies")
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  public R<Void> retryFailedCopies(@PathVariable @Min(1) Long taskId) {
+    sync.retryFailedCopies(taskId);
+    return R.ok(null);
+  }
+
   @PostMapping("/sync-tasks/{taskId}/retries")
   @SaCheckPermission("product:edit")
   @AuditLog(module = "PRODUCT", action = "Retry product sync task")

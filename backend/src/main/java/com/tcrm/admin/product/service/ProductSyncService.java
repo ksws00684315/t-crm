@@ -249,6 +249,14 @@ public class ProductSyncService {
    * skipped details, or every target when the revision moved on since (ADR-041 §7).
    */
   public void retry(Long taskId) {
+    retry(taskId, false);
+  }
+
+  public void retryFailedCopies(Long taskId) {
+    retry(taskId, true);
+  }
+
+  private void retry(Long taskId, boolean failedCopiesOnly) {
     tx.executeWithoutResult(
         status -> {
           ProductSyncTaskDO task = tasks.selectById(taskId);
@@ -267,7 +275,7 @@ public class ProductSyncService {
           requireBaseline(state);
           taskBook.requireNoActiveTask(product.getId());
           long revision = state.getRevision();
-          if (revision > task.getBasedOnRevision()) {
+          if (!failedCopiesOnly && revision > task.getBasedOnRevision()) {
             taskBook.create(
                 product,
                 revision,
@@ -278,16 +286,17 @@ public class ProductSyncService {
           }
           List<ProductSyncTaskItemDO> details = taskItems.listByTask(taskId);
           boolean source =
-              details.stream()
-                  .anyMatch(
-                      row ->
-                          ProductSyncTasks.SOURCE.equals(row.getTargetType())
-                              && ProductSyncTasks.ITEM_FAILED.equals(row.getStatus()));
+              !failedCopiesOnly
+                  && details.stream()
+                      .anyMatch(
+                          row ->
+                              ProductSyncTasks.SOURCE.equals(row.getTargetType())
+                                  && ProductSyncTasks.ITEM_FAILED.equals(row.getStatus()));
           Set<Long> retried = new HashSet<>();
           for (ProductSyncTaskItemDO row : details) {
             if (ProductSyncTasks.COPY.equals(row.getTargetType())
                 && (ProductSyncTasks.ITEM_FAILED.equals(row.getStatus())
-                    || ProductSyncTasks.ITEM_SKIPPED.equals(row.getStatus()))
+                    || (!failedCopiesOnly && ProductSyncTasks.ITEM_SKIPPED.equals(row.getStatus())))
                 && row.getKolItemId() != null) {
               retried.add(row.getKolItemId());
             }

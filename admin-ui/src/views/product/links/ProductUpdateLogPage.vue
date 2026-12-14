@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import {
   listSyncHistory,
   manuallySyncProduct,
+  retryFailedCopies,
   type HistoryFilters,
   type SyncHistoryRow
 } from "@/api/product/product-update-log";
@@ -24,7 +25,7 @@ const { t } = useI18n();
 const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const product = ref<Awaited<ReturnType<typeof getSourceProduct>>>();
-const action = ref<"pull" | "sync" | null>(null);
+const action = ref<string | null>(null);
 const selected = ref<SyncHistoryRow>();
 const showDetails = ref(false);
 const resultVersion = ref(0);
@@ -78,12 +79,13 @@ function search(reset = false) {
   return reload(1);
 }
 
-async function run(kind: "pull" | "sync") {
-  if (!canEdit.value || action.value) return;
-  action.value = kind;
+async function run(kind: "pull" | "sync" | "retry", taskId?: string) {
+  if (!canEdit.value || action.value || (kind === "retry" && !taskId)) return;
+  action.value = taskId ?? kind;
   try {
     if (kind === "pull") product.value = await refreshSourceProduct(props.productId);
-    else await manuallySyncProduct(props.productId);
+    else if (kind === "sync") await manuallySyncProduct(props.productId);
+    else if (taskId) await retryFailedCopies(taskId);
     ElMessage.success(
       t(kind === "pull" ? "productLinks.pullCompleted" : "productLinks.syncQueued")
     );
@@ -258,9 +260,25 @@ function openDetails(row: SyncHistoryRow) {
               ><span v-else>—</span></template
             ></el-table-column
           >
-          <el-table-column :label="t('common.actions')" width="96" fixed="right" align="center"
-            ><template #default="{ row }"
-              ><el-button class="detail-link" link type="primary" @click="openDetails(row)">{{
+          <el-table-column :label="t('common.actions')" width="174" fixed="right" align="center"
+            ><template #default="{ row }">
+              <el-button
+                v-if="
+                  canEdit &&
+                  row.taskId &&
+                  row.failCount > 0 &&
+                  ['failed', 'partial_failed'].includes(row.status)
+                "
+                class="detail-link"
+                link
+                type="danger"
+                :loading="action === row.taskId"
+                :disabled="!!action"
+                @click="run('retry', row.taskId)"
+              >
+                {{ t("productLinks.retryFailedCopies") }}
+              </el-button>
+              <el-button class="detail-link" link type="primary" @click="openDetails(row)">{{
                 t("productLinks.viewSyncTargets")
               }}</el-button></template
             ></el-table-column

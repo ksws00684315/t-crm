@@ -100,3 +100,7 @@ export function listProductSyncTargets(
 export function manuallySyncProduct(id: string): Promise<null> {
   return http.request({ method: "post", url: `/product/products/${id}/syncs` });
 }
+
+export function retryFailedCopies(taskId: string): Promise<null> {
+  return http.request({ method: "post", url: `/product/sync-tasks/${taskId}/failed-copy-retries` });
+}

@@ -27,10 +27,12 @@ import com.tcrm.admin.product.mapper.ProductSkuMapper;
 import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
 import com.tcrm.admin.product.mapper.ProductSyncTaskItemMapper;
 import com.tcrm.admin.product.mapper.ProductSyncTaskMapper;
+import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ProductSyncTaskDO;
+import com.tcrm.admin.product.model.ProductSyncTaskItemDO;
 import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
@@ -110,6 +112,39 @@ class ProductSyncServiceTest {
             });
     when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(0);
     when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remoteItem(null, List.of())));
+  }
+
+  @Test
+  void retriesOnlyFailedCurrentCopiesEvenAfterRevisionChanges() {
+    var state = new ProductSyncStateDO();
+    state.setRemoteSnapshot("{}");
+    state.setRevision(5L);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(state);
+    var task = new ProductSyncTaskDO();
+    task.setProductId(PRODUCT_ID);
+    task.setBasedOnRevision(4L);
+    task.setStatus("partial_failed");
+    when(tasks.selectById(9L)).thenReturn(task);
+    var rows = new java.util.ArrayList<ProductSyncTaskItemDO>();
+    var targets = new java.util.ArrayList<KolItemDO>();
+    for (String status : List.of("success", "failed", "skipped", "failed")) {
+      var row = new ProductSyncTaskItemDO();
+      row.setTargetType(ProductSyncTasks.COPY);
+      row.setStatus(status);
+      row.setKolItemId(rows.size() + 1L);
+      rows.add(row);
+      var copy = new KolItemDO();
+      copy.setId(row.getKolItemId());
+      targets.add(copy);
+    }
+    when(taskItems.listByTask(9L)).thenReturn(rows);
+    when(kolItems.selectList(any())).thenReturn(targets.subList(0, 3));
+
+    sync.retryFailedCopies(9L);
+
+    var inserted = ArgumentCaptor.forClass(ProductSyncTaskItemDO.class);
+    verify(taskItems).insert(inserted.capture());
+    assertThat(inserted.getValue().getKolItemId()).isEqualTo(2L);
   }
 
   @Test

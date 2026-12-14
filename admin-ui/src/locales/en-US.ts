@@ -924,6 +924,7 @@ const enUS: MessageSchema = {
     manualPull: "Pull updates",
     manualSync: "Sync now",
     pullCompleted: "Updates pulled from Weidian",
+    retryFailedCopies: "Retry failed",
     syncQueued: "Sync task queued",
     syncCounts: "{success} succeeded / {failed} failed / {skipped} skipped ({total} total)",
     syncOrigins: {

@@ -324,18 +324,8 @@ onMounted(loadDetail);
         </el-button>
         <h1>{{ t(editing ? "productLinks.editTitle" : "productLinks.detailTitle") }}</h1>
       </div>
-      <div v-if="detail" class="link-header__actions">
-        <template v-if="editing">
-          <el-button :disabled="saving || uploadingImages" @click="cancel">{{
-            t("common.cancel")
-          }}</el-button>
-          <el-button type="primary" :loading="saving" :disabled="!editable" @click="save">
-            {{ t("common.save") }}
-          </el-button>
-        </template>
-        <el-button v-else-if="canEdit" type="primary" @click="openEdit">{{
-          t("common.edit")
-        }}</el-button>
+      <div v-if="detail && !editing && canEdit" class="link-header__actions">
+        <el-button type="primary" @click="openEdit">{{ t("common.edit") }}</el-button>
       </div>
     </header>
 
@@ -637,6 +627,14 @@ onMounted(loadDetail);
         </el-card>
       </div>
     </template>
+    <footer v-if="editing && detail" class="edit-actions">
+      <el-button :disabled="saving || uploadingImages" @click="cancel">{{
+        t("common.cancel")
+      }}</el-button>
+      <el-button type="primary" :loading="saving" :disabled="!editable" @click="save">
+        {{ t("common.save") }}
+      </el-button>
+    </footer>
   </div>
 </template>
 
@@ -646,6 +644,19 @@ onMounted(loadDetail);
   flex-direction: column;
   gap: var(--tcrm-space-4);
   min-width: 0;
+}
+.edit-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  background: var(--el-bg-color);
+  box-shadow: 0 -3px 12px rgb(0 0 0 / 6%);
+}
+.edit-actions .el-button {
+  min-width: 108px;
 }
 .link-header {
   display: flex;

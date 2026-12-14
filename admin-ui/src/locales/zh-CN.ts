@@ -869,6 +869,7 @@ const zhCN = {
     manualPull: "手动拉取更新",
     manualSync: "手动同步",
     pullCompleted: "已从微店拉取更新",
+    retryFailedCopies: "重试失败",
     syncQueued: "已提交同步任务",
     syncCounts: "成功 {success} / 失败 {failed} / 跳过 {skipped}（共 {total}）",
     syncOrigins: {
