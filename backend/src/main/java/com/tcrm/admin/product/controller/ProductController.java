@@ -1,6 +1,7 @@
 package com.tcrm.admin.product.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.tcrm.admin.product.api.ProductInventoryApi;
 import com.tcrm.admin.product.service.ProductService;
 import com.tcrm.admin.product.service.ProductSyncService;
 import com.tcrm.admin.shared.AuditLog;
@@ -10,6 +11,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -45,11 +47,37 @@ public class ProductController {
     return R.ok(ProductDetailVO.from(products.get(id)));
   }
 
+  @GetMapping("/{id}/inventory")
+  @SaCheckPermission("product:view")
+  public R<ProductInventoryApi.Inventory> inventory(@PathVariable @Min(1) Long id) {
+    return R.ok(products.inventory(id));
+  }
+
+  @GetMapping("/{id}/detail-blocks")
+  @SaCheckPermission("product:view")
+  public R<java.util.List<ProductInventoryApi.DetailBlock>> detailBlocks(
+      @PathVariable @Min(1) Long id) {
+    return R.ok(products.detailBlocks(id));
+  }
+
   @PutMapping("/{id}")
   @SaCheckPermission("product:edit")
   @AuditLog(module = "PRODUCT", action = "Edit product")
   public R<Void> edit(@PathVariable @Min(1) Long id, @Valid @RequestBody EditProductRequest r) {
     sync.edit(id, r.toCommand());
+    return R.ok(null);
+  }
+
+  @PatchMapping("/{id}")
+  @SaCheckPermission("product:edit")
+  @AuditLog(module = "PRODUCT", action = "Edit product presentation")
+  public R<Void> editPresentation(
+      @PathVariable @Min(1) Long id, @Valid @RequestBody EditProductPresentationRequest request) {
+    if (Boolean.TRUE.equals(request.titleOnly())) {
+      products.updateTitle(id, request.name());
+    } else {
+      products.updatePresentation(id, request.name(), request.imageUrl());
+    }
     return R.ok(null);
   }
 

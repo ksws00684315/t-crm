@@ -6,7 +6,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -76,7 +78,8 @@ class ProductControllerTest {
             new ProductSkuDTO(
                 11L, List.of(new ProductSkuDTO.AttrValue("颜色", "黑色")), "12.50", 5, null, null)),
         Instant.parse("2026-01-01T00:00:00Z"),
-        Instant.parse("2026-01-01T00:00:00Z"));
+        Instant.parse("2026-01-01T00:00:00Z"),
+        0L);
   }
 
   @ParameterizedTest
@@ -136,6 +139,56 @@ class ProductControllerTest {
                         + "\"price\":\"12.50\",\"rate\":null,\"expectedRevision\":3}"))
         .andExpect(status().isOk());
     verify(sync).edit(eq(1L), any());
+  }
+
+  @Test
+  void shouldRejectInvertedSalesRangeBeforeQuerying() throws Exception {
+    mvc.perform(
+            get(BASE)
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
+                .param("minSales", "10")
+                .param("maxSales", "2"))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(products);
+  }
+
+  @Test
+  void shouldRejectManualProductDeletion() throws Exception {
+    String manager =
+        AdminMvcSupport.actAs(
+            current,
+            1L,
+            Role.STAFF,
+            DataScope.ALL,
+            java.util.Set.of("product:edit", "product:status"));
+    mvc.perform(delete(BASE + "/1").header(AdminMvcSupport.TOKEN_HEADER, manager))
+        .andExpect(status().isMethodNotAllowed());
+    verifyNoInteractions(products);
+  }
+
+  @Test
+  void shouldEditPresentationWithoutRequiringPrice() throws Exception {
+    mvc.perform(
+            patch(BASE + "/1")
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"新标题\",\"imageUrl\":null}"))
+        .andExpect(status().isOk());
+    verify(products).updatePresentation(1L, "新标题", null);
+  }
+
+  @Test
+  void shouldRejectPresentationEditWithoutProductEditPermission() throws Exception {
+    String token =
+        AdminMvcSupport.actAs(
+            current, 1L, Role.STAFF, DataScope.ALL, java.util.Set.of("product:view"));
+    mvc.perform(
+            patch(BASE + "/1")
+                .header(AdminMvcSupport.TOKEN_HEADER, token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"新标题\",\"imageUrl\":null}"))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(products);
   }
 
   @Test

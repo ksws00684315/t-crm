@@ -27,7 +27,7 @@ public record EditProductRequest(
     @Size(max = ProductRules.MAX_CATEGORY) String category,
     @Size(max = ProductRules.MAX_IMAGE_URL) @Pattern(regexp = "^$|https://[^\\s/?#]+\\S*")
         String imageUrl,
-    @NotEmpty
+    @NotEmpty @Size(max = 15)
         List<
                 @Size(max = ProductRules.MAX_IMAGE_URL) @Pattern(regexp = "https://[^\\s/?#]+\\S*")
                 String>

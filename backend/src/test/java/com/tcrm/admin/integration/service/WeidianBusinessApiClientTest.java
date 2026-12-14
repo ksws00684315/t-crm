@@ -77,6 +77,7 @@ class WeidianBusinessApiClientTest {
             null,
             null,
             null,
+            null,
             null));
     api.updateItemStock(
         1,
@@ -210,6 +211,7 @@ class WeidianBusinessApiClientTest {
         null,
         List.of(),
         List.of(4),
+        null,
         null,
         null,
         null,

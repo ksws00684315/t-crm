@@ -18,7 +18,7 @@ public interface ProductSyncStateMapper extends BaseMapper<ProductSyncStateDO> {
   @Select(
       """
       SELECT id, tenant_id, product_id, revision, source_synced_revision, copy_synced_revision,
-             remote_snapshot, sync_status, copy_total, copy_failed, last_task_id, last_synced_at,
+             remote_snapshot, detail_snapshot, sync_status, copy_total, copy_failed, last_task_id, last_synced_at,
              last_error, create_by, create_time, update_by, update_time, is_deleted
       FROM crm_product_sync_state
       WHERE product_id = #{productId} AND NOT is_deleted

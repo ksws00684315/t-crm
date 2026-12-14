@@ -199,7 +199,7 @@ final class WeidianItemFields {
   }
 
   /** SKU attribute ids: {@code attr_ids} joined by "-", or an array of numbers. */
-  private static List<Long> attributeIds(JsonNode sku) {
+  static List<Long> attributeIds(JsonNode sku) {
     JsonNode node = sku.get("attr_ids");
     if (node == null) {
       node = sku.get("attrIds");

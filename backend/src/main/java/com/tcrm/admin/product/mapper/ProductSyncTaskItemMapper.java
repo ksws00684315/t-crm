@@ -45,6 +45,23 @@ public interface ProductSyncTaskItemMapper extends BaseMapper<ProductSyncTaskIte
       """)
   List<ProductSyncItemLatest> latestByKolItemIds(@Param("kolItemIds") Collection<Long> kolItemIds);
 
+  @Select(
+      """
+      <script>
+      SELECT task_id, count(*) AS total,
+             count(*) FILTER (WHERE status = 'success') AS success,
+             count(*) FILTER (WHERE status = 'failed') AS failed,
+             count(*) FILTER (WHERE status = 'skipped') AS skipped
+      FROM crm_product_sync_task_item
+      WHERE target_type = 'COPY' AND task_id IN
+      <foreach collection="taskIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+      GROUP BY task_id
+      </script>
+      """)
+  List<CopyCounts> countCopies(@Param("taskIds") List<Long> taskIds);
+
+  record CopyCounts(Long taskId, int total, int success, int failed, int skipped) {}
+
   /** Deletes the details of these tasks before the tasks themselves are removed. */
   @Delete(
       """

@@ -239,7 +239,8 @@ public interface WeidianBusinessApi {
       @JsonProperty("changeTempAttr") Boolean changeTempAttr,
       @JsonProperty("attrList") List<AttributeGroup> attributes,
       @JsonProperty("skus") List<UpdateItemSku> skus,
-      @JsonProperty("shopPropertyDOS") List<ShopProperty> shopProperties) {}
+      @JsonProperty("shopPropertyDOS") List<ShopProperty> shopProperties,
+      @JsonProperty("tmpDetailId") String temporaryDetailId) {}
 
   /** One SKU of {@code vdian.item.update}; price and stock are numbers here (doc 232). */
   @JsonInclude(JsonInclude.Include.NON_NULL)

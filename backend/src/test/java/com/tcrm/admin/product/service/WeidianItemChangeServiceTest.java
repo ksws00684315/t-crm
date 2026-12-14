@@ -3,6 +3,7 @@ package com.tcrm.admin.product.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -17,6 +18,7 @@ import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.api.WeidianItemChangeApi.ChangeResult;
 import com.tcrm.admin.product.api.WeidianItemChangeApi.ChangeResult.Status;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
@@ -100,7 +102,7 @@ class WeidianItemChangeServiceTest {
             TestTransactions.template());
     service =
         new WeidianItemChangeService(
-            inboxes, products, kolItems, states, shops, weidian, sync, book);
+            inboxes, products, kolItems, states, shops, weidian, sync, book, productService);
     when(current.id()).thenReturn(99L);
     when(inboxes.selectById(INBOX_ID)).thenReturn(row(2));
     when(shops.findByWeidianId(WEIDIAN_SHOP_ID)).thenReturn(shop());
@@ -125,7 +127,36 @@ class WeidianItemChangeServiceTest {
   }
 
   @Test
-  void shouldIgnoreAnAdditionOrDeletion() {
+  void queuesCopyOnlyTaskWhenOnlyTheDetailChanged() {
+    RemoteItem remote = item("t171_商品", "20.00", 3, true, List.of());
+    when(weidian.probe(SHOP_ID, ITEM_ID)).thenReturn(Optional.of(remote));
+    var detail = List.of(new DetailContent(1, null, null, "new detail", null, 1));
+    when(weidian.readDetail(remote)).thenReturn(Optional.of(detail));
+
+    ChangeResult result = service.handle(INBOX_ID, TENANT_ID);
+
+    assertThat(result.status()).isEqualTo(Status.DONE);
+    verify(tasks)
+        .recordUpdate(
+            eq(TENANT_ID),
+            eq(PRODUCT_ID),
+            eq(4L),
+            eq(ProductSyncTasks.DETAIL_CHANGE),
+            eq("detail"),
+            any(),
+            any());
+    verify(products, never()).update(isNull(), any());
+    var captured = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
+    verify(tasks).insert(captured.capture());
+    assertThat(captured.getValue().getTriggerType()).isEqualTo(ProductSyncTasks.DETAIL_CHANGE);
+    assertThat(captured.getValue().getIncludeSource()).isFalse();
+    var state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).updateById(state.capture());
+    assertThat(ProductSyncSnapshots.detail(state.getValue().getDetailSnapshot())).isEqualTo(detail);
+  }
+
+  @Test
+  void shouldIgnoreAnAddition() {
     when(inboxes.selectById(INBOX_ID)).thenReturn(row(1));
 
     ChangeResult result = service.handle(INBOX_ID, TENANT_ID);
@@ -133,6 +164,28 @@ class WeidianItemChangeServiceTest {
     assertThat(result.status()).isEqualTo(Status.IGNORED);
     assertThat(result.reason()).isEqualTo(WeidianItemChangeService.NOT_SUPPORTED_TYPE);
     verify(weidian, never()).probe(anyLong(), any());
+  }
+
+  @Test
+  void shouldDeleteTheCrmRecordWhenWeidianConfirmsItIsMissing() {
+    when(inboxes.selectById(INBOX_ID)).thenReturn(row(3));
+    when(weidian.probe(SHOP_ID, ITEM_ID)).thenReturn(Optional.empty());
+
+    assertThat(service.handle(INBOX_ID, TENANT_ID)).isEqualTo(ChangeResult.done(null));
+    verify(productService).deleteFromWeidian(any(ProductDO.class));
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+  }
+
+  @Test
+  void shouldKeepTheCrmRecordIfWeidianStillReturnsTheItemOrTheReadFails() {
+    when(inboxes.selectById(INBOX_ID)).thenReturn(row(3));
+    when(weidian.probe(SHOP_ID, ITEM_ID))
+        .thenReturn(Optional.of(mock(RemoteItem.class)))
+        .thenThrow(new IllegalStateException("temporary failure"));
+
+    assertThat(service.handle(INBOX_ID, TENANT_ID).status()).isEqualTo(Status.IGNORED);
+    assertThat(service.handle(INBOX_ID, TENANT_ID).status()).isEqualTo(Status.FAILED);
+    verify(productService, never()).deleteFromWeidian(any());
   }
 
   @Test

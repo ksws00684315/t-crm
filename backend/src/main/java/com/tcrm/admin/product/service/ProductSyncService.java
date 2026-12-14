@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
 import com.tcrm.admin.product.mapper.KolItemMapper;
@@ -124,7 +125,8 @@ public class ProductSyncService {
     taskBook.requireNoActiveTask(id);
     requireShop(product);
     RemoteItem remote = read(product);
-    tx.executeWithoutResult(status -> refreshInTx(id, remote));
+    List<DetailContent> detail = readDetail(remote);
+    tx.executeWithoutResult(status -> refreshInTx(id, remote, detail));
     return productService.get(id);
   }
 
@@ -150,7 +152,8 @@ public class ProductSyncService {
           List<ProductSkuDO> skuRows = skuRows(id);
           validateEdit(locked, skuRows, c);
           Instant now = Instant.now();
-          boolean syncChanged = syncFieldsChanged(locked, skuRows, c);
+          List<String> changedFields = editedFields(locked, skuRows, c);
+          boolean syncChanged = !changedFields.isEmpty();
           long revision = state.getRevision();
           LambdaUpdateWrapper<ProductSyncStateDO> guard =
               new LambdaUpdateWrapper<ProductSyncStateDO>()
@@ -161,10 +164,13 @@ public class ProductSyncService {
           if (states.update(null, guard) != 1) {
             throw new BusinessException(ErrorCode.PRODUCT_REVISION_CONFLICT);
           }
+          var before = snapshot(locked, skuRows, null);
           writeEdit(locked, skuRows, c, now);
           if (!syncChanged) {
             return;
           }
+          recordUpdate(
+              locked, revision + 1, ProductSyncTasks.SYSTEM_EDIT, changedFields, now, before, null);
           state.setRevision(revision + 1);
           taskBook.createForRevision(locked, state, revision + 1, ProductSyncTasks.SYSTEM_EDIT);
         });
@@ -203,6 +209,14 @@ public class ProductSyncService {
                     .set(ProductDO::getStatus, newStatus)
                     .set(ProductDO::getUpdateBy, current.id())
                     .set(ProductDO::getUpdateTime, now));
+            recordUpdate(
+                locked,
+                revision,
+                ProductSyncTasks.SYSTEM_EDIT,
+                List.of(newStatus == 1 ? "onSale" : "offSale"),
+                now,
+                snapshot(locked, List.of(), null),
+                null);
             state.setRevision(revision);
             taskBook.createForRevision(locked, state, revision, ProductSyncTasks.SYSTEM_EDIT);
             TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
@@ -235,6 +249,14 @@ public class ProductSyncService {
    * skipped details, or every target when the revision moved on since (ADR-041 §7).
    */
   public void retry(Long taskId) {
+    retry(taskId, false);
+  }
+
+  public void retryFailedCopies(Long taskId) {
+    retry(taskId, true);
+  }
+
+  private void retry(Long taskId, boolean failedCopiesOnly) {
     tx.executeWithoutResult(
         status -> {
           ProductSyncTaskDO task = tasks.selectById(taskId);
@@ -253,7 +275,7 @@ public class ProductSyncService {
           requireBaseline(state);
           taskBook.requireNoActiveTask(product.getId());
           long revision = state.getRevision();
-          if (revision > task.getBasedOnRevision()) {
+          if (!failedCopiesOnly && revision > task.getBasedOnRevision()) {
             taskBook.create(
                 product,
                 revision,
@@ -264,16 +286,17 @@ public class ProductSyncService {
           }
           List<ProductSyncTaskItemDO> details = taskItems.listByTask(taskId);
           boolean source =
-              details.stream()
-                  .anyMatch(
-                      row ->
-                          ProductSyncTasks.SOURCE.equals(row.getTargetType())
-                              && ProductSyncTasks.ITEM_FAILED.equals(row.getStatus()));
+              !failedCopiesOnly
+                  && details.stream()
+                      .anyMatch(
+                          row ->
+                              ProductSyncTasks.SOURCE.equals(row.getTargetType())
+                                  && ProductSyncTasks.ITEM_FAILED.equals(row.getStatus()));
           Set<Long> retried = new HashSet<>();
           for (ProductSyncTaskItemDO row : details) {
             if (ProductSyncTasks.COPY.equals(row.getTargetType())
                 && (ProductSyncTasks.ITEM_FAILED.equals(row.getStatus())
-                    || ProductSyncTasks.ITEM_SKIPPED.equals(row.getStatus()))
+                    || (!failedCopiesOnly && ProductSyncTasks.ITEM_SKIPPED.equals(row.getStatus())))
                 && row.getKolItemId() != null) {
               retried.add(row.getKolItemId());
             }
@@ -285,7 +308,14 @@ public class ProductSyncService {
           if (!source && copies.isEmpty()) {
             throw new BusinessException(ErrorCode.COMMON_CONFLICT);
           }
-          taskBook.create(product, revision, ProductSyncTasks.MANUAL, source, copies);
+          taskBook.create(
+              product,
+              revision,
+              ProductSyncTasks.DETAIL_CHANGE.equals(task.getTriggerType())
+                  ? ProductSyncTasks.DETAIL_CHANGE
+                  : ProductSyncTasks.MANUAL,
+              source,
+              copies);
         });
   }
 
@@ -313,7 +343,8 @@ public class ProductSyncService {
     }
     requireShop(product);
     RemoteItem remote = read(product);
-    tx.executeWithoutResult(status -> refreshInTx(id, remote));
+    List<DetailContent> detail = readDetail(remote);
+    tx.executeWithoutResult(status -> refreshInTx(id, remote, detail));
   }
 
   private void resolveWithSystem(ProductDO product) {
@@ -355,7 +386,7 @@ public class ProductSyncService {
         });
   }
 
-  private void refreshInTx(Long id, RemoteItem remote) {
+  private void refreshInTx(Long id, RemoteItem remote, List<DetailContent> detail) {
     ProductDO product = products.selectById(id);
     if (product == null) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
@@ -365,8 +396,19 @@ public class ProductSyncService {
     taskBook.requireNoActiveTask(id);
     List<ProductSkuDO> skuRows = skuRows(id);
     boolean changed = ProductSyncSnapshots.differsFromSystem(product, skuRows, remote);
+    var before = snapshot(product, skuRows, state == null ? null : state.getDetailSnapshot());
     write(product, remote, current.id());
-    saveRefreshedState(product, state, remote, changed, ProductSyncTasks.REFRESH);
+    boolean detailChanged =
+        ProductSyncSnapshots.detailChanged(
+            state == null ? null : state.getDetailSnapshot(), detail);
+    saveRefreshedState(
+        product,
+        state,
+        remote,
+        detail,
+        before,
+        changed || detailChanged,
+        detailChanged && !changed ? ProductSyncTasks.DETAIL_CHANGE : ProductSyncTasks.REFRESH);
   }
 
   /**
@@ -375,7 +417,8 @@ public class ProductSyncService {
    * row lock. A product without unpushed changes takes the read values, a product with unpushed
    * changes gets a conflict task instead so an operator decides.
    */
-  ApplyChangeResult applyRemoteChange(ProductDO product, RemoteItem remote) {
+  ApplyChangeResult applyRemoteChange(
+      ProductDO product, RemoteItem remote, List<DetailContent> detail) {
     return tx.execute(
         status -> {
           ProductDO locked = products.selectById(product.getId());
@@ -391,8 +434,11 @@ public class ProductSyncService {
             return new ApplyChangeResult(ApplyChangeOutcome.DEFERRED, null);
           }
           // The baseline may have moved to this same read while we were outside the transaction.
-          if (ProductSyncSnapshots.matchesBaselineIgnoringStock(
-              state.getRemoteSnapshot(), remote)) {
+          boolean itemChanged =
+              !ProductSyncSnapshots.matchesBaselineIgnoringStock(state.getRemoteSnapshot(), remote);
+          boolean detailChanged =
+              ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail);
+          if (!itemChanged && !detailChanged) {
             return new ApplyChangeResult(ApplyChangeOutcome.NO_CHANGE, null);
           }
           long revision = state.getRevision() == null ? 0L : state.getRevision();
@@ -408,9 +454,19 @@ public class ProductSyncService {
                     CONFLICT_FOUND);
             return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
           }
-          write(locked, remote, null);
+          var before = snapshot(locked, skuRows(locked.getId()), state.getDetailSnapshot());
+          if (itemChanged) {
+            write(locked, remote, null);
+          }
           Long taskId =
-              saveRefreshedState(locked, state, remote, true, ProductSyncTasks.WEIDIAN_CHANGE);
+              saveRefreshedState(
+                  locked,
+                  state,
+                  remote,
+                  detail,
+                  before,
+                  true,
+                  itemChanged ? ProductSyncTasks.WEIDIAN_CHANGE : ProductSyncTasks.DETAIL_CHANGE);
           return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
         });
   }
@@ -434,6 +490,8 @@ public class ProductSyncService {
       ProductDO product,
       ProductSyncStateDO state,
       RemoteItem remote,
+      List<DetailContent> detail,
+      Map<String, Object> before,
       boolean changed,
       String trigger) {
     Instant now = Instant.now();
@@ -445,6 +503,22 @@ public class ProductSyncService {
       state.setCreateTime(now);
     }
     long revision = created ? 1 : state.getRevision() + 1;
+    if (changed) {
+      boolean fromPush =
+          ProductSyncTasks.WEIDIAN_CHANGE.equals(trigger)
+              || ProductSyncTasks.DETAIL_CHANGE.equals(trigger);
+      var fields =
+          new java.util.ArrayList<>(
+              ProductSyncSnapshots.changedFields(state.getRemoteSnapshot(), remote, fromPush));
+      if (ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail)) {
+        fields.add("detail");
+      }
+      if (remote.onSale() != null && fields.remove("status")) {
+        fields.add(remote.onSale() ? "onSale" : "offSale");
+      }
+      if (fields.isEmpty()) fields.add("product");
+      recordUpdate(product, revision, trigger, fields, now, before, detail);
+    }
     int copies = kolItems.countCurrentByProduct(product.getId());
     state.setRevision(revision);
     state.setSourceSyncedRevision(revision);
@@ -460,6 +534,7 @@ public class ProductSyncService {
             skus.selectList(
                 new LambdaQueryWrapper<ProductSkuDO>()
                     .eq(ProductSkuDO::getProductId, product.getId()))));
+    if (detail != null) state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
     state.setSyncStatus(settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
     state.setCopyFailed(0);
     state.setCopyTotal(copies);
@@ -701,34 +776,85 @@ public class ProductSyncService {
    * True when the edit changes a synchronised field (name, image list, price, stock or a model's
    * price/stock). Category and rate are system-only fields and never create a task (ADR-041 §1).
    */
-  private boolean syncFieldsChanged(
+  private List<String> editedFields(
       ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c) {
-    if (!c.name().strip().equals(product.getName())) {
-      return true;
-    }
-    if (!c.images().equals(ProductSyncSnapshots.images(product))) {
-      return true;
-    }
-    if (!skuRows.isEmpty()) {
+    var fields = new java.util.ArrayList<String>();
+    if (!c.name().strip().equals(product.getName())) fields.add("name");
+    if (!c.images().equals(ProductSyncSnapshots.images(product))) fields.add("images");
+    boolean priceChanged = false;
+    boolean stockChanged = false;
+    if (skuRows.isEmpty()) {
+      priceChanged =
+          c.price() != null
+              && (product.getPrice() == null || c.price().compareTo(product.getPrice()) != 0);
+      stockChanged = !Objects.equals(c.stock(), product.getStock());
+    } else {
       Map<Long, EditProductCommand.EditSku> edits = new HashMap<>();
-      for (EditProductCommand.EditSku edit : c.skus()) {
-        edits.put(edit.id(), edit);
-      }
+      for (EditProductCommand.EditSku edit : c.skus()) edits.put(edit.id(), edit);
       for (ProductSkuDO row : skuRows) {
         EditProductCommand.EditSku edit = edits.get(row.getId());
-        if (edit == null
-            || edit.price().compareTo(row.getPrice()) != 0
-            || !Objects.equals(edit.stock(), row.getStock())) {
-          return true;
-        }
+        priceChanged |= edit.price().compareTo(row.getPrice()) != 0;
+        stockChanged |= !Objects.equals(edit.stock(), row.getStock());
       }
-      return false;
     }
-    if (c.price() != null
-        && (product.getPrice() == null || c.price().compareTo(product.getPrice()) != 0)) {
-      return true;
+    if (priceChanged) fields.add("price");
+    if (stockChanged) fields.add("stock");
+    return fields;
+  }
+
+  // Capture SKU values before writeSkuEdit mutates its input rows.
+  private static Map<String, Object> snapshot(
+      ProductDO product, List<ProductSkuDO> rows, String detail) {
+    Map<String, Object> values = new HashMap<>();
+    values.put("name", product.getName());
+    values.put("price", product.getPrice());
+    values.put("stock", product.getStock());
+    values.put("status", product.getStatus());
+    values.put("images", ProductSyncSnapshots.images(product));
+    values.put("detail", ProductSyncSnapshots.detail(detail));
+    values.put(
+        "skus",
+        rows.stream()
+            .map(
+                row ->
+                    new SkuValue(
+                        row.getAttrKey(),
+                        row.getAttrValues() == null ? null : JSON.readTree(row.getAttrValues()),
+                        row.getPrice(),
+                        row.getStock(),
+                        row.getImageUrl()))
+            .toList());
+    return values;
+  }
+
+  private record SkuValue(
+      String key, Object attributes, BigDecimal price, Integer stock, String image) {}
+
+  private void recordUpdate(
+      ProductDO product,
+      long revision,
+      String origin,
+      List<String> fields,
+      Instant time,
+      Map<String, Object> before,
+      List<DetailContent> detail) {
+    var after = snapshot(require(product.getId()), skuRows(product.getId()), null);
+    after.put("detail", detail);
+    var keys = new java.util.HashSet<>(fields);
+    if (keys.contains("offSale") || keys.contains("onSale")) keys.add("status");
+    if (keys.contains("price") || keys.contains("stock")) keys.add("skus");
+    if (!keys.contains("product")) {
+      before.keySet().retainAll(keys);
+      after.keySet().retainAll(keys);
     }
-    return !Objects.equals(c.stock(), product.getStock());
+    tasks.recordUpdate(
+        product.getTenantId(),
+        product.getId(),
+        revision,
+        origin,
+        String.join(",", fields),
+        time,
+        JSON.writeValueAsString(Map.of("before", before, "after", after)));
   }
 
   private ProductDO require(Long id) {
@@ -749,6 +875,16 @@ public class ProductSyncService {
     shops.requireEnabled(product.getShopId());
     if (!copies.isShopAuthorized(product.getShopId())) {
       throw new BusinessException(ErrorCode.WEIDIAN_SHOP_NOT_AUTHORIZED);
+    }
+  }
+
+  private List<DetailContent> readDetail(RemoteItem remote) {
+    try {
+      return weidian.readDetail(remote).orElse(null);
+    } catch (BusinessException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, WEIDIAN_FAILED, null);
     }
   }
 

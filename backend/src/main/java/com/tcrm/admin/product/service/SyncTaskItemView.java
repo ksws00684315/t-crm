@@ -12,6 +12,7 @@ public record SyncTaskItemView(
     String targetType,
     Long kolId,
     String kolCode,
+    String kolName,
     Long shopId,
     String shopName,
     String weidianItemId,

@@ -1,5 +1,6 @@
 package com.tcrm.admin.product.service;
 
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
@@ -33,6 +34,20 @@ final class ProductSyncSnapshots {
   private static final TypeReference<List<String>> IMAGE_LIST = new TypeReference<>() {};
 
   private ProductSyncSnapshots() {}
+
+  private static final TypeReference<List<DetailContent>> DETAIL_LIST = new TypeReference<>() {};
+
+  static List<DetailContent> detail(String value) {
+    return value == null ? null : JSON.readValue(value, DETAIL_LIST);
+  }
+
+  static String detailSnapshot(List<DetailContent> blocks) {
+    return JSON.writeValueAsString(blocks);
+  }
+
+  static boolean detailChanged(String previous, List<DetailContent> blocks) {
+    return blocks != null && !blocks.equals(detail(previous));
+  }
 
   /** One synchronised model inside the baseline; {@code attrKey} is the matching key (§5.2). */
   record SkuSnapshot(
@@ -248,6 +263,29 @@ final class ProductSyncSnapshots {
       }
     }
     return true;
+  }
+
+  static List<String> changedFields(String previousJson, RemoteItem remote, boolean ignoreStock) {
+    if (previousJson == null) return List.of();
+    JsonNode previous = JSON.readTree(previousJson);
+    JsonNode current = JSON.readTree(of(remote, List.of()));
+    List<String> fields = new ArrayList<>();
+    for (String key : List.of(NAME, IMAGES, PRICE, STOCK, STATUS, SKUS)) {
+      if ((ignoreStock && STOCK.equals(key))
+          || !previous.hasNonNull(key)
+          || !current.hasNonNull(key)) {
+        continue;
+      }
+      if (SKUS.equals(key)) {
+        if (complete(remote.skus())
+            && !sameSkus(previous.get(SKUS), skuSnapshots(remote.skus(), List.of()), ignoreStock)) {
+          fields.add(key);
+        }
+      } else if (!previous.get(key).equals(current.get(key))) {
+        fields.add(key);
+      }
+    }
+    return fields;
   }
 
   /**

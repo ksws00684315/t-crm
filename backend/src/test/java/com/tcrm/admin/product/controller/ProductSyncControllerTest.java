@@ -204,6 +204,7 @@ class ProductSyncControllerTest {
         "COPY",
         21L,
         "KOL-001",
+        "Creator",
         4L,
         "复制二店",
         "7001",
