@@ -57,31 +57,39 @@ const refreshing = ref(false);
 const bulkPrice = ref("");
 const bulkStock = ref<number | null>(null);
 type EditableSku = NonNullable<SourceProductDetail["skus"]>[number];
-const categoryOrder = ["颜色", "尺码", "款式", "型号"];
+/** Attribute values follow the attribute order the item defines, so grouping and sorting work by position instead of matching attribute titles (which are always the Weidian titles, never the UI language). */
+function populatedValues(sku: EditableSku): string[] {
+  return sku.attrValues.filter(attr => attr.attrValue.trim()).map(attr => attr.attrValue.trim());
+}
 const variantCategories = computed(() => {
-  const populated = new Set(
-    form.skus.flatMap(sku =>
-      sku.attrValues.filter(attr => attr.attrValue.trim()).map(attr => attr.attrTitle)
-    )
-  );
-  return [...new Set([...categoryOrder, ...populated])].filter(category => populated.has(category));
+  const titles: string[] = [];
+  for (const sku of form.skus)
+    for (const attr of sku.attrValues)
+      if (attr.attrValue.trim() && !titles.includes(attr.attrTitle)) titles.push(attr.attrTitle);
+  return titles;
 });
 const skuCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const displayedSkus = computed(() => {
   if (!form.skus.length) return [form];
-  const colors = new Map<string, EditableSku[]>();
+  const groups = new Map<string, EditableSku[]>();
   for (const sku of form.skus) {
-    const color = specValue(sku, "颜色");
-    if (!colors.has(color)) colors.set(color, []);
-    colors.get(color)?.push(sku);
+    const group = populatedValues(sku)[0] ?? "";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)?.push(sku);
   }
-  return [...colors.values()].flatMap(group =>
-    group.sort((first, second) => compareSizes(specValue(first, "尺码"), specValue(second, "尺码")))
+  return [...groups.values()].flatMap(group =>
+    group.sort((first, second) => compareVariantValues(first, second))
   );
 });
 
-function specValue(sku: EditableSku, title: string): string {
-  return sku.attrValues.find(attr => attr.attrTitle === title)?.attrValue.trim() ?? "";
+function compareVariantValues(first: EditableSku, second: EditableSku): number {
+  const a = populatedValues(first).slice(1);
+  const b = populatedValues(second).slice(1);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const compared = compareSizes(a[index] ?? "", b[index] ?? "");
+    if (compared !== 0) return compared;
+  }
+  return 0;
 }
 
 function apparelSizeRank(value: string): number | undefined {
@@ -670,7 +678,7 @@ onMounted(loadDetail);
 }
 .link-page h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--tcrm-font-size-section);
 }
 .link-page__grid {
   display: grid;
@@ -719,7 +727,7 @@ onMounted(loadDetail);
 }
 .main-image--empty {
   color: var(--tcrm-color-text-secondary);
-  font-size: 24px;
+  font-size: var(--tcrm-font-size-title);
 }
 @media (max-width: 1100px) {
   .link-page__grid {
@@ -757,7 +765,7 @@ onMounted(loadDetail);
   border: 1px dashed var(--el-border-color);
   background: var(--el-fill-color-blank);
   color: var(--el-text-color-secondary);
-  font-size: 24px;
+  font-size: var(--tcrm-font-size-title);
 }
 .source-gallery__add:hover:not(:disabled) {
   border-color: var(--el-color-primary);

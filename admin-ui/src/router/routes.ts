@@ -165,7 +165,8 @@ export const routes: RouteRecordRaw[] = [
               title: "productLinks.detailTitle",
               permission: "product:view",
               hideInMenu: true,
-              noTab: true
+              noTab: true,
+              componentName: "SourceProductPage"
             }
           },
           {

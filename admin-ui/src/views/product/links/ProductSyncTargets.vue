@@ -94,7 +94,33 @@ function scroll() {
 
 type Cell = { text?: string; images?: string[] };
 type Change = { label: string; before: Cell; after: Cell };
-const label = (key: string) => t("productLinks.shortFields." + key);
+// Full keys keep every label statically checkable by key-refs.spec.ts; a field or status the
+// backend adds later shows its raw value instead of a dangling locale key.
+const SHORT_FIELD_KEYS: Record<string, string> = {
+  name: "productLinks.shortFields.name",
+  price: "productLinks.shortFields.price",
+  images: "productLinks.shortFields.images",
+  stock: "productLinks.shortFields.stock",
+  skus: "productLinks.shortFields.skus",
+  offSale: "productLinks.shortFields.offSale",
+  onSale: "productLinks.shortFields.onSale",
+  detail: "productLinks.shortFields.detail",
+  status: "productLinks.shortFields.status",
+  product: "productLinks.shortFields.product"
+};
+const SYNC_STATE_KEYS: Record<string, string> = {
+  pending: "productLinks.syncStates.pending",
+  processing: "productLinks.syncStates.processing",
+  completed: "productLinks.syncStates.completed",
+  partial_failed: "productLinks.syncStates.partial_failed",
+  failed: "productLinks.syncStates.failed",
+  conflict: "productLinks.syncStates.conflict",
+  success: "productLinks.syncStates.success",
+  skipped: "productLinks.syncStates.skipped"
+};
+const label = (key: string) => (SHORT_FIELD_KEYS[key] ? t(SHORT_FIELD_KEYS[key]) : key);
+const syncState = (status: string) =>
+  SYNC_STATE_KEYS[status] ? t(SYNC_STATE_KEYS[status]) : status;
 function cell(key: string, value: unknown): Cell {
   if (value == null) return { text: "—" };
   if (key === "images") return { images: value as string[] };
@@ -243,7 +269,7 @@ const filters = [
                           ? 'danger'
                           : 'info'
                     "
-                    >{{ t("productLinks.syncStates." + row.status) }}</el-tag
+                    >{{ syncState(row.status) }}</el-tag
                   >
                   <div
                     v-if="row.errorMessage || row.remark || row.status === 'failed'"
@@ -290,12 +316,12 @@ h3,
   margin: 0 0 16px;
 }
 h3 {
-  font-size: 16px;
+  font-size: var(--tcrm-font-size-section);
 }
 small,
 .muted,
 .reason {
-  font-size: 13px;
+  font-size: var(--tcrm-font-size-help);
   color: var(--el-text-color-secondary);
   font-weight: 400;
 }
@@ -322,7 +348,7 @@ table {
   border-spacing: 0;
   width: 100%;
   table-layout: fixed;
-  font-size: 14px;
+  font-size: var(--tcrm-font-size-body);
 }
 .targets table {
   min-width: 655px;

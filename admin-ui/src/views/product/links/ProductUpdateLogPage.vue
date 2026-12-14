@@ -337,7 +337,7 @@ header {
 }
 h1 {
   margin: 0 0 6px;
-  font-size: 19px;
+  font-size: var(--tcrm-font-size-title);
 }
 header span,
 .title {
