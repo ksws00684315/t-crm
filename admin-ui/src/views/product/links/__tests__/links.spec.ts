@@ -5,8 +5,7 @@ import { KeepAlive, h, type VNode } from "vue";
 import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  listProductUpdates,
-  listProductSyncTasks,
+  listSyncHistory,
   listProductSyncTargets,
   manuallySyncProduct
 } from "@/api/product/product-update-log";
@@ -150,28 +149,21 @@ describe("Link management", () => {
 
   it("opens update history and requests a manual pull and sync", async () => {
     const pageInfo = { total: "1", page: 1, size: 10 };
-    vi.mocked(listProductUpdates).mockResolvedValue({
+    vi.mocked(listSyncHistory).mockResolvedValue({
       ...pageInfo,
       items: [
         {
+          itemId: "123456",
+          title: "测试母链接",
           revision: "4",
-          origin: "DETAIL_CHANGE",
+          source: "WEIDIAN",
+          changedFields: "detail",
           updateTime: "2026-12-13T06:30:00Z",
-          changedFields: ["detail"]
-        }
-      ]
-    });
-    vi.mocked(listProductSyncTasks).mockResolvedValue({
-      ...pageInfo,
-      items: [
-        {
-          id: "42",
-          basedOnRevision: "4",
+          taskId: "42",
+          taskTime: "2026-12-13T06:30:00Z",
           triggerType: "DETAIL_CHANGE",
           status: "completed",
-          createTime: "2026-12-13T06:30:00Z",
-          finishedAt: "2026-12-13T06:30:01Z",
-          errorMessage: null,
+          failure: null,
           successCount: 1,
           failCount: 0,
           skipCount: 0,
@@ -200,7 +192,7 @@ describe("Link management", () => {
     await page.get('[data-test="source-product-update-log"]').trigger("click");
     await flushPromises();
     expect(page.text()).toContain("母链接更新");
-    expect(page.text()).toContain("图文详情");
+    expect(page.text()).toContain("图文");
     await page
       .findAll("button")
       .find(button => button.text() === "查看明细")

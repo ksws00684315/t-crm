@@ -1,21 +1,25 @@
 import { http } from "../http";
 import type { PageResult } from "../types";
 
-export interface ProductUpdateEntry {
-  revision: string;
-  origin: string;
-  updateTime: string;
-  changedFields: string[];
+export interface HistoryFilters {
+  parent: string;
+  child: string;
+  source: string;
+  field: string;
 }
 
-export interface ProductSyncTask {
-  id: string;
-  basedOnRevision: string;
-  triggerType: string;
-  status: string;
-  createTime: string;
-  finishedAt: string | null;
-  errorMessage: string | null;
+export interface SyncHistoryRow {
+  itemId: string;
+  title: string;
+  revision: string;
+  updateTime: string | null;
+  source: string | null;
+  changedFields: string | null;
+  taskId: string | null;
+  taskTime: string | null;
+  triggerType: string | null;
+  status: string | null;
+  failure: string | null;
   successCount: number;
   failCount: number;
   skipCount: number;
@@ -33,27 +37,16 @@ export interface ProductSyncTarget {
   finishedAt: string | null;
 }
 
-export function listProductUpdates(
-  id: string,
+export function listSyncHistory(
+  filters: HistoryFilters,
   page: number,
   size: number
-): Promise<PageResult<ProductUpdateEntry>> {
+): Promise<PageResult<SyncHistoryRow>> {
+  const active = Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
   return http.request({
     method: "get",
-    url: `/product/products/${id}/update-logs`,
-    params: { page, size }
-  });
-}
-
-export function listProductSyncTasks(
-  id: string,
-  page: number,
-  size: number
-): Promise<PageResult<ProductSyncTask>> {
-  return http.request({
-    method: "get",
-    url: `/product/products/${id}/sync-tasks`,
-    params: { page, size, childCounts: true }
+    url: "/product/sync-history",
+    params: { ...active, page, size }
   });
 }
 

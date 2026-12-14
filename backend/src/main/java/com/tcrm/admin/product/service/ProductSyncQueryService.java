@@ -14,6 +14,7 @@ import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncTaskDO;
 import com.tcrm.admin.product.model.ProductSyncTaskItemDO;
 import com.tcrm.admin.product.model.ShopDO;
+import com.tcrm.admin.product.model.SyncHistoryRow;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
@@ -59,6 +60,14 @@ public class ProductSyncQueryService {
     this.skus = skus;
     this.shops = shops;
     this.kols = kols;
+  }
+
+  public PageResult<SyncHistoryRow> history(
+      int page, int size, String parent, String child, String source, String field) {
+    var paging = new Page<SyncHistoryRow>(page, size);
+    paging.setOptimizeCountSql(false);
+    var result = tasks.history(paging, parent, child, source, field);
+    return new PageResult<>(result.getRecords(), result.getTotal(), page, size);
   }
 
   /** Task history of one source product, newest first. */

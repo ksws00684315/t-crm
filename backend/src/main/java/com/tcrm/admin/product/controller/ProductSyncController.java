@@ -1,6 +1,7 @@
 package com.tcrm.admin.product.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.tcrm.admin.product.model.SyncHistoryRow;
 import com.tcrm.admin.product.service.ProductSyncQueryService;
 import com.tcrm.admin.product.service.ProductSyncService;
 import com.tcrm.admin.shared.AuditLog;
@@ -35,6 +36,19 @@ public class ProductSyncController {
   public ProductSyncController(ProductSyncService sync, ProductSyncQueryService queries) {
     this.sync = sync;
     this.queries = queries;
+  }
+
+  @GetMapping("/sync-history")
+  @SaCheckPermission("product:view")
+  public R<PageResult<SyncHistoryRow>> history(
+      @Valid @ModelAttribute SyncTaskPageQuery query,
+      @RequestParam(required = false) String parent,
+      @RequestParam(required = false) String child,
+      @RequestParam(required = false) String source,
+      @RequestParam(required = false) String field) {
+    return R.ok(
+        queries.history(
+            query.pageOrDefault(), query.sizeOrDefault(), parent, child, source, field));
   }
 
   @GetMapping("/products/{id}/sync-tasks")

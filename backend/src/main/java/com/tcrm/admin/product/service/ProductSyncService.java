@@ -207,7 +207,12 @@ public class ProductSyncService {
                     .set(ProductDO::getStatus, newStatus)
                     .set(ProductDO::getUpdateBy, current.id())
                     .set(ProductDO::getUpdateTime, now));
-            recordUpdate(locked, revision, ProductSyncTasks.SYSTEM_EDIT, List.of("status"), now);
+            recordUpdate(
+                locked,
+                revision,
+                ProductSyncTasks.SYSTEM_EDIT,
+                List.of(newStatus == 1 ? "onSale" : "offSale"),
+                now);
             state.setRevision(revision);
             taskBook.createForRevision(locked, state, revision, ProductSyncTasks.SYSTEM_EDIT);
             TransactionalEvents.publish(events, new ProductStatusChangedEvent(id));
@@ -489,6 +494,9 @@ public class ProductSyncService {
               ProductSyncSnapshots.changedFields(state.getRemoteSnapshot(), remote, fromPush));
       if (ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail)) {
         fields.add("detail");
+      }
+      if (remote.onSale() != null && fields.remove("status")) {
+        fields.add(remote.onSale() ? "onSale" : "offSale");
       }
       if (fields.isEmpty()) fields.add("product");
       recordUpdate(product, revision, trigger, fields, now);
