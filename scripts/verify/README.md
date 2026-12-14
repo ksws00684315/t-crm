@@ -1,0 +1,127 @@
+# 验收脚本
+
+## 微店源商品同步验收（任务 165）
+
+`weidian_sync_verify.py` 用来在**预览环境**上执行 [ADR-041](../../docs/06-架构决策/ADR-041-源商品双向同步与微店消息推送.md) 第 9 节的验收：通过管理端接口驱动后端真实调用微店，用只读 SQL 读同步任务、同步状态与推送收件箱，逐步记录操作、预期、实际与证据，最后输出控制台表格和 markdown 报告。真实微店只有正式环境具备调用条件，本地开发按 ADR-041 用模拟微店测试，所以这个脚本只在预览环境运行，且**只操作命令行指定的测试商品**。
+
+### 前提
+
+- 预览环境已部署包含任务 166～171、175、178 的后端；写操作白名单 `crm.weidian.write-allowlist` 里只有本次的测试商品 id。白名单由任务 178 实现，不在脚本里兜底。
+- 测试商品至少提供一个：无型号用 `--item-no-sku`，有型号用 `--item-with-sku`，可同时给。副本只作为只读参考，用 `--copy-of-no-sku` 传入无型号商品的副本 id，因此必须同时给 `--item-no-sku`。只给一个商品时脚本进入单商品模式（见下文）。
+- 管理端令牌。登录接口需要图形验证码，脚本识别不了，实际用 `--token`；`--username --password` 只在验证码关闭时可用（例如预览库单独关掉）。
+- 本机有 `psql`（PostgreSQL 客户端）。脚本只用它做只读查询，不写数据库。
+- `--dsn` 只接受标准 URI（`postgresql://user:password@host:port/db`）。密码经 `PGPASSWORD` 传给 psql，不出现在 argv、日志和报告里；`host=...` 这类 key=value 写法会被拒绝。
+- 可选：从预览环境导出的后端日志文件，`--backend-log`。第 1 步靠这条日志回答「`vdian.item.get` 返回了哪些字段」，并核对每个型号的 `skuId` 与属性 ID；第 3 步靠日志里的 `vdian.item.update` 行判断回传参数名。后端目前不记录回传请求体，第 3 步通常只能给出「需人工 / 第二轮」。
+
+### 命令
+
+```bash
+# 口令只放在环境变量里；--dsn 只写 host:port/db
+PGHOST=127.0.0.1 PGPORT=55432 PGDATABASE=tcrm_preview \
+PGUSER=<user> PGPASSWORD=<password> \
+python3 scripts/verify/weidian_sync_verify.py \
+  --base-url http://127.0.0.1:8890 \
+  --dsn 'postgresql://127.0.0.1:55432/tcrm_preview' \
+  --shop-id <weidian_shop_id> \
+  [--item-no-sku <itemId>] [--item-with-sku <itemId>] \
+  [--new-image-url https://.../main.jpg] \
+  [--copy-of-no-sku <itemId> ...] \
+  [--username admin --password ... | --token <jwt>] \
+  [--steps 1,2,4] [--dry-run] [--report /tmp/165-report.md] \
+  [--backend-log /tmp/crm-admin.log] [--wait-seconds 180]
+```
+
+两个 item 至少给一个；只给一个时进入单商品模式，`--dry-run` 也只出现这一个商品。
+
+任务 165 的真实店铺只提供一个有型号商品（店铺 `1846628383`，item `7933077648`，25 个型号），因此实际命令是：
+
+```bash
+python3 scripts/verify/weidian_sync_verify.py \
+  --base-url http://127.0.0.1:8890 \
+  --dsn 'postgresql://127.0.0.1:55432/tcrm_preview' \
+  --shop-id 1846628383 --item-with-sku 7933077648 \
+  --new-image-url https://.../main.jpg \
+  --push-not-subscribed \
+  --token <jwt> --report /tmp/165-report.md
+```
+
+本次推送未订阅，所以真实运行带 `--push-not-subscribed`：第 6 步固定为「未确认（负责人确认推送未订阅）」，不因收件箱里恰好有记录而判通过。
+
+没有 `--continue-on-fail`：失败即停，已尝试写入时自动执行第 8 步恢复。
+
+先跑一次 `--dry-run` 核对每一步的 HTTP 方法、路径、请求体摘要和 SQL。`--dry-run` 不联网、不连库，可以在本机跑。
+
+### 步骤与 ADR-041 第 9 行的对应
+
+| 步骤 | 类型 | ADR-041 §9 行 | 做什么 |
+|---|---|---|---|
+| 1 | 只读 | 第 3 行 | 对每个测试商品各做一次「从微店刷新」，等任务结束；读 `crm_product_sync_task` / `crm_product_sync_task_item` / `crm_product_sync_state.remote_snapshot`，记 `crossedPrice`、`weight`、`skus`、`attrList`、`cate_ids`、`itemDeliveryDTOs`、`itemTemplateInfo` 在不在；比对系统名称、图片、价格、库存、状态、型号与快照。快照里任一必需字段缺失 → 该行未确认（即使日志证明微店返回了它）；型号没有 `skuId`、型号数与日志不一致 → 失败 |
+| 2 | 写 | 第 1 行 | 改第 2 步目标商品的名称（有 `--item-no-sku` 时用它，否则用唯一的有型号商品；`PUT /admin-api/product/products/{id}`，回传 `images`、`category`、`rate` 与 `expectedRevision`），等推送完成；再改主图（`--new-image-url`，未提供则跳过该子步并记未确认）。主图指列表第一张，新列表 = `[new_url] + 旧列表[1:]`，其余图片保留；商品当前图片为空、或新地址已在图片列表里时预检拒绝。核对系统 `crm_product.images`、回查快照 `remote_snapshot.images` 与任务明细；输出非同步字段清单，微店侧标注「负责人肉眼核对」 |
+| 3 | 只读 | 第 9 行 | 回查字段与回传请求体里的店铺属性参数名（`shopPropertyDOS` / `shopProperties`）。参数名不一致 → 失败；一致或缺失都不给通过：快照不含店铺属性，往返一致无法证明，输出「需人工 / 第二轮」 |
+| 4 | 写 | 第 2 行 | 每个测试商品各下架再上架（`PUT .../status`），核对系统状态、同步状态与任务明细 |
+| 5 | 写 | 第 4 行 | 无型号商品改库存；有型号商品改第一个型号的价格与库存；核对源商品与副本的明细结果，副本 id 与 `--copy-of-no-sku` 比较。只给 `--item-no-sku` 时型号子步骤记「不适用（未提供有型号商品）」；只给 `--item-with-sku` 时无型号子步骤记「不适用（未提供无型号商品）」，只走型号分支。微店侧新增/删除型号由人工在微店后台操作；源商品型号 `skuId:attrIds` 从日志核对，副本侧没有证据 → 未确认 |
+| 6 | 只读 | 第 5～7 行 | 按店铺与商品 id 查 `crm_weidian_push_inbox`，列出 `seq/msg_type/change_type/status/result_reason/received_at`；断言「连续三次保存产生恰好 3 条编辑消息：done 恰好 1 条、其余 SUPERSEDED」与「写入时段没有新的 `trigger_type='WEIDIAN_CHANGE'` 任务」；证据不足 → 未确认。带 `--push-not-subscribed` 时固定未确认，不查收件箱 |
+| 7 | 只读 | 第 8 行 | 写调用（明细 `attempts`）、回查调用（刷新次数 + 已处理推送）、脚本自身管理端请求分开计数；估算口径写在证据里；扫任务明细与收件箱 `error_message` 里的 `10004/10005`，命中记为上限证据，没有就写「未确认」 |
+| 8 | 写 | 收尾 | 用第 1 步记录的原值恢复第 2/4/5 步改过的系统字段（name/images/price/category/rate/status/skus），并逐项校验；微店侧新增或删除的型号按当前结构保留，结构恢复需人工 |
+
+第 2、4、5、8 步是写操作：每次请求前打印 `WRITE item=<id> op=<...>`。写请求发出前先把这次写入标记为「已尝试」：超时或 5xx 也按可能已经落库处理，照样走第 8 步恢复。任何写步骤执行前都会先确保该商品的原值快照存在，缺则只读补记，读不到就拒绝写入。某步失败后停止，已尝试写入时自动执行第 8 步（无论 `--steps` 是否包含 8）。
+
+### 安全约束
+
+- 只写命令行给出的 `--item-no-sku` / `--item-with-sku`（至少一个）；启动时校验 id 为数字且互不相同，任何其它 id 一律拒绝。副本只读。
+- DSN 不能带口令：userinfo 里的 `user:pass@`、query 里的 `password=`、以及多于一个未转义的 `@` 都会在启动时被拒绝，报错不回显 DSN。用户名移到 `PGUSER`，口令只经 `PGPASSWORD` 环境变量；argv、日志与报告只出现 `host:port/db`。
+- `--new-image-url` 只接受 `https://host/path`：带 query、fragment、`@`、用户名/口令或空白的地址在启动时拒绝，避免签名或令牌进入日志与报告。商品当前图片为空时拒绝改主图（改完无法恢复为空，编辑接口要求 images 非空）；新地址已在该商品图片列表里时也拒绝（避免 `[a,n] -> [n,n]` 重复）。
+- `--copy-of-no-sku` 必须同时提供 `--item-no-sku`；只给有型号商品时副本参数不适用，脚本报错。
+- 不打印、不写报告：token、口令、数据库密码。
+- 数据库只读。脚本不改状态、不删数据。
+- 失败即停，没有放大型开关；已完成的步骤与证据照常写进报告，已尝试写入的字段自动恢复。
+
+### 输出
+
+- 控制台：步骤 / 类型 / 预期 / 实际 / 结果表，以及每步的证据行。
+- `--report`：markdown 报告，包含环境（预览库只写 `host:port/db`）、结果表、逐步证据、原值快照（第 8 步据此恢复）、停止原因。
+
+### 结果取值
+
+- **PASS**：每一步都在有证据的前提下才会给出；缺字段、缺日志、缺型号 `skuId` 或无法证明往返一致时不给 PASS。
+- **FAIL**：系统字段与快照不一致、日志与快照不一致、任务明细失败、恢复后仍有差异。失败后停止并自动收尾。
+- **UNVERIFIED（未确认）**：证据不足或需要人工在微店后台确认。第 3 步一定落在这一档，第 5 步的微店侧型号结构、第 6 步的推送判据在缺证据时也落在这一档。
+- **SKIP**：本次没有选择该步骤，或因前序失败没有执行。
+
+第 3、6 步的结论需要人工判读：脚本给证据，最终口径由负责人和复核表确认。第 1 步的字段清单与型号 `skuId` 依赖 `--backend-log`，没提供时第 3 行记「未确认」。
+
+数据库行里的型号 id 是整数，商品详情接口返回的是字符串；脚本在第 1、5、8 步比较型号 id 与 `attrKey` 时统一转成字符串，避免类型不一致误判。
+
+### 单商品模式
+
+只给一个商品时，脚本只刷新、只写这一个商品，`--dry-run` 也不会出现第二个商品。允许的操作与负责人 2026-12-14 的授权一致：改名、上架、下架、改库存、改主图。
+
+**只给 `--item-no-sku`（单无型号商品）**
+
+| 步骤 | 结果预期 |
+|---|---|
+| 1 回查 | 有 `--backend-log` 且必需字段齐全 → PASS；缺日志或快照缺字段 → 未确认 |
+| 2 改名 / 改主图 | 提供 `--new-image-url` 且系统、快照、明细都一致 → PASS；未提供 → 未确认；名称或主图不一致 → FAIL |
+| 3 店铺属性 | 未确认（需人工 / 第二轮） |
+| 4 上下架 | 下架与上架各成功 → PASS |
+| 5 库存与型号 | 库存修改成功，但型号子步骤「不适用（未提供有型号商品）」→ 未确认，不记 PASS |
+| 6 消息推送 | 加 `--push-not-subscribed` → 固定未确认（负责人确认推送未订阅）；不加时按收件箱证据判读 |
+| 7 调用量 | 有调用记录 → PASS；没有可计数记录 → 未确认；命中 `10004/10005` 记上限证据 |
+| 8 收尾 | 有写入 → 恢复并校验 name/images/price/category/rate/status/stock → PASS；没有写入 → SKIP |
+
+**只给 `--item-with-sku`（单有型号商品）**
+
+第 2 步的改名与主图作用于该有型号商品。第 5 步只走型号分支：检查该商品有型号、每个型号 `price/stock` 非空（空则提示先运行第 1 步），改第一个型号 `price + 0.01`、`stock + 1`，回读 `crm_product_sku` 断言价格、库存与任务明细成功；无型号子步骤记「不适用（未提供无型号商品）」。`--copy-of-no-sku` 不适用。
+
+| 步骤 | 结果预期 |
+|---|---|
+| 1 回查 | 有 `--backend-log` 且字段与 25 个型号的 `skuId` 齐全 → PASS；否则未确认 |
+| 2 改名 / 改主图 | 同单无型号；主图只替换列表第一张，其余保留 |
+| 3 店铺属性 | 未确认（需人工 / 第二轮） |
+| 4 上下架 | 下架与上架各成功 → PASS |
+| 5 库存与型号 | 型号价格/库存与明细成功，但无型号子步骤「不适用（未提供无型号商品）」，微店侧型号结构需人工 → 未确认，不记 PASS |
+| 6 消息推送 | 加 `--push-not-subscribed` → 固定未确认；不加时按收件箱证据判读 |
+| 7 调用量 | 有调用记录 → PASS；没有可计数记录 → 未确认；命中 `10004/10005` 记上限证据 |
+| 8 收尾 | 有写入 → 恢复并校验 name/images/price/category/rate/status/skus → PASS；没有写入 → SKIP |
+
+改主图的预检（两种单商品模式相同）：商品当前 `images` 为空时拒绝（改完无法恢复为空）；`--new-image-url` 已在该商品图片列表里时拒绝（避免重复）；地址本身不能带 query、fragment、`@`、用户名/口令或空白。
