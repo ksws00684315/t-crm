@@ -47,7 +47,7 @@ class WeidianItemSyncHttpTest {
     WeidianClient client =
         new WeidianClient(
             tokens, mock(WeidianRateLimiter.class), gateway, mock(WeidianRetryDelay.class));
-    api = new WeidianBusinessApiClient(client, new WeidianBusinessApiParser());
+    api = new WeidianBusinessApiClient(client, new WeidianBusinessApiParser(), "");
   }
 
   @AfterEach
