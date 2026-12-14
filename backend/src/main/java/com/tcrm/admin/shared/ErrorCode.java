@@ -107,6 +107,7 @@ public enum ErrorCode {
   WEIDIAN_CREDENTIAL_INVALID(422, "Weidian appkey or secret is invalid"),
   WEIDIAN_API_FAILED(502, "Weidian API request failed"),
   WEIDIAN_RATE_LIMITED(429, "Weidian API rate limit wait timed out"),
+  WEIDIAN_WRITE_NOT_ALLOWED(422, "Weidian write is outside the configured allowlist"),
   GOOGLE_CREDENTIAL_MISSING(422, "Google service account is not configured"),
   GOOGLE_CREDENTIAL_INVALID(422, "Google service account key is invalid or revoked"),
   GOOGLE_SHEET_FORBIDDEN(422, "The spreadsheet is not shared with the service account"),

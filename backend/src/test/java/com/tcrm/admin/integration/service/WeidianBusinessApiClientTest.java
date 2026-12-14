@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 class WeidianBusinessApiClientTest {
   private final WeidianClient client = mock(WeidianClient.class);
   private final WeidianBusinessApiClient api =
-      new WeidianBusinessApiClient(client, new WeidianBusinessApiParser());
+      new WeidianBusinessApiClient(client, new WeidianBusinessApiParser(), "");
 
   @Test
   void shouldUseDocumentedMethodAndVersionForEveryBusinessApi() {

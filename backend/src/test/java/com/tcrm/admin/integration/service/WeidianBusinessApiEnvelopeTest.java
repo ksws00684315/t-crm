@@ -32,7 +32,7 @@ class WeidianBusinessApiEnvelopeTest {
   private final WeidianRetryDelay delay = mock(WeidianRetryDelay.class);
   private final WeidianBusinessApi api =
       new WeidianBusinessApiClient(
-          new WeidianClient(tokens, limiter, gateway, delay), new WeidianBusinessApiParser());
+          new WeidianClient(tokens, limiter, gateway, delay), new WeidianBusinessApiParser(), "");
 
   @BeforeEach
   void authorizedShop() {

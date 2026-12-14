@@ -158,6 +158,10 @@ crm:
     api-base-url: https://api.vdian.com/api
     oauth-base-url: https://oauth.open.weidian.com
     qps: 5
+    # Preview/verification write guard (task 178): CSV of vdian item ids that may receive writes.
+    # Empty (production) allows every write; non-empty permits only the listed items and also
+    # refuses vdian.item.add and vdian.item.saveItemDetail, which cannot name an allowlisted item.
+    write-allowlist: ${TCRM_WEIDIAN_WRITE_ALLOWLIST:}
   google:
     # OAuth token endpoint and Sheets API for product source sheets (ADR-021). Tests use a stub.
     token-uri: https://oauth2.googleapis.com/token
