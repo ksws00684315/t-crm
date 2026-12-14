@@ -70,7 +70,7 @@ export function listJobsByToken(
 
 export function listCopyJobItems(
   id: string,
-  query: { page: number; size: number; statusOrder?: "ASCENDING" | "DESCENDING" }
+  query: { page: number; size: number; status?: string; statusOrder?: "ASCENDING" | "DESCENDING" }
 ): Promise<PageResult<CopyJobItemVO>> {
   return http.request<PageResult<CopyJobItemVO>>({
     method: "get",

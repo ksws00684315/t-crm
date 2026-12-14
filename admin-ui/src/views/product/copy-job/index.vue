@@ -63,6 +63,13 @@ async function searchKols(keyword: string) {
   }
 }
 
+const detailStatus = ref("");
+const detailFilters = [
+  ["", "common.all"],
+  ["failed", "productLinks.onlyFailed"],
+  ["success", "productLinks.onlySuccess"],
+  ["skipped", "productLinks.onlySkipped"]
+];
 const detailVisible = ref(false);
 const detailLoading = ref(false);
 const detailFailed = ref(false);
@@ -277,6 +284,7 @@ async function loadItems(): Promise<void> {
     const page = await listCopyJobItems(job.id, {
       page: detailQuery.page,
       size: detailQuery.size,
+      ...(detailStatus.value ? { status: detailStatus.value } : {}),
       ...(detailSort.value ? { statusOrder: detailSort.value } : {})
     });
     if (request !== detailRequest) return;
@@ -293,6 +301,7 @@ async function loadItems(): Promise<void> {
 
 function openDetail(row: CopyJobVO): void {
   detailJob.value = row;
+  detailStatus.value = "";
   detailSort.value = undefined;
   detailTableKey.value++;
   detailRows.value = [];
@@ -512,6 +521,16 @@ onMounted(() => {
         :closable="false"
         show-icon
       />
+      <el-radio-group
+        v-model="detailStatus"
+        class="copy-job__filters"
+        :aria-label="t('copyJob.status')"
+        @change="onDetailPage(1)"
+      >
+        <el-radio-button v-for="[value, key] in detailFilters" :key="value" :value="value">
+          {{ t(key) }}
+        </el-radio-button>
+      </el-radio-group>
       <DataTable
         :key="detailTableKey"
         class="copy-job-table"
@@ -614,6 +633,10 @@ onMounted(() => {
 .copy-job-table :deep(.el-table__body tr:hover > td.el-table__cell) {
   background-color: var(--tcrm-color-muted);
 }
+.copy-job__filters {
+  margin-block: 8px 16px;
+}
+
 .copy-job__item-id,
 .copy-job__item-id :deep(.copy-text__value) {
   overflow-wrap: anywhere;
