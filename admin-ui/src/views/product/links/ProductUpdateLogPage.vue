@@ -180,8 +180,9 @@ function openDetails(id: string) {
               :label="translate('shortFields', field)" /></el-select
         ></el-form-item>
         <div>
-          <el-button type="primary" native-type="submit">{{ t("common.search") }}</el-button
-          ><el-button @click="search(true)">{{ t("common.reset") }}</el-button>
+          <el-button type="primary" native-type="submit">{{
+            t("common.search")
+          }}</el-button><el-button @click="search(true)">{{ t("common.reset") }}</el-button>
         </div>
       </el-form>
     </el-card>
@@ -245,11 +246,7 @@ function openDetails(id: string) {
                   <el-tag type="info">{{
                     t("productLinks.syncSkippedCount", { n: row.skipCount })
                   }}</el-tag>
-                </div>
-                <small v-if="row.taskTime"
-                  >{{ translate("syncOrigins", row.triggerType) }} ·
-                  {{ formatInstant(row.taskTime) }}</small
-                > </template
+                </div> </template
               ><span v-else>{{ t("productLinks.noTask") }}</span>
             </template></el-table-column
           >
@@ -263,9 +260,13 @@ function openDetails(id: string) {
           >
           <el-table-column :label="t('common.actions')" width="96" fixed="right" align="center"
             ><template #default="{ row }"
-              ><el-button v-if="row.taskId" link type="primary" @click="openDetails(row.taskId)">{{
-                t("productLinks.viewSyncTargets")
-              }}</el-button
+              ><el-button
+                v-if="row.taskId"
+                class="detail-link"
+                link
+                type="primary"
+                @click="openDetails(row.taskId)"
+                >{{ t("productLinks.viewSyncTargets") }}</el-button
               ><span v-else>—</span></template
             ></el-table-column
           >
@@ -299,6 +300,7 @@ function openDetails(id: string) {
 .product-update-log {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   container-type: inline-size;
   gap: 16px;
   min-width: 0;
@@ -315,7 +317,6 @@ h1 {
   font-size: 19px;
 }
 header span,
-small,
 .title {
   color: var(--el-text-color-secondary);
 }
@@ -327,6 +328,9 @@ small,
   border-top: 1px solid var(--el-border-color-lighter);
   padding-top: 16px;
   margin-top: 16px;
+}
+.product-update-log .detail-link {
+  font-weight: 400;
 }
 .filters .el-form-item {
   margin: 0;
