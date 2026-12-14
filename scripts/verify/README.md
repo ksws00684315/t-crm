@@ -6,8 +6,8 @@
 
 ### 前提
 
-- 预览环境已部署包含任务 166～171、175、178 的后端；写操作白名单 `crm.weidian.write-allowlist` 里只有本次的两个测试商品 id。白名单由任务 178 实现，不在脚本里兜底。
-- 一个无型号测试商品、一个有型号测试商品，各自至少两个由本系统复制流程创建的副本；副本只作为只读参考，用 `--copy-of-no-sku` 传入无型号商品的副本 id。
+- 预览环境已部署包含任务 166～171、175、178 的后端；写操作白名单 `crm.weidian.write-allowlist` 里只有本次的测试商品 id。白名单由任务 178 实现，不在脚本里兜底。
+- 默认给一个无型号测试商品和一个有型号测试商品，各自至少两个由本系统复制流程创建的副本；副本只作为只读参考，用 `--copy-of-no-sku` 传入无型号商品的副本 id。只有一个无型号商品时省略 `--item-with-sku`，脚本进入单商品模式（见下文）。
 - 管理端令牌。登录接口需要图形验证码，脚本识别不了，实际用 `--token`；`--username --password` 只在验证码关闭时可用（例如预览库单独关掉）。
 - 本机有 `psql`（PostgreSQL 客户端）。脚本只用它做只读查询，不写数据库。
 - `--dsn` 只接受标准 URI（`postgresql://user:password@host:port/db`）。密码经 `PGPASSWORD` 传给 psql，不出现在 argv、日志和报告里；`host=...` 这类 key=value 写法会被拒绝。
@@ -23,11 +23,23 @@ python3 scripts/verify/weidian_sync_verify.py \
   --base-url http://127.0.0.1:8890 \
   --dsn 'postgresql://127.0.0.1:55432/tcrm_preview' \
   --shop-id <weidian_shop_id> \
-  --item-no-sku <itemId> --item-with-sku <itemId> \
+  --item-no-sku <itemId> [--item-with-sku <itemId>] \
+  [--new-image-url https://.../main.jpg] \
   [--copy-of-no-sku <itemId> ...] \
   [--username admin --password ... | --token <jwt>] \
   [--steps 1,2,4] [--dry-run] [--report /tmp/165-report.md] \
   [--backend-log /tmp/crm-admin.log] [--wait-seconds 180]
+```
+
+任务 165 的真实店铺只提供一个无型号商品（店铺 `1846628383`，item `7933077648`），因此实际命令是：
+
+```bash
+python3 scripts/verify/weidian_sync_verify.py \
+  --base-url http://127.0.0.1:8890 \
+  --dsn 'postgresql://127.0.0.1:55432/tcrm_preview' \
+  --shop-id 1846628383 --item-no-sku 7933077648 \
+  --new-image-url https://.../main.jpg \
+  --token <jwt> --report /tmp/165-report.md
 ```
 
 没有 `--continue-on-fail`：失败即停，已尝试写入时自动执行第 8 步恢复。
@@ -38,11 +50,11 @@ python3 scripts/verify/weidian_sync_verify.py \
 
 | 步骤 | 类型 | ADR-041 §9 行 | 做什么 |
 |---|---|---|---|
-| 1 | 只读 | 第 3 行 | 对两个测试商品各做一次「从微店刷新」，等任务结束；读 `crm_product_sync_task` / `crm_product_sync_task_item` / `crm_product_sync_state.remote_snapshot`，记 `crossedPrice`、`weight`、`skus`、`attrList`、`cate_ids`、`itemDeliveryDTOs`、`itemTemplateInfo` 在不在；比对系统名称、图片、价格、库存、状态、型号与快照。快照里任一必需字段缺失 → 该行未确认（即使日志证明微店返回了它）；型号没有 `skuId`、型号数与日志不一致 → 失败 |
-| 2 | 写 | 第 1 行 | 只改无型号测试商品的名称（`PUT /admin-api/product/products/{id}`，回传 `images`、`category`、`rate` 与 `expectedRevision`），等推送完成；输出非同步字段清单，微店侧标注「负责人肉眼核对」 |
+| 1 | 只读 | 第 3 行 | 对每个测试商品各做一次「从微店刷新」，等任务结束；读 `crm_product_sync_task` / `crm_product_sync_task_item` / `crm_product_sync_state.remote_snapshot`，记 `crossedPrice`、`weight`、`skus`、`attrList`、`cate_ids`、`itemDeliveryDTOs`、`itemTemplateInfo` 在不在；比对系统名称、图片、价格、库存、状态、型号与快照。快照里任一必需字段缺失 → 该行未确认（即使日志证明微店返回了它）；型号没有 `skuId`、型号数与日志不一致 → 失败 |
+| 2 | 写 | 第 1 行 | 先改无型号测试商品的名称（`PUT /admin-api/product/products/{id}`，回传 `images`、`category`、`rate` 与 `expectedRevision`），等推送完成；再改主图（`--new-image-url`，未提供则跳过该子步并记未确认），核对系统 `crm_product.images`、回查快照 `remote_snapshot.images` 与任务明细；输出非同步字段清单，微店侧标注「负责人肉眼核对」 |
 | 3 | 只读 | 第 9 行 | 回查字段与回传请求体里的店铺属性参数名（`shopPropertyDOS` / `shopProperties`）。参数名不一致 → 失败；一致或缺失都不给通过：快照不含店铺属性，往返一致无法证明，输出「需人工 / 第二轮」 |
-| 4 | 写 | 第 2 行 | 两个测试商品各下架再上架（`PUT .../status`），核对系统状态、同步状态与任务明细 |
-| 5 | 写 | 第 4 行 | 无型号商品改库存；有型号商品改第一个型号的价格与库存；核对源商品与副本的明细结果，副本 id 与 `--copy-of-no-sku` 比较。微店侧新增/删除型号由人工在微店后台操作；源商品型号 `skuId:attrIds` 从日志核对，副本侧没有证据 → 未确认 |
+| 4 | 写 | 第 2 行 | 每个测试商品各下架再上架（`PUT .../status`），核对系统状态、同步状态与任务明细 |
+| 5 | 写 | 第 4 行 | 无型号商品改库存；有型号商品改第一个型号的价格与库存；核对源商品与副本的明细结果，副本 id 与 `--copy-of-no-sku` 比较。单商品模式只做库存，型号子步骤记「不适用（未提供有型号商品）」。微店侧新增/删除型号由人工在微店后台操作；源商品型号 `skuId:attrIds` 从日志核对，副本侧没有证据 → 未确认 |
 | 6 | 只读 | 第 5～7 行 | 按店铺与商品 id 查 `crm_weidian_push_inbox`，列出 `seq/msg_type/change_type/status/result_reason/received_at`；断言「连续三次保存产生恰好 3 条编辑消息：done 恰好 1 条、其余 SUPERSEDED」与「写入时段没有新的 `trigger_type='WEIDIAN_CHANGE'` 任务」；证据不足 → 未确认 |
 | 7 | 只读 | 第 8 行 | 写调用（明细 `attempts`）、回查调用（刷新次数 + 已处理推送）、脚本自身管理端请求分开计数；估算口径写在证据里；扫任务明细与收件箱 `error_message` 里的 `10004/10005`，命中记为上限证据，没有就写「未确认」 |
 | 8 | 写 | 收尾 | 用第 1 步记录的原值恢复第 2/4/5 步改过的系统字段（name/images/price/category/rate/status/skus），并逐项校验；微店侧新增或删除的型号按当前结构保留，结构恢复需人工 |
@@ -51,7 +63,7 @@ python3 scripts/verify/weidian_sync_verify.py \
 
 ### 安全约束
 
-- 只写 `--item-no-sku` 与 `--item-with-sku`；启动时校验 id 非空、为数字且互不相同，任何其它 id 一律拒绝。副本只读。
+- 只写 `--item-no-sku` 与可选的 `--item-with-sku`；启动时校验 id 为数字且互不相同，任何其它 id 一律拒绝。副本只读。
 - DSN 不能带口令：userinfo 里的 `user:pass@`、query 里的 `password=`、以及多于一个未转义的 `@` 都会在启动时被拒绝，报错不回显 DSN。用户名移到 `PGUSER`，口令只经 `PGPASSWORD` 环境变量；argv、日志与报告只出现 `host:port/db`。
 - 不打印、不写报告：token、口令、数据库密码。
 - 数据库只读。脚本不改状态、不删数据。
@@ -70,3 +82,18 @@ python3 scripts/verify/weidian_sync_verify.py \
 - **SKIP**：本次没有选择该步骤，或因前序失败没有执行。
 
 第 3、6 步的结论需要人工判读：脚本给证据，最终口径由负责人和复核表确认。第 1 步的字段清单与型号 `skuId` 依赖 `--backend-log`，没提供时第 3 行记「未确认」。
+
+### 单商品模式
+
+省略 `--item-with-sku` 时，脚本只刷新、只写 `--item-no-sku` 一个商品，`--dry-run` 也不会出现第二个商品。允许的操作与负责人 2026-12-14 的授权一致：改名、上架、下架、改库存、改主图。八步的结果预期：
+
+| 步骤 | 单商品模式结果 |
+|---|---|
+| 1 回查 | 有 `--backend-log` 且必需字段齐全 → PASS；缺日志或快照缺字段 → 未确认 |
+| 2 改名 / 改主图 | 提供 `--new-image-url` 且系统、快照、明细都一致 → PASS；未提供 → 未确认；名称或主图不一致 → FAIL |
+| 3 店铺属性 | 未确认（需人工 / 第二轮） |
+| 4 上下架 | 下架与上架各成功 → PASS |
+| 5 库存与型号 | 库存修改成功，但型号子步骤「不适用（未提供有型号商品）」→ 未确认，不记 PASS |
+| 6 消息推送 | 本次推送未订阅、无收件箱记录 → 未确认 |
+| 7 调用量 | 有调用记录 → PASS；没有可计数记录 → 未确认；命中 `10004/10005` 记上限证据 |
+| 8 收尾 | 有写入 → 恢复并校验 name/images/price/category/rate/status/stock → PASS；没有写入 → SKIP |

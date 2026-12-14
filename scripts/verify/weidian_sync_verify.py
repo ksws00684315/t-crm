@@ -10,8 +10,9 @@ Standard library only. It never prints or stores a token, a password or the
 database password.
 
 Safety:
-- The only source products it writes to are --item-no-sku and --item-with-sku.
-  Every other item id (copies taken from the sync details) is read-only.
+- The only source products it writes to are --item-no-sku and, when given,
+  --item-with-sku; without the latter it runs in single-product mode. Every
+  other item id (copies taken from the sync details) is read-only.
 - Each write is announced as ``WRITE item=<id> op=<...>`` before it is sent.
 - A write is marked as attempted before the request leaves: a timeout or a 5xx
   still triggers the restore, because the backend may already have committed.
@@ -38,7 +39,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 STEP_TITLES = {
     1: "回查真实返回",
@@ -349,7 +350,9 @@ class Runner:
         self.originals = {}
         self.products = {}
         self.pid = {}
-        self.item_list = [args.item_no_sku, args.item_with_sku]
+        self.item_list = [args.item_no_sku] + (
+            [args.item_with_sku] if args.item_with_sku else []
+        )
         self.read_only_items = set(args.copy_of_no_sku)
         self.applied = False
         self.applied_items = set()
@@ -741,11 +744,14 @@ class Runner:
     # ------------------------------------------------------------- lifecycle
     def run(self):
         print(f"微店同步验收（任务 165） 后端={self.args.base_url} 店铺={self.args.shop_id}")
-        print(
-            "商品：无型号 item={} 有型号 item={}".format(
-                self.args.item_no_sku, self.args.item_with_sku
+        if self.args.item_with_sku:
+            print(
+                "商品：无型号 item={} 有型号 item={}".format(
+                    self.args.item_no_sku, self.args.item_with_sku
+                )
             )
-        )
+        else:
+            print(f"商品：无型号 item={self.args.item_no_sku}（单商品模式，未提供有型号商品）")
         if self.args.copy_of_no_sku:
             print("只读参考副本：" + " ".join(self.args.copy_of_no_sku))
         print("步骤：" + ",".join(str(step) for step in STEP_ORDER if step in self.steps))
@@ -786,7 +792,7 @@ class Runner:
             "    and p.is_deleted = false) t",
             shop=self.args.shop_id,
             i1=self.args.item_no_sku,
-            i2=self.args.item_with_sku,
+            i2=self.args.item_with_sku or self.args.item_no_sku,
         )
         by_item = {str(row["weidian_item_id"]): row for row in found}
         for item in self.item_list:
@@ -895,10 +901,10 @@ class Runner:
     def expected_of(self, step):
         return {
             1: "回查成功，快照含字段且每个型号有 skuId，系统字段与快照一致；缺字段或缺日志即未确认",
-            2: "只改名称后同步成功，系统其它字段不变，非同步字段清单给出",
+            2: "改名与改主图分别同步成功，系统其它字段不变，非同步字段清单给出",
             3: "店铺属性参数名只能给线索；往返一致要有证据，否则未确认",
             4: "下架再上架各同步成功，系统状态与任务明细一致",
-            5: "系统侧改库存与型号价格/库存成功；微店侧型号结构与副本 skuId 需人工/第二轮",
+            5: "系统侧改库存与型号价格/库存成功；微店侧型号结构与副本 skuId 需人工/第二轮；单商品模式型号子步骤不适用",
             6: "连续保存只处理一次、回声不建任务两条判据都有证据",
             7: "写调用、回查调用与脚本自身请求分开计数并合计",
             8: "第 2/4/5 步改过的系统字段（含 images）恢复为原值",
@@ -1037,7 +1043,8 @@ class Runner:
         self.record(
             1,
             self.expected_of(1),
-            "两个商品回查任务完成，快照与系统字段一致，日志字段与型号 skuId 齐全",
+            f"{len(self.item_list)} 个商品回查任务完成，快照与系统字段一致，"
+            "日志字段与型号 skuId 齐全",
             "PASS",
             evidence,
         )
@@ -1096,16 +1103,78 @@ class Runner:
             "  非同步字段（脚本只能核对系统侧，微店侧标注「负责人肉眼核对」）："
             + "、".join(f"{label}({key})" for key, label in NON_SYNC_FIELDS)
         )
-        evidence.append("  微店侧：负责人肉眼核对上述字段是否还在源商品与副本上")
+        evidence.append("  微店侧：负责人肉眼核对上述字段与主图是否还在源商品与副本上")
         if problems:
             raise VerifyError("；".join(problems))
+        image_reason = self.step2_image(item, product_id, after, evidence)
+        unverified = [image_reason] if image_reason else []
+        if unverified:
+            evidence.append("未确认原因：" + "；".join(unverified))
         self.record(
             2,
             self.expected_of(2),
-            "名称推送成功，其余同步字段未变；非同步字段待负责人肉眼核对",
-            "PASS",
+            "名称推送成功，其余同步字段未变；"
+            + ("主图子步骤未确认" if unverified else "主图子步骤完成并回查一致")
+            + "；非同步字段待负责人肉眼核对",
+            "UNVERIFIED" if unverified else "PASS",
             evidence,
         )
+
+    def step2_image(self, item, product_id, detail, evidence):
+        """Change the main image and read it back; return an unverified reason or None."""
+        url = self.args.new_image_url
+        if not url:
+            evidence.append("主图子步骤：跳过（未提供 --new-image-url），记未确认")
+            return "未提供 --new-image-url，主图子步骤未验证"
+        if list(detail.get("images") or []) != [url]:
+            since = self.latest_task_id(product_id)
+            self.send_edit(item, detail, f"主图 -> {url}", images=[url])
+            task = self.wait_task(product_id, since, f"改主图 item={item}")
+            items = self.task_items(task["id"])
+            after = self.get_detail(product_id)
+            problems = []
+            if list(after.get("images") or []) != [url]:
+                problems.append(f"系统图片是 {after.get('images')}，期望 [{url}]")
+            if task.get("status") != "completed":
+                problems.append(f"主图任务状态 {task.get('status')}")
+            if not self.all_items_success(items):
+                problems.append("主图任务明细没有全部成功：" + self.task_summary(task, items))
+            evidence.append(f"主图子步骤：images -> {url}")
+            evidence.append("  " + self.task_summary(task, items))
+            for line in self.item_evidence(items):
+                evidence.append("  " + line)
+            if problems:
+                raise VerifyError("；".join(problems))
+        else:
+            evidence.append(f"主图子步骤：系统图片已是 {url}，跳过写入，直接回查")
+        # The refresh is synchronous: the snapshot is committed before the response. It creates
+        # a push-back task only when the read differs from the system.
+        since = self.latest_task_id(product_id)
+        self.api.post(f"/admin-api/product/products/{product_id}/remote-refreshes")
+        self.refresh_calls += 1
+        latest = self.task(product_id)
+        if latest and latest["id"] > since:
+            refresh = self.wait_task(product_id, since, f"主图回查 item={item}")
+            refresh_items = self.task_items(refresh["id"])
+            evidence.append("  主图回查：" + self.task_summary(refresh, refresh_items))
+            if refresh.get("status") != "completed" or not self.all_items_success(
+                refresh_items
+            ):
+                evidence.append("  主图回查任务未完成，微店侧未确认")
+                return "主图回查任务未完成"
+        snapshot = (self.product_row(item) or {}).get("remote_snapshot") or {}
+        snapshot_images = list(snapshot.get("images") or [])
+        if not snapshot_images:
+            evidence.append("  回查快照没有 images，微店侧未确认")
+            return "回查快照缺 images"
+        if snapshot_images != [url]:
+            evidence.append(f"  回查快照 images={snapshot_images}，与期望 [{url}] 不一致")
+            raise VerifyError(
+                f"item={item} 回查快照 images={snapshot_images}，"
+                f"与刚推送的 [{url}] 不一致"
+            )
+        evidence.append("  回查快照 images 与新主图一致；微店侧仍需负责人肉眼核对")
+        return None
 
     # ---------------------------------------------------------------- step 3
     def step3(self):
@@ -1189,7 +1258,13 @@ class Runner:
                     f"item={item} status={status} " + self.task_summary(task, items)
                 )
                 detail = after
-        self.record(4, self.expected_of(4), "两个商品各下架与上架一次，明细全部成功", "PASS", evidence)
+        self.record(
+            4,
+            self.expected_of(4),
+            f"{len(self.item_list)} 个商品各下架与上架一次，明细全部成功",
+            "PASS",
+            evidence,
+        )
 
     # ---------------------------------------------------------------- step 5
     def step5(self):
@@ -1230,6 +1305,18 @@ class Runner:
             )
             if not expected <= pushed:
                 raise VerifyError("副本明细缺少 --copy-of-no-sku 指定的商品")
+
+        if not self.args.item_with_sku:
+            evidence.append("型号子步骤：不适用（未提供有型号商品）")
+            evidence.append("微店侧：负责人肉眼核对库存是否已同步到微店")
+            self.record(
+                5,
+                self.expected_of(5),
+                "无型号商品库存推送成功；型号子步骤不适用（未提供有型号商品）；微店侧需人工核对",
+                "UNVERIFIED",
+                evidence,
+            )
+            return
 
         item = self.args.item_with_sku
         product_id = self.pid_of(item)
@@ -1342,13 +1429,14 @@ class Runner:
             "  order by id) t",
             shop=self.args.shop_id,
             i1=self.args.item_no_sku,
-            i2=self.args.item_with_sku,
+            i2=self.args.item_with_sku or self.args.item_no_sku,
         )
+        item_ids = "', '".join(self.item_list)
         evidence = [
             "SELECT seq, msg_type, change_type, status, result_reason, received_at"
             " FROM crm_weidian_push_inbox"
             f" WHERE weidian_shop_id = '{self.args.shop_id}'"
-            f" AND item_id IN ('{self.args.item_no_sku}', '{self.args.item_with_sku}') ORDER BY id"
+            f" AND item_id IN ('{item_ids}') ORDER BY id"
         ]
         if not rows:
             self.record(
@@ -1399,7 +1487,7 @@ class Runner:
             "  order by id) t",
             since=self.started_at.isoformat(timespec="seconds"),
             p1=self.pid[self.args.item_no_sku],
-            p2=self.pid[self.args.item_with_sku],
+            p2=self.pid[self.args.item_with_sku or self.args.item_no_sku],
         )
         evidence.append(
             "SQL   crm_product_sync_task 中 trigger_type = 'WEIDIAN_CHANGE' 的本轮任务数："
@@ -1691,7 +1779,7 @@ class Runner:
         items = self.item_list
         print("\n安全约束：")
         print("  - 写请求发出前先标记已写：超时或 5xx 也按「可能已落库」走恢复")
-        print("  - 写步骤执行前先确保两个测试商品的原值快照；缺则只读补记，读取失败则拒绝写入")
+        print("  - 写步骤执行前先确保每个测试商品的原值快照；缺则只读补记，读取失败则拒绝写入")
         print("  - 失败即停，没有 --continue-on-fail；已尝试写入时自动执行第 8 步恢复")
         for step in STEP_ORDER:
             if step not in self.steps:
@@ -1742,7 +1830,8 @@ class Runner:
             f"- 后端：{self.args.base_url}",
             f"- 预览库（host:port/db）：{self.db.masked}",
             f"- 店铺：{self.args.shop_id}",
-            f"- 无型号商品：{self.args.item_no_sku}；有型号商品：{self.args.item_with_sku}",
+            f"- 无型号商品：{self.args.item_no_sku}；"
+            f"有型号商品：{self.args.item_with_sku or '未提供（单商品模式）'}",
             f"- 只读参考副本：{', '.join(self.args.copy_of_no_sku) or '未提供'}",
             f"- 步骤：{','.join(str(step) for step in STEP_ORDER if step in self.steps)}",
             "",
@@ -1830,17 +1919,29 @@ def _plan_step1(runner, items):
 
 def _plan_step2(runner, items):
     item = items[0]
-    return [
+    lines = [
         f"前置  确保 item={item} 的原值快照已记录：缺则 GET 详情只读补记；读取失败则拒绝写入",
         f"GET   /admin-api/product/products/<product-id of {item}>",
         "PUT   /admin-api/product/products/<product-id>",
         "      请求体 {name: 原名称 + ' [T165]', category/rate 原值回传, images: 当前图片列表,"
         " price: 当前价格, stock: 当前库存, expectedRevision: 当前 revision}",
-        "WRITE item=<item-no-sku> op=PUT /admin-api/product/products/<id> 只改 name"
+        f"WRITE item={item} op=PUT /admin-api/product/products/<id> 只改 name"
         "（真实运行前先以 --steps 2 --dry-run 核对）",
         "SQL   轮询 crm_product_sync_task 至终态，再读 crm_product_sync_task_item",
         "SQL   select name, images, price, stock, status from crm_product where id = <product-id>",
     ]
+    if runner.args.new_image_url:
+        lines += [
+            f"PUT   /admin-api/product/products/<product-id> {{images: [{runner.args.new_image_url}],"
+            " 其余字段当前值回传, expectedRevision: 当前 revision}",
+            f"WRITE item={item} op=PUT /admin-api/product/products/<id> 改主图",
+            "SQL   轮询任务终态，核对 crm_product.images 与任务明细全部成功",
+            "POST  /admin-api/product/products/<product-id>/remote-refreshes 回查",
+            "比对  remote_snapshot.images 与新主图一致；微店侧仍需负责人肉眼核对",
+        ]
+    else:
+        lines.append("主图子步骤：未提供 --new-image-url，跳过并记未确认")
+    return lines
 
 
 def _plan_step3(runner, items):
@@ -1870,30 +1971,43 @@ def _plan_step4(runner, items):
 
 
 def _plan_step5(runner, items):
-    return [
-        f"前置  确保 item={items[0]} 与 item={items[1]} 的原值快照已记录；读取失败则拒绝写入",
+    lines = [
+        "前置  确保 " + " 与 ".join(f"item={item}" for item in items)
+        + " 的原值快照已记录；读取失败则拒绝写入",
         f"无型号 {items[0]}：PUT /admin-api/product/products/<product-id>"
         " {name, images, price, stock: 当前库存+1, expectedRevision}",
         f"WRITE item={items[0]} op=PUT /admin-api/product/products/<id> 库存 +1",
-        f"有型号 {items[1]}：PUT /admin-api/product/products/<product-id>"
-        " {name, images, price, skus: [{id, price: 首个型号+0.01, stock: 首个型号+1}, 其余原值], expectedRevision}",
-        f"WRITE item={items[1]} op=PUT /admin-api/product/products/<id> 型号价格与库存",
         "SQL   select id, attr_key, price, stock from crm_product_sku where product_id = <product-id>",
         "SQL   读 crm_product_sync_task_item 核对 SOURCE 与 COPY 明细；副本 ID 与 --copy-of-no-sku 比较",
-        "日志  源商品型号 skuId:attrIds 取自 vdian.item.get 行；任一型号没有 skuId → 失败",
-        "人工  微店侧型号结构脚本不做：新增一个型号 → 等同步 → 系统内改价触发 → 副本出现；",
-        "      再删一个型号 → 副本也没有。副本每个型号的 skuId/attrIds 无日志与明细证据，需人工核对",
-        "判定  系统侧通过只记 UNVERIFIED，微店侧结构变化不冒充已验收",
     ]
+    if len(items) > 1:
+        lines += [
+            f"有型号 {items[1]}：PUT /admin-api/product/products/<product-id>"
+            " {name, images, price, skus: [{id, price: 首个型号+0.01, stock: 首个型号+1}, 其余原值],"
+            " expectedRevision}",
+            f"WRITE item={items[1]} op=PUT /admin-api/product/products/<id> 型号价格与库存",
+            "日志  源商品型号 skuId:attrIds 取自 vdian.item.get 行；任一型号没有 skuId → 失败",
+            "人工  微店侧型号结构脚本不做：新增一个型号 → 等同步 → 系统内改价触发 → 副本出现；",
+            "      再删一个型号 → 副本也没有。副本每个型号的 skuId/attrIds 无日志与明细证据，需人工核对",
+            "判定  系统侧通过只记 UNVERIFIED，微店侧结构变化不冒充已验收",
+        ]
+    else:
+        lines += [
+            "型号子步骤：不适用（未提供有型号商品），不记 PASS",
+            "判定  库存修改成功仍记 UNVERIFIED：型号子步骤不适用，微店侧需人工核对",
+        ]
+    return lines
 
 
 def _plan_step6(runner, items):
+    item_ids = "', '".join(items)
     return [
         "SQL   SELECT seq, msg_type, change_type, status, result_reason, received_at, task_id"
         " FROM crm_weidian_push_inbox"
-        " WHERE weidian_shop_id = '<shop>' AND item_id IN ('<item-no-sku>', '<item-with-sku>')"
+        f" WHERE weidian_shop_id = '<shop>' AND item_id IN ('{item_ids}')"
         " ORDER BY id",
-        "判据  连续三次保存只处理一次：同一 item_id 的编辑消息 ≥2 条、SUPERSEDED ≥1、done ≤1；",
+        "判据  连续三次保存只处理一次：同一 item_id 的编辑消息恰好 3 条、done 恰好 1 条、"
+        "其余 SUPERSEDED；",
         "      否则未确认（脚本不替负责人判定）",
         "SQL   crm_product_sync_task 按 trigger_type = 'WEIDIAN_CHANGE' 统计写入时段的新任务；",
         "      写入时段收到推送且没有新任务 → 回声不建任务成立；有任务或无推送 → 未确认",
@@ -1953,7 +2067,14 @@ def parse_args(argv):
     )
     parser.add_argument("--shop-id", required=True, help="微店店铺 ID（crm_shop.weidian_shop_id）")
     parser.add_argument("--item-no-sku", required=True, help="无型号测试商品的微店 item id")
-    parser.add_argument("--item-with-sku", required=True, help="有型号测试商品的微店 item id")
+    parser.add_argument(
+        "--item-with-sku",
+        help="有型号测试商品的微店 item id；不提供即单商品模式，第 5 步型号子步骤记不适用",
+    )
+    parser.add_argument(
+        "--new-image-url",
+        help="第 2 步改主图用的 https 图片地址；不提供则跳过主图子步骤并记未确认",
+    )
     parser.add_argument(
         "--copy-of-no-sku",
         action="append",
@@ -1984,17 +2105,32 @@ def validate(args, parser):
     def fail(message):
         parser.error(message)
 
-    for name in ("shop_id", "item_no_sku", "item_with_sku"):
+    for name in ("shop_id", "item_no_sku"):
         if not re.fullmatch(r"[0-9]{1,32}", getattr(args, name)):
             fail(f"--{name.replace('_', '-')} 必须是数字字符串：{getattr(args, name)!r}")
+    if args.item_with_sku is not None and not re.fullmatch(
+        r"[0-9]{1,32}", args.item_with_sku
+    ):
+        fail(f"--item-with-sku 必须是数字字符串：{args.item_with_sku!r}")
     for item in args.copy_of_no_sku:
         if not re.fullmatch(r"[0-9]{1,32}", item):
             fail(f"--copy-of-no-sku 必须是数字字符串：{item!r}")
-    all_ids = [args.item_no_sku, args.item_with_sku] + list(args.copy_of_no_sku)
+    all_ids = [args.item_no_sku]
+    if args.item_with_sku is not None:
+        all_ids.append(args.item_with_sku)
+    all_ids += list(args.copy_of_no_sku)
     if len(set(all_ids)) != len(all_ids):
         fail("商品 ID 必须互不相同，避免对同一个商品重复写入")
-    if args.item_no_sku == args.item_with_sku:
-        fail("--item-no-sku 与 --item-with-sku 不能相同")
+    if args.new_image_url:
+        url = urlsplit(args.new_image_url)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.password
+            or any(ch.isspace() for ch in args.new_image_url)
+        ):
+            fail("--new-image-url 必须是可用的 https 图片地址（不能带用户名/口令或空白）")
     try:
         steps = [int(part) for part in args.steps.split(",") if part.strip()]
     except ValueError:
