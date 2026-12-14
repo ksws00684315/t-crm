@@ -22,6 +22,8 @@ Safety:
   SQL) and sends no request and opens no database connection.
 - A failed step stops the run; there is no continue-on-fail switch. When a
   write was attempted, step 8 still runs to restore the system-side values.
+- --dsn must not carry a password (userinfo or query); credentials come from
+  PGUSER/PGPASSWORD and only host:port/db is ever printed, logged or reported.
 """
 
 import argparse
@@ -119,33 +121,56 @@ def same_rate(left, right):
     )
 
 
-def psql_target(dsn):
-    """Build a psql target without the password (kept in PGPASSWORD).
+URI_ERROR = (
+    "--dsn 只接受标准 URI（postgresql://host:port/db）；"
+    "key=value 写法无法把密码移出 argv，拒绝执行"
+)
+CREDENTIAL_ERROR = (
+    "--dsn 不能包含口令，请用 PGUSER/PGPASSWORD/PGHOST/PGPORT/PGDATABASE 环境变量"
+)
 
-    Only a standard libpq URI is accepted: a key=value DSN can carry a password
-    that cannot be moved out of the process arguments, so it is refused.
+
+def query_keys(query):
+    """Lower-cased, URL-decoded keys of a URI query string."""
+    keys = []
+    for part in query.split("&"):
+        if part:
+            keys.append(unquote(part.split("=", 1)[0]).strip().lower())
+    return keys
+
+
+def psql_target(dsn):
+    """Turn a credential-free libpq URI into a psql target and a host:port/db label.
+
+    A DSN that carries a password (userinfo or query) or that has more than one
+    literal '@' is refused; the message never echoes the value. Usernames are moved
+    to PGUSER, and the password, if any, can only come from the caller's PGPASSWORD.
     """
-    match = re.match(
-        r"^(?P<head>postgres(?:ql)?://)"
-        r"(?:(?P<user>[^:/@]*)(?::(?P<password>[^@/]*))?@)?"
-        r"(?P<rest>[^/]+/.+)$",
-        dsn,
-    )
-    if not match:
-        raise VerifyError(
-            "--dsn 只接受标准 URI（postgresql://user:password@host:port/db）；"
-            "key=value 写法无法把密码移出 argv，拒绝执行"
-        )
-    head = "postgresql://" if match.group("head").startswith("postgresql") else "postgres://"
-    user = match.group("user")
-    rest = match.group("rest")
+    scheme, separator, remainder = dsn.partition("://")
+    if not separator or scheme not in ("postgresql", "postgres"):
+        raise VerifyError(URI_ERROR)
+    if remainder.count("@") > 1:
+        raise VerifyError(CREDENTIAL_ERROR)
+    userinfo = ""
+    if "@" in remainder:
+        userinfo, remainder = remainder.split("@", 1)
+        if ":" in unquote(userinfo):
+            raise VerifyError(CREDENTIAL_ERROR)
+    host_and_db, _, query = remainder.partition("?")
+    if query and any("password" in key for key in query_keys(query)):
+        raise VerifyError(CREDENTIAL_ERROR)
+    hostport, slash, database = host_and_db.partition("/")
+    if not slash or not hostport or not database or "/" in database:
+        raise VerifyError(URI_ERROR)
     env = dict(os.environ)
-    password = match.group("password")
-    if password is not None:
-        env["PGPASSWORD"] = unquote(password)
-    target = f"{head}{unquote(user) + '@' if user else ''}{rest}"
-    # target never contains a password, so it is safe as argv and as the report line.
-    return target, env, target
+    user = unquote(userinfo)
+    if user:
+        env["PGUSER"] = user
+    target = f"postgresql://{hostport}/{database}"
+    if query:
+        target += "?" + query
+    # Only host:port/db is ever printed, logged or put in the report.
+    return target, env, f"{hostport}/{database}"
 
 
 class Db:
@@ -155,6 +180,10 @@ class Db:
         self.dry_run = dry_run
         self.target, self.env, self.masked = psql_target(dsn)
         self.queries = 0
+
+    def _redact(self, text):
+        # libpq may echo the connection target; only host:port/db is shown.
+        return text.replace(self.target, self.masked)
 
     def _run(self, sql, params):
         if self.dry_run:
@@ -180,7 +209,7 @@ class Db:
         except subprocess.TimeoutExpired as exc:
             raise VerifyError("psql 超时") from exc
         if done.returncode != 0:
-            raise VerifyError("psql 失败：" + done.stderr.strip()[:400])
+            raise VerifyError("psql 失败：" + self._redact(done.stderr.strip())[:400])
         self.queries += 1
         return done.stdout.strip()
 
@@ -900,6 +929,20 @@ class Runner:
             self.remember_original(item, detail, "第 1 步回查后")
             snapshot = row.get("remote_snapshot") or {}
             sku_rows = self.sku_rows(product_id)
+            log_fields = self.read_log_field_names(item)
+            log_skus = self.read_log_skus(item)
+            # Any required field missing from the baseline makes this row unconfirmed,
+            # even when the log proves Weidian returned it.
+            required = ["name", "images", "price", "status", "skus"]
+            if not sku_rows:
+                required.append("stock")
+            missing_required = [key for key in required if key not in snapshot]
+            if missing_required:
+                readable = [key for key in missing_required if log_fields and key in log_fields]
+                hint = f"（日志可读：{readable}）" if readable else ""
+                unverified.append(
+                    f"item={item} 快照缺必需字段 {missing_required}{hint}，该行记未确认"
+                )
             present, missing = self.snapshot_gaps(snapshot, SYNC_FIELDS)
             compared, all_checks = self.compare_system_vs_snapshot(row, sku_rows)
             bad = [check for check in compared if not check[3]]
@@ -907,8 +950,6 @@ class Runner:
                 failures.append(f"item={item} 系统字段与快照不一致：{bad}")
             if not snapshot:
                 failures.append(f"item={item} 回查后 remote_snapshot 为空，无法形成基线")
-            log_fields = self.read_log_field_names(item)
-            log_skus = self.read_log_skus(item)
             if log_fields is None:
                 log_note = "未提供 --backend-log：字段名与型号 id 未核对"
                 unverified.append(
@@ -921,19 +962,6 @@ class Runner:
                 if absent:
                     unverified.append(
                         f"item={item} 微店回查未返回 {absent}（第 3 行：读不到，不能回传）"
-                    )
-                for key in ("name", "images", "price", "status"):
-                    if key in log_fields and key not in snapshot:
-                        failures.append(
-                            f"item={item} 回查日志含 {key}，但 remote_snapshot 没有该字段"
-                        )
-                if "stock" in log_fields and not sku_rows and "stock" not in snapshot:
-                    failures.append(
-                        f"item={item} 回查日志含 stock，但无型号商品的快照没有 stock"
-                    )
-                if "skus" in log_fields and "skus" not in snapshot:
-                    failures.append(
-                        f"item={item} 回查日志含 skus，但 remote_snapshot 没有 skus"
                     )
                 if "skus" in log_fields and log_skus is None:
                     unverified.append(
@@ -967,8 +995,6 @@ class Runner:
                 )
             if log_fields is not None and not sku_rows and "stock" not in log_fields:
                 unverified.append(f"item={item} 微店回查未返回 stock（无型号商品的库存读不到）")
-            if log_fields is None and not sku_rows and "stock" not in snapshot:
-                unverified.append(f"item={item} 无型号商品的快照没有 stock")
             if task and task.get("status") != "completed":
                 failures.append(f"item={item} 回查后的推送任务状态 {task.get('status')}")
             evidence.append(
@@ -1348,21 +1374,21 @@ class Runner:
             edits = [row for row in item_rows if row.get("change_type") == 2]
             superseded = [row for row in edits if row.get("result_reason") == "SUPERSEDED"]
             done = [row for row in edits if row.get("status") == "done"]
-            if len(edits) < 2:
+            if len(edits) != 3:
                 unverified.append(
-                    f"item={item} 编辑推送只有 {len(edits)} 条，无法证明连续三次保存只处理一次"
+                    f"item={item} 编辑消息 {len(edits)} 条，不是连续三次保存的 3 条，未确认"
                 )
                 continue
-            if superseded and len(done) <= 1:
+            if len(done) == 1 and len(superseded) == 2:
                 dedupe_ok.append(item)
                 evidence.append(
-                    f"item={item} 编辑消息 {len(edits)} 条，SUPERSEDED {len(superseded)} 条，"
-                    f"done {len(done)} 条：「连续保存只处理一次」成立"
+                    f"item={item} 三次保存产生 3 条编辑消息：done 1 条、SUPERSEDED 2 条，"
+                    "「连续保存只处理一次」成立"
                 )
             else:
                 unverified.append(
-                    f"item={item} 编辑消息 {len(edits)} 条，SUPERSEDED {len(superseded)} 条，"
-                    f"done {len(done)} 条，未达到判据"
+                    f"item={item} 三次保存产生 3 条编辑消息，但 done {len(done)} 条、"
+                    f"SUPERSEDED {len(superseded)} 条，未达到判据"
                 )
         echo_tasks = self.db.rows(
             "select coalesce(json_agg(t), '[]')::text from ("
@@ -1457,16 +1483,30 @@ class Runner:
                 errors = task.get("errors") or ""
                 if "10004" in errors or "10005" in errors:
                     rate_limited.append(f"task={task.get('id')} {errors[:200]}")
-        inbox = self.db.one(
+        inbox_rows = self.db.rows(
             "select coalesce(json_agg(t), '[]')::text from ("
-            " select count(*) as total,"
-            "        count(*) filter (where status in ('done', 'ignored', 'failed')) as processed"
+            " select seq, status, error_message"
             "   from crm_weidian_push_inbox"
-            "  where weidian_shop_id = :'shop' and received_at >= :'since') t",
+            "  where weidian_shop_id = :'shop' and received_at >= :'since'"
+            "  order by id) t",
             shop=self.args.shop_id,
             since=self.started_at.isoformat(timespec="seconds"),
         )
-        processed_pushes = int((inbox or {}).get("processed") or 0)
+        processed_pushes = len(
+            [
+                row
+                for row in inbox_rows
+                if row.get("status") in ("done", "ignored", "failed")
+            ]
+        )
+        for row in inbox_rows:
+            error = row.get("error_message") or ""
+            if "10004" in error or "10005" in error:
+                rate_limited.append(f"inbox seq={row.get('seq')} {error[:200]}")
+        evidence.append(
+            f"收件箱本轮 {len(inbox_rows)} 条，已处理 {processed_pushes} 条；"
+            "已扫 error_message 的 10004/10005"
+        )
         read_calls = self.refresh_calls + processed_pushes
         total_weidian = write_calls + read_calls
         evidence.append(
@@ -1700,7 +1740,7 @@ class Runner:
             "",
             f"- 运行时间：{iso(self.started_at)} 至 {iso(utcnow())}",
             f"- 后端：{self.args.base_url}",
-            f"- 预览库：{self.db.masked}",
+            f"- 预览库（host:port/db）：{self.db.masked}",
             f"- 店铺：{self.args.shop_id}",
             f"- 无型号商品：{self.args.item_no_sku}；有型号商品：{self.args.item_with_sku}",
             f"- 只读参考副本：{', '.join(self.args.copy_of_no_sku) or '未提供'}",
@@ -1909,7 +1949,7 @@ def parse_args(argv):
     parser.add_argument(
         "--dsn",
         required=True,
-        help="预览库 DSN，只接受 URI：postgresql://user:pass@host:port/db；密码只经 PGPASSWORD",
+        help="预览库 DSN，只接受不带口令的 URI：postgresql://host:port/db；用户名与口令用 PGUSER/PGPASSWORD",
     )
     parser.add_argument("--shop-id", required=True, help="微店店铺 ID（crm_shop.weidian_shop_id）")
     parser.add_argument("--item-no-sku", required=True, help="无型号测试商品的微店 item id")
