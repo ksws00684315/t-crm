@@ -176,6 +176,13 @@ ecosystem = "Maven"
 license.override = ["BSD-3-Clause"]
 reason = "Runtime dependency of jaxb-core via Ehcache/FastExcel (task 04). Packaged META-INF/LICENSE.md is EDL 1.0 and NOTICE.md declares SPDX-License-Identifier: BSD-3-Clause; the NOTICE third-party list describes the whole JAXB RI project (tools), none of it is in this JAR. Official original: https://github.com/eclipse-ee4j/jaxb-ri/blob/4.0.9-RI/LICENSE.md"
 
+[[PackageOverrides]]
+name = "junit:junit"
+version = "4.13.2"
+ecosystem = "Maven"
+license.override = ["EPL-1.0"]
+reason = "Test-scope transitive dependency of com.squareup.okhttp3:mockwebserver:4.12.0 (task 178 review); no runtime artifact contains it and THIRD-PARTY-NOTICES (runtime classpath) does not list it. The POM license metadata reads 'Eclipse Public License 1.0', which is not a standard SPDX identifier; the packaged LICENSE-junit.txt is the EPL-1.0 text (whitelisted in spec 07). Official original: https://github.com/junit-team/junit4/blob/r4.13.2/LICENSE-junit.txt"
+
 # ---- npm (admin-ui, kol-portal) ----
 
 [[PackageOverrides]]
