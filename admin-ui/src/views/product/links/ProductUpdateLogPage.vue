@@ -329,7 +329,7 @@ header span,
   padding-top: 16px;
   margin-top: 16px;
 }
-.product-update-log .detail-link {
+#app .product-update-log .detail-link {
   font-weight: 400;
 }
 .filters .el-form-item {
