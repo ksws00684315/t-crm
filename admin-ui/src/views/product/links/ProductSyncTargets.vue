@@ -71,30 +71,32 @@ const targetColumns = computed<DataColumn[]>(() => [
         <CopyText :value="(row as ProductSyncTarget).weidianItemId" />
       </template>
       <template #cell-result="{ row }">
-        <el-tooltip
-          :disabled="!(row as ProductSyncTarget).errorMessage && !(row as ProductSyncTarget).remark"
-          :content="
-            (row as ProductSyncTarget).errorMessage ?? (row as ProductSyncTarget).remark ?? ''
+        <el-tag
+          :type="
+            (row as ProductSyncTarget).status === 'success'
+              ? 'success'
+              : (row as ProductSyncTarget).status === 'failed'
+                ? 'danger'
+                : 'info'
           "
         >
-          <el-tag
-            :type="
-              (row as ProductSyncTarget).status === 'success'
-                ? 'success'
-                : (row as ProductSyncTarget).status === 'failed'
-                  ? 'danger'
-                  : 'info'
-            "
-          >
-            {{ translate("syncStates", (row as ProductSyncTarget).status) }}
-          </el-tag>
-        </el-tooltip>
+          {{ translate("syncStates", (row as ProductSyncTarget).status) }}
+        </el-tag>
+        <div v-if="row.errorMessage || row.remark || row.status === 'failed'" class="reason">
+          {{ row.errorMessage || row.remark || t("productLinks.noReason") }}
+        </div>
       </template>
     </DataTable>
   </div>
 </template>
 
 <style scoped>
+.reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  margin-top: 4px;
+}
 .sync-targets :deep(.data-table.is-plain) {
   max-height: none;
   min-width: 0;

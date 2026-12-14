@@ -11,7 +11,7 @@ import {
 } from "@/api/product/product-update-log";
 import { getSourceProduct, refreshSourceProduct } from "@/api/product/source-product";
 import type { PageResult } from "@/api/types";
-import DataTable, { type DataColumn } from "@/components/DataTable.vue";
+
 import ProductSyncTargets from "./ProductSyncTargets.vue";
 import { useUserStore } from "@/stores/user";
 import { formatInstant } from "@/utils/format";
@@ -31,45 +31,69 @@ const showDetails = ref(false);
 const resultVersion = ref(0);
 const size = 10;
 
-function useHistory<T>(request: (page: number) => Promise<PageResult<T>>) {
-  const page = ref(1);
-  const rows = ref<T[]>([]);
-  const total = ref(0);
-  const loading = ref(false);
-  const failed = ref(false);
-  let sequence = 0;
-
-  async function load(next = page.value) {
-    const requestId = ++sequence;
-    page.value = next;
-    loading.value = true;
-    failed.value = false;
-    try {
-      const result = await request(next);
-      if (requestId !== sequence) return;
-      rows.value = result.items;
-      total.value = Number(result.total);
-    } catch (error) {
-      if (requestId !== sequence) return;
-      rows.value = [];
-      total.value = 0;
-      failed.value = true;
-      notifyError(error);
-    } finally {
-      if (requestId === sequence) loading.value = false;
-    }
-  }
-
-  return { page, rows, total, loading, failed, load };
+interface HistoryEntry {
+  revision: string;
+  update?: ProductUpdateEntry;
+  tasks: ProductSyncTask[];
 }
 
-const updates = useHistory<ProductUpdateEntry>(page =>
-  listProductUpdates(props.productId, page, size)
-);
-const jobs = useHistory<ProductSyncTask>(page => listProductSyncTasks(props.productId, page, size));
+const history = ref<HistoryEntry[]>([]);
+const page = ref(1);
+const loading = ref(false);
+const failed = ref(false);
+const visible = computed(() => history.value.slice((page.value - 1) * size, page.value * size));
+let sequence = 0;
+
+// Tasks and updates paginate independently. Multiple manual syncs may share a revision.
+async function readPages<T>(
+  request: (id: string, page: number, size: number) => Promise<PageResult<T>>,
+  token: number
+) {
+  const items: T[] = [];
+  for (let current = 1; token === sequence; current++) {
+    const result = await request(props.productId, current, 100);
+    items.push(...result.items);
+    if (!result.items.length || items.length >= Number(result.total)) break;
+  }
+  return items;
+}
+
 async function reload(reset = false) {
-  await Promise.all([updates.load(reset ? 1 : undefined), jobs.load(reset ? 1 : undefined)]);
-  resultVersion.value++;
+  const token = ++sequence;
+  loading.value = true;
+  failed.value = false;
+  try {
+    const [updates, tasks] = await Promise.all([
+      readPages(listProductUpdates, token),
+      readPages(listProductSyncTasks, token)
+    ]);
+    if (token !== sequence) return;
+    const groups = new Map<string, HistoryEntry>();
+    for (const update of updates) {
+      const revision = String(update.revision);
+      groups.set(revision, { revision, update, tasks: [] });
+    }
+    const seen = new Set<string>();
+    for (const task of tasks) {
+      if (seen.has(task.id)) continue;
+      seen.add(task.id);
+      const revision = String(task.basedOnRevision);
+      const entry: HistoryEntry = groups.get(revision) ?? { revision, tasks: [] };
+      entry.tasks.push(task);
+      groups.set(revision, entry);
+    }
+    history.value = [...groups.values()].sort((a, b) =>
+      b.revision.localeCompare(a.revision, "en", { numeric: true })
+    );
+    page.value = reset ? 1 : Math.min(page.value, Math.ceil(history.value.length / size) || 1);
+    resultVersion.value++;
+  } catch (error) {
+    if (token !== sequence) return;
+    failed.value = true;
+    notifyError(error);
+  } finally {
+    if (token === sequence) loading.value = false;
+  }
 }
 
 async function run(kind: "pull" | "sync") {
@@ -123,19 +147,6 @@ function openDetails(task: ProductSyncTask) {
   detailTaskId.value = task.id;
   showDetails.value = true;
 }
-
-const updateColumns = computed<DataColumn[]>(() => [
-  { key: "updateTime", label: t("productLinks.motherUpdated"), minWidth: 175, align: "left" },
-  { key: "origin", label: t("productLinks.updateOrigin"), minWidth: 135 },
-  { key: "changedFields", label: t("productLinks.updateContent"), minWidth: 250, align: "left" }
-]);
-const taskColumns = computed<DataColumn[]>(() => [
-  { key: "createTime", label: t("productLinks.createdAt"), minWidth: 175, align: "left" },
-  { key: "triggerType", label: t("productLinks.updateOrigin"), minWidth: 130 },
-  { key: "status", label: t("common.status"), minWidth: 108 },
-  { key: "outcome", label: t("productLinks.syncOutcome"), minWidth: 250 },
-  { key: "actions", label: t("common.actions"), width: 110 }
-]);
 </script>
 
 <template>
@@ -163,98 +174,73 @@ const taskColumns = computed<DataColumn[]>(() => [
       </el-space>
     </header>
 
-    <el-card shadow="never">
-      <template #header
-        ><h2>{{ t("productLinks.motherUpdates") }}</h2></template
-      >
-      <DataTable
-        plain
-        table-id="product-update-history"
-        row-key="revision"
-        :columns="updateColumns"
-        :rows="updates.rows.value"
-        :page="updates.page.value"
-        :size="size"
-        :page-sizes="[size]"
-        :total="updates.total.value"
-        :loading="updates.loading.value"
-        :failed="updates.failed.value"
-        @update:page="updates.load"
-        @retry="updates.load()"
-      >
-        <template #cell-updateTime="{ row }">{{
-          formatInstant((row as ProductUpdateEntry).updateTime)
-        }}</template>
-        <template #cell-origin="{ row }">{{
-          translate("syncOrigins", (row as ProductUpdateEntry).origin)
-        }}</template>
-        <template #cell-changedFields="{ row }">
-          <el-space wrap
-            ><el-tag
-              v-for="field in (row as ProductUpdateEntry).changedFields"
-              :key="field"
-              effect="plain"
-              >{{ translate("updateFields", field) }}</el-tag
-            ></el-space
-          >
-        </template>
-      </DataTable>
-    </el-card>
-
-    <el-card shadow="never">
-      <template #header
-        ><h2>{{ t("productLinks.syncHistory") }}</h2></template
-      >
-      <DataTable
-        plain
-        table-id="product-sync-history"
-        :fixed-columns="false"
-        :columns="taskColumns"
-        :rows="jobs.rows.value"
-        :page="jobs.page.value"
-        :size="size"
-        :page-sizes="[size]"
-        :total="jobs.total.value"
-        :loading="jobs.loading.value"
-        :failed="jobs.failed.value"
-        @update:page="jobs.load"
-        @retry="jobs.load()"
-      >
-        <template #cell-createTime="{ row }">{{
-          formatInstant((row as ProductSyncTask).createTime)
-        }}</template>
-        <template #cell-triggerType="{ row }">{{
-          translate("syncOrigins", (row as ProductSyncTask).triggerType)
-        }}</template>
-        <template #cell-status="{ row }">
-          <el-tag :type="taskStatusType((row as ProductSyncTask).status)">
-            {{ translate("syncStates", (row as ProductSyncTask).status) }}
-          </el-tag>
-        </template>
-        <template #cell-outcome="{ row }">
-          <span class="task-result">
-            <el-tag>{{ t("copyJob.total", { n: (row as ProductSyncTask).totalCount }) }}</el-tag>
-            <el-tag type="success">{{
-              t("copyJob.success", { n: (row as ProductSyncTask).successCount })
-            }}</el-tag>
-            <el-tag :type="(row as ProductSyncTask).failCount ? 'danger' : 'info'">{{
-              t("copyJob.fail", { n: (row as ProductSyncTask).failCount })
-            }}</el-tag>
-            <el-tag type="info">{{
-              t("productLinks.syncSkippedCount", { n: (row as ProductSyncTask).skipCount })
-            }}</el-tag>
-          </span>
-        </template>
-        <template #actions="{ row }">
-          <el-button
-            v-if="row.id"
-            link
-            type="primary"
-            @click="openDetails(row as ProductSyncTask)"
-            >{{ t("productLinks.viewSyncTargets") }}</el-button
-          >
-        </template>
-      </DataTable>
+    <el-card shadow="never" v-loading="loading">
+      <div class="head pair">
+        <h2>{{ t("productLinks.motherUpdates") }}</h2>
+        <h2>{{ t("productLinks.syncHistory") }}</h2>
+      </div>
+      <el-result v-if="failed" icon="error" :title="t('productLinks.historyFailed')">
+        <template #extra
+          ><el-button @click="reload()">{{ t("productLinks.refreshLog") }}</el-button></template
+        >
+      </el-result>
+      <el-empty v-else-if="!loading && !history.length" />
+      <template v-else>
+        <article v-for="entry in visible" :key="entry.revision" class="pair">
+          <section>
+            <template v-if="entry.update">
+              <div class="meta">
+                <strong>{{ formatInstant(entry.update.updateTime) }}</strong>
+                <span>{{ translate("syncOrigins", entry.update.origin) }}</span>
+              </div>
+              <div class="tags">
+                <el-tag v-for="field in entry.update.changedFields" :key="field" effect="plain">{{
+                  translate("updateFields", field)
+                }}</el-tag>
+              </div>
+            </template>
+            <span v-else>{{ t("productLinks.missingUpdate", { revision: entry.revision }) }}</span>
+          </section>
+          <section>
+            <span v-if="!entry.tasks.length">{{ t("productLinks.noTask") }}</span>
+            <div v-for="task in entry.tasks" :key="task.id" class="task">
+              <div class="meta">
+                <el-tag :type="taskStatusType(task.status)">{{
+                  translate("syncStates", task.status)
+                }}</el-tag>
+                <span
+                  >{{ translate("syncOrigins", task.triggerType) }} ·
+                  {{ formatInstant(task.createTime) }}</span
+                >
+                <el-button link type="primary" @click="openDetails(task)">{{
+                  t("productLinks.viewSyncTargets")
+                }}</el-button>
+              </div>
+              <div class="tags">
+                <el-tag>{{ t("copyJob.total", { n: task.totalCount }) }}</el-tag>
+                <el-tag type="success">{{ t("copyJob.success", { n: task.successCount }) }}</el-tag>
+                <el-tag :type="task.failCount ? 'danger' : 'info'">{{
+                  t("copyJob.fail", { n: task.failCount })
+                }}</el-tag>
+                <el-tag type="info">{{
+                  t("productLinks.syncSkippedCount", { n: task.skipCount })
+                }}</el-tag>
+              </div>
+              <p v-if="task.errorMessage" class="error">{{ task.errorMessage }}</p>
+              <el-button v-else-if="task.failCount" link type="danger" @click="openDetails(task)">{{
+                t("productLinks.failureDetails")
+              }}</el-button>
+            </div>
+          </section>
+        </article>
+        <el-pagination
+          v-if="history.length > size"
+          v-model:current-page="page"
+          :page-size="size"
+          :total="history.length"
+          layout="prev, pager, next"
+        />
+      </template>
     </el-card>
     <el-dialog
       v-model="showDetails"
@@ -290,26 +276,67 @@ h1,
 h2 {
   margin: 0;
 }
-/* Plain tables grow with their page of results. Retain their horizontal table scrollbar. */
-.product-update-log :deep(.data-table.is-plain) {
-  min-width: 0;
-  max-height: none;
+.pair {
+  display: grid;
+  grid-template-columns: minmax(240px, 2fr) minmax(0, 3fr);
+  gap: 24px;
+  padding: 20px 12px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
 }
-.product-update-log :deep(.data-table.is-plain > .data-table__body) {
-  flex: 0 0 auto;
+.head {
+  background: var(--el-fill-color-light);
+  padding-block: 12px;
 }
-.product-update-log :deep(.data-table__pager) {
+h2 {
+  font-size: 14px;
+}
+.meta,
+.tags {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 8px 12px;
 }
-.task-result {
-  display: inline-flex;
-  flex-wrap: wrap;
+.meta span,
+header span,
+section > span {
+  color: var(--tcrm-color-text-secondary);
+}
+.meta .el-button {
+  margin-left: auto;
+}
+.tags {
+  margin-top: 10px;
   gap: 6px;
 }
-.task-result :deep(.el-tag) {
-  flex: none;
+.task + .task {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--el-border-color);
 }
-header span {
-  color: var(--tcrm-color-text-secondary);
+.error,
+.task > .el-button {
+  margin: 8px 0 0;
+  color: var(--el-color-danger);
+  overflow-wrap: anywhere;
+}
+.el-pagination {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+@container (max-width: 740px) {
+  .pair {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding-inline: 0;
+  }
+  .head {
+    display: none;
+  }
+  article section:last-child {
+    padding: 12px;
+    background: var(--el-fill-color-light);
+    border-radius: 8px;
+  }
 }
 </style>
