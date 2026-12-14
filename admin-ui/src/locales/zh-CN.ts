@@ -841,6 +841,7 @@ const zhCN = {
     WEIDIAN_CREDENTIAL_INVALID: "微店 appkey 或 secret 无效",
     WEIDIAN_API_FAILED: "微店接口调用失败，请稍后重试",
     WEIDIAN_RATE_LIMITED: "微店接口繁忙，请稍后重试",
+    WEIDIAN_WRITE_NOT_ALLOWED: "当前环境的微店写白名单不允许此操作",
     GOOGLE_CREDENTIAL_MISSING: "尚未配置 Google 服务账号，请超级管理员先上传密钥文件",
     GOOGLE_CREDENTIAL_INVALID: "Google 服务账号密钥无效或已被停用，请重新上传",
     GOOGLE_SHEET_FORBIDDEN: "表格没有分享给服务账号，请把表格分享给服务账号邮箱（查看者）",

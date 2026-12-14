@@ -3,7 +3,10 @@ package com.tcrm.admin.integration.service;
 import com.tcrm.admin.integration.api.WeidianBusinessApi;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
+import java.util.Arrays;
 import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
@@ -22,10 +25,28 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
 
   private final WeidianClient client;
   private final WeidianBusinessApiParser parser;
+  private final Set<String> writeAllowlist;
+  private final boolean writeAllowlistConfigured;
 
-  public WeidianBusinessApiClient(WeidianClient client, WeidianBusinessApiParser parser) {
+  /**
+   * {@code crm.weidian.write-allowlist} is a preview/verification guard: empty (the production
+   * default) permits every write, while a non-empty list permits writes only to the listed vdian
+   * item ids. It never leaves this class, so business callers keep their current behavior.
+   */
+  public WeidianBusinessApiClient(
+      WeidianClient client,
+      WeidianBusinessApiParser parser,
+      @Value("${crm.weidian.write-allowlist:}") String writeAllowlist) {
     this.client = client;
     this.parser = parser;
+    this.writeAllowlistConfigured = writeAllowlist != null && !writeAllowlist.isBlank();
+    this.writeAllowlist =
+        writeAllowlistConfigured
+            ? Arrays.stream(writeAllowlist.split(","))
+                .map(String::trim)
+                .filter(itemId -> !itemId.isEmpty())
+                .collect(Collectors.toUnmodifiableSet())
+            : Set.of();
   }
 
   @Override
@@ -80,42 +101,102 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
 
   @Override
   public AddItemResponse addItem(long shopId, AddItemRequest request) {
+    refuseUnlistedWrite("vdian.item.add");
     return parser.addItem(call(shopId, "vdian.item.add", "1.5", request));
   }
 
   @Override
   public SaveItemDetailResponse saveItemDetail(long shopId, SaveItemDetailRequest request) {
+    // The request has no item id, so this write cannot be attributed to an allowlisted item.
+    refuseUnlistedWrite("vdian.item.saveItemDetail");
     return parser.saveItemDetail(call(shopId, "vdian.item.saveItemDetail", "1.0", request));
   }
 
   @Override
   public ItemOperationResponse itemOnSale(long shopId, ItemOnSaleRequest request) {
+    requireWritableItem(request == null ? null : request.itemId());
     return parser.itemOperation(call(shopId, "weidian.item.onSale", "1.0", request));
   }
 
   @Override
   public ItemOperationResponse deleteItem(long shopId, DeleteItemRequest request) {
+    requireWritableItem(request == null ? null : request.itemId());
     return parser.itemOperation(call(shopId, "vdian.item.delete", "1.0", request));
   }
 
   @Override
   public UpdateItemResponse updateItem(long shopId, UpdateItemRequest request) {
+    requireWritableItem(
+        request == null || request.itemId() == null ? null : Long.toString(request.itemId()));
     return parser.updateItem(syncCall(shopId, "vdian.item.update", "1.5", request));
   }
 
   @Override
   public ItemOperationResponse updateItemStock(long shopId, ItemStockUpdateRequest request) {
+    requireWritableStockItems(request);
     return parser.itemOperation(stockCall(shopId, "vdian.item.stock.update", "1.0", request));
   }
 
   @Override
   public ItemOperationResponse addItemSku(long shopId, AddItemSkuRequest request) {
+    requireWritableItem(request == null ? null : request.itemId());
     return parser.itemOperation(syncCall(shopId, "vdian.item.sku.add", "1.1", request));
   }
 
   @Override
   public ItemOperationResponse deleteItemSku(long shopId, DeleteItemSkuRequest request) {
+    requireWritableItem(request == null ? null : request.itemId());
     return parser.itemOperation(syncCall(shopId, "vdian.item.sku.delete", "1.1", request));
+  }
+
+  /**
+   * Refuses a write that creates an item or cannot name its target. A configured allowlist only
+   * lists existing items, and item creation is never needed for preview verification, so {@code
+   * vdian.item.add} and {@code vdian.item.saveItemDetail} (whose request carries no item id) are
+   * always refused while the allowlist is configured.
+   */
+  private void refuseUnlistedWrite(String method) {
+    if (!writeAllowlistConfigured) {
+      return;
+    }
+    throw new BusinessException(
+        ErrorCode.WEIDIAN_WRITE_NOT_ALLOWED,
+        "The Weidian write allowlist does not permit "
+            + method
+            + " ("
+            + writeAllowlist.size()
+            + " configured item ids)",
+        null);
+  }
+
+  /**
+   * Refuses a write to an item outside {@code crm.weidian.write-allowlist} before any HTTP call, so
+   * the retry wrappers never see it. The message names only the item id and the allowlist size.
+   */
+  private void requireWritableItem(String itemId) {
+    if (!writeAllowlistConfigured || (itemId != null && writeAllowlist.contains(itemId.trim()))) {
+      return;
+    }
+    throw new BusinessException(
+        ErrorCode.WEIDIAN_WRITE_NOT_ALLOWED,
+        "The Weidian write allowlist does not permit item "
+            + (itemId == null ? "-" : itemId)
+            + " ("
+            + writeAllowlist.size()
+            + " configured item ids)",
+        null);
+  }
+
+  private void requireWritableStockItems(ItemStockUpdateRequest request) {
+    if (!writeAllowlistConfigured) {
+      return;
+    }
+    if (request == null || request.items() == null || request.items().isEmpty()) {
+      refuseUnlistedWrite("vdian.item.stock.update");
+    }
+    for (ItemStockUpdate item : request.items()) {
+      requireWritableItem(item == null ? null : item.itemId());
+    }
   }
 
   private JsonNode call(long shopId, String method, String version, Object request) {
