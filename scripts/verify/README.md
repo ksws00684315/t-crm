@@ -39,8 +39,11 @@ python3 scripts/verify/weidian_sync_verify.py \
   --dsn 'postgresql://127.0.0.1:55432/tcrm_preview' \
   --shop-id 1846628383 --item-no-sku 7933077648 \
   --new-image-url https://.../main.jpg \
+  --push-not-subscribed \
   --token <jwt> --report /tmp/165-report.md
 ```
+
+本次推送未订阅，所以真实运行带 `--push-not-subscribed`：第 6 步固定为「未确认（负责人确认推送未订阅）」，不因收件箱里恰好有记录而判通过。
 
 没有 `--continue-on-fail`：失败即停，已尝试写入时自动执行第 8 步恢复。
 
@@ -51,11 +54,11 @@ python3 scripts/verify/weidian_sync_verify.py \
 | 步骤 | 类型 | ADR-041 §9 行 | 做什么 |
 |---|---|---|---|
 | 1 | 只读 | 第 3 行 | 对每个测试商品各做一次「从微店刷新」，等任务结束；读 `crm_product_sync_task` / `crm_product_sync_task_item` / `crm_product_sync_state.remote_snapshot`，记 `crossedPrice`、`weight`、`skus`、`attrList`、`cate_ids`、`itemDeliveryDTOs`、`itemTemplateInfo` 在不在；比对系统名称、图片、价格、库存、状态、型号与快照。快照里任一必需字段缺失 → 该行未确认（即使日志证明微店返回了它）；型号没有 `skuId`、型号数与日志不一致 → 失败 |
-| 2 | 写 | 第 1 行 | 先改无型号测试商品的名称（`PUT /admin-api/product/products/{id}`，回传 `images`、`category`、`rate` 与 `expectedRevision`），等推送完成；再改主图（`--new-image-url`，未提供则跳过该子步并记未确认），核对系统 `crm_product.images`、回查快照 `remote_snapshot.images` 与任务明细；输出非同步字段清单，微店侧标注「负责人肉眼核对」 |
+| 2 | 写 | 第 1 行 | 先改无型号测试商品的名称（`PUT /admin-api/product/products/{id}`，回传 `images`、`category`、`rate` 与 `expectedRevision`），等推送完成；再改主图（`--new-image-url`，未提供则跳过该子步并记未确认）。主图指列表第一张，新列表 = `[new_url] + 旧列表[1:]`，其余图片保留；新列表与旧列表相同则跳过写入。核对系统 `crm_product.images`、回查快照 `remote_snapshot.images` 与任务明细；输出非同步字段清单，微店侧标注「负责人肉眼核对」 |
 | 3 | 只读 | 第 9 行 | 回查字段与回传请求体里的店铺属性参数名（`shopPropertyDOS` / `shopProperties`）。参数名不一致 → 失败；一致或缺失都不给通过：快照不含店铺属性，往返一致无法证明，输出「需人工 / 第二轮」 |
 | 4 | 写 | 第 2 行 | 每个测试商品各下架再上架（`PUT .../status`），核对系统状态、同步状态与任务明细 |
 | 5 | 写 | 第 4 行 | 无型号商品改库存；有型号商品改第一个型号的价格与库存；核对源商品与副本的明细结果，副本 id 与 `--copy-of-no-sku` 比较。单商品模式只做库存，型号子步骤记「不适用（未提供有型号商品）」。微店侧新增/删除型号由人工在微店后台操作；源商品型号 `skuId:attrIds` 从日志核对，副本侧没有证据 → 未确认 |
-| 6 | 只读 | 第 5～7 行 | 按店铺与商品 id 查 `crm_weidian_push_inbox`，列出 `seq/msg_type/change_type/status/result_reason/received_at`；断言「连续三次保存产生恰好 3 条编辑消息：done 恰好 1 条、其余 SUPERSEDED」与「写入时段没有新的 `trigger_type='WEIDIAN_CHANGE'` 任务」；证据不足 → 未确认 |
+| 6 | 只读 | 第 5～7 行 | 按店铺与商品 id 查 `crm_weidian_push_inbox`，列出 `seq/msg_type/change_type/status/result_reason/received_at`；断言「连续三次保存产生恰好 3 条编辑消息：done 恰好 1 条、其余 SUPERSEDED」与「写入时段没有新的 `trigger_type='WEIDIAN_CHANGE'` 任务」；证据不足 → 未确认。带 `--push-not-subscribed` 时固定未确认，不查收件箱 |
 | 7 | 只读 | 第 8 行 | 写调用（明细 `attempts`）、回查调用（刷新次数 + 已处理推送）、脚本自身管理端请求分开计数；估算口径写在证据里；扫任务明细与收件箱 `error_message` 里的 `10004/10005`，命中记为上限证据，没有就写「未确认」 |
 | 8 | 写 | 收尾 | 用第 1 步记录的原值恢复第 2/4/5 步改过的系统字段（name/images/price/category/rate/status/skus），并逐项校验；微店侧新增或删除的型号按当前结构保留，结构恢复需人工 |
 
@@ -65,6 +68,7 @@ python3 scripts/verify/weidian_sync_verify.py \
 
 - 只写 `--item-no-sku` 与可选的 `--item-with-sku`；启动时校验 id 为数字且互不相同，任何其它 id 一律拒绝。副本只读。
 - DSN 不能带口令：userinfo 里的 `user:pass@`、query 里的 `password=`、以及多于一个未转义的 `@` 都会在启动时被拒绝，报错不回显 DSN。用户名移到 `PGUSER`，口令只经 `PGPASSWORD` 环境变量；argv、日志与报告只出现 `host:port/db`。
+- `--new-image-url` 只接受 `https://host/path`：带 query、fragment、用户名/口令或空白的地址在启动时拒绝，避免签名或令牌进入日志与报告。
 - 不打印、不写报告：token、口令、数据库密码。
 - 数据库只读。脚本不改状态、不删数据。
 - 失败即停，没有放大型开关；已完成的步骤与证据照常写进报告，已尝试写入的字段自动恢复。
@@ -94,6 +98,6 @@ python3 scripts/verify/weidian_sync_verify.py \
 | 3 店铺属性 | 未确认（需人工 / 第二轮） |
 | 4 上下架 | 下架与上架各成功 → PASS |
 | 5 库存与型号 | 库存修改成功，但型号子步骤「不适用（未提供有型号商品）」→ 未确认，不记 PASS |
-| 6 消息推送 | 本次推送未订阅、无收件箱记录 → 未确认 |
+| 6 消息推送 | 本次加 `--push-not-subscribed` → 固定未确认（负责人确认推送未订阅）；不加时按收件箱证据判读 |
 | 7 调用量 | 有调用记录 → PASS；没有可计数记录 → 未确认；命中 `10004/10005` 记上限证据 |
 | 8 收尾 | 有写入 → 恢复并校验 name/images/price/category/rate/status/stock → PASS；没有写入 → SKIP |

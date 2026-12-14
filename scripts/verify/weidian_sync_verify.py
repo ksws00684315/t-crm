@@ -1057,22 +1057,27 @@ class Runner:
         detail = self.get_detail(product_id)
         if detail.get("skus"):
             raise VerifyError(f"item={item} 是无型号测试商品，但系统里已有型号，请换商品")
-        if not detail.get("images"):
+        if not detail.get("images") and not self.args.new_image_url:
             raise VerifyError(f"item={item} 没有图片，编辑接口要求 images 非空")
         if detail.get("revision") is None:
             raise VerifyError(f"item={item} 没有同步基线（revision 为空），请先执行第 1 步")
         new_name = (original["name"] or "") + " [T165]"
         if new_name == original["name"]:
             raise VerifyError("新名称与原名相同，无法验证更新")
+        name_images = list(detail.get("images") or [])
+        if not name_images:
+            name_images = [self.args.new_image_url]
         since = self.latest_task_id(product_id)
-        body = self.send_edit(item, detail, "只改 name", name=new_name)
+        body = self.send_edit(item, detail, "只改 name", name=new_name, images=name_images)
         task = self.wait_task(product_id, since, f"改名 item={item}")
         items = self.task_items(task["id"])
         after = self.get_detail(product_id)
         problems = []
         if after.get("name") != new_name:
             problems.append(f"系统名称是 {after.get('name')}，期望 {new_name}")
-        if list(after.get("images") or []) != list(original["images"]):
+        if original["images"] and list(after.get("images") or []) != list(
+            original["images"]
+        ):
             problems.append("图片列表被改动")
         if not same_money(after.get("price"), original["price"]):
             problems.append("价格被改动")
@@ -1126,27 +1131,32 @@ class Runner:
         if not url:
             evidence.append("主图子步骤：跳过（未提供 --new-image-url），记未确认")
             return "未提供 --new-image-url，主图子步骤未验证"
-        if list(detail.get("images") or []) != [url]:
+        old = list(detail.get("images") or [])
+        target = [url] + old[1:]
+        if target != old:
             since = self.latest_task_id(product_id)
-            self.send_edit(item, detail, f"主图 -> {url}", images=[url])
+            self.send_edit(item, detail, f"主图 -> {url}", images=target)
             task = self.wait_task(product_id, since, f"改主图 item={item}")
             items = self.task_items(task["id"])
             after = self.get_detail(product_id)
             problems = []
-            if list(after.get("images") or []) != [url]:
-                problems.append(f"系统图片是 {after.get('images')}，期望 [{url}]")
+            if list(after.get("images") or []) != target:
+                problems.append(f"系统图片是 {after.get('images')}，期望 {target}")
             if task.get("status") != "completed":
                 problems.append(f"主图任务状态 {task.get('status')}")
             if not self.all_items_success(items):
                 problems.append("主图任务明细没有全部成功：" + self.task_summary(task, items))
-            evidence.append(f"主图子步骤：images -> {url}")
+            evidence.append(
+                f"主图子步骤：第一张 {old[0] if old else '无'} -> {url}，"
+                f"其余图片保留；images={target}"
+            )
             evidence.append("  " + self.task_summary(task, items))
             for line in self.item_evidence(items):
                 evidence.append("  " + line)
             if problems:
                 raise VerifyError("；".join(problems))
         else:
-            evidence.append(f"主图子步骤：系统图片已是 {url}，跳过写入，直接回查")
+            evidence.append(f"主图子步骤：新列表与旧列表相同（{target}），跳过写入，直接回查")
         # The refresh is synchronous: the snapshot is committed before the response. It creates
         # a push-back task only when the read differs from the system.
         since = self.latest_task_id(product_id)
@@ -1167,11 +1177,11 @@ class Runner:
         if not snapshot_images:
             evidence.append("  回查快照没有 images，微店侧未确认")
             return "回查快照缺 images"
-        if snapshot_images != [url]:
-            evidence.append(f"  回查快照 images={snapshot_images}，与期望 [{url}] 不一致")
+        if snapshot_images != target:
+            evidence.append(f"  回查快照 images={snapshot_images}，与期望 {target} 不一致")
             raise VerifyError(
                 f"item={item} 回查快照 images={snapshot_images}，"
-                f"与刚推送的 [{url}] 不一致"
+                f"与刚推送的 {target} 不一致"
             )
         evidence.append("  回查快照 images 与新主图一致；微店侧仍需负责人肉眼核对")
         return None
@@ -1420,6 +1430,18 @@ class Runner:
 
     # ---------------------------------------------------------------- step 6
     def step6(self):
+        if self.args.push_not_subscribed:
+            self.record(
+                6,
+                self.expected_of(6),
+                "负责人确认推送未订阅：第 6 步固定未确认",
+                "UNVERIFIED",
+                [
+                    "--push-not-subscribed：负责人确认本次推送未订阅，"
+                    "第 6 步不按收件箱证据判读"
+                ],
+            )
+            return
         rows = self.db.rows(
             "select coalesce(json_agg(t), '[]')::text from ("
             " select seq, msg_type, change_type, status, result_reason, received_at,"
@@ -1932,12 +1954,14 @@ def _plan_step2(runner, items):
     ]
     if runner.args.new_image_url:
         lines += [
-            f"PUT   /admin-api/product/products/<product-id> {{images: [{runner.args.new_image_url}],"
+            f"PUT   /admin-api/product/products/<product-id>"
+            f" {{images: [{runner.args.new_image_url}] + 当前列表[1:],"
             " 其余字段当前值回传, expectedRevision: 当前 revision}",
-            f"WRITE item={item} op=PUT /admin-api/product/products/<id> 改主图",
+            f"WRITE item={item} op=PUT /admin-api/product/products/<id> 改主图（只替换第一张）",
+            "判定  新列表 == 旧列表则跳过写入；其余图片保留",
             "SQL   轮询任务终态，核对 crm_product.images 与任务明细全部成功",
             "POST  /admin-api/product/products/<product-id>/remote-refreshes 回查",
-            "比对  remote_snapshot.images 与新主图一致；微店侧仍需负责人肉眼核对",
+            "比对  remote_snapshot.images 与新列表一致；微店侧仍需负责人肉眼核对",
         ]
     else:
         lines.append("主图子步骤：未提供 --new-image-url，跳过并记未确认")
@@ -2000,6 +2024,10 @@ def _plan_step5(runner, items):
 
 
 def _plan_step6(runner, items):
+    if runner.args.push_not_subscribed:
+        return [
+            "本次 --push-not-subscribed：负责人确认推送未订阅，第 6 步固定未确认，不查收件箱"
+        ]
     item_ids = "', '".join(items)
     return [
         "SQL   SELECT seq, msg_type, change_type, status, result_reason, received_at, task_id"
@@ -2073,7 +2101,12 @@ def parse_args(argv):
     )
     parser.add_argument(
         "--new-image-url",
-        help="第 2 步改主图用的 https 图片地址；不提供则跳过主图子步骤并记未确认",
+        help="第 2 步改主图用的 https 图片地址（只替换列表第一张）；不提供则跳过主图子步骤并记未确认",
+    )
+    parser.add_argument(
+        "--push-not-subscribed",
+        action="store_true",
+        help="负责人确认本次推送未订阅：第 6 步固定未确认，不按收件箱证据判读",
     )
     parser.add_argument(
         "--copy-of-no-sku",
@@ -2128,9 +2161,14 @@ def validate(args, parser):
             or not url.hostname
             or url.username
             or url.password
+            or url.query
+            or url.fragment
             or any(ch.isspace() for ch in args.new_image_url)
         ):
-            fail("--new-image-url 必须是可用的 https 图片地址（不能带用户名/口令或空白）")
+            fail(
+                "--new-image-url 必须是 https://host/path，"
+                "不能带 query、fragment、用户名或口令"
+            )
     try:
         steps = [int(part) for part in args.steps.split(",") if part.strip()]
     except ValueError:
