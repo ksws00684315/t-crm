@@ -314,7 +314,10 @@ def psql_target(dsn):
 
 
 class Db:
-    """Read-only psql access. ``:name`` is raw substitution, ``:'name'`` quotes."""
+    """psql access. ``:name`` is raw substitution, ``:'name'`` quotes.
+
+    Queries are read-only; only the explicit token import uses :meth:`update`.
+    """
 
     def __init__(self, dsn, dry_run):
         self.dry_run = dry_run
@@ -2771,7 +2774,10 @@ class Runner:
             )
         print("\n步骤 / 预期 / 实际 / 结果")
         print_table(["步骤", "类型", "预期", "实际", "结果"], rows)
-        print(f"接口请求 {len(self.api.log)} 次；数据库只读查询 {self.db.queries} 次")
+        print(
+            f"接口请求 {len(self.api.log)} 次；数据库只读查询 {self.db.queries} 次；"
+            f"数据库写库 {self.db.writes} 次"
+        )
         if stopped_at:
             print(f"第 {stopped_at} 步失败后停止；未执行完的步骤记为 SKIP")
         report = self.markdown_report(stopped_at)
@@ -2819,6 +2825,7 @@ class Runner:
         lines += ["", "| 接口请求 | 数量 |", "|---|---|"]
         lines.append(f"| 脚本发起 | {len(self.api.log)} |")
         lines.append(f"| 数据库只读查询 | {self.db.queries} |")
+        lines.append(f"| 数据库写库 | {self.db.writes} |")
         lines += ["", "## 证据", ""]
         for item in self.results:
             lines.append(f"### 第 {item['step']} 步 {item['title']}（{item['status']}）")

@@ -10,7 +10,7 @@
 - 任务 180 的第 9、10 步还要求：预览后端以 `TCRM_PRODUCT_SYNC_ENABLED=true` 启动；`TCRM_WEIDIAN_WRITE_ALLOWLIST` 包含该测试商品 id；预览库 `crm_weidian_shop_auth` 有该店铺的有效 token（可用 `--import-token-file` 显式导入，见下文）。
 - 测试商品至少提供一个：无型号用 `--item-no-sku`，有型号用 `--item-with-sku`，可同时给。副本只作为只读参考，用 `--copy-of-no-sku` 传入无型号商品的副本 id，因此必须同时给 `--item-no-sku`。只给一个商品时脚本进入单商品模式（见下文）。
 - 管理端令牌。登录接口需要图形验证码，脚本识别不了，实际用 `--token`；`--username --password` 只在验证码关闭时可用（例如预览库单独关掉）。
-- 本机有 `psql`（PostgreSQL 客户端）。脚本只用它做只读查询，不写数据库。
+- 本机有 `psql`（PostgreSQL 客户端）。脚本默认只用它做只读查询；唯一例外是显式传 `--import-token-file` 时写 `crm_weidian_shop_auth` 一行（见「安全边界」），其余不写数据库。
 - `--dsn` 只接受标准 URI（`postgresql://user:password@host:port/db`）。密码经 `PGPASSWORD` 传给 psql，不出现在 argv、日志和报告里；`host=...` 这类 key=value 写法会被拒绝。
 - 可选：从预览环境导出的后端日志文件，`--backend-log`。第 1 步靠这条日志回答「`vdian.item.get` 返回了哪些字段」，并核对每个型号的 `skuId` 与属性 ID；第 3 步靠日志里的 `vdian.item.update` 行判断回传参数名。后端目前不记录回传请求体，第 3 步通常只能给出「需人工 / 第二轮」。
 

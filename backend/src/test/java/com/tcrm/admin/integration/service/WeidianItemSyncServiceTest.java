@@ -772,6 +772,47 @@ class WeidianItemSyncServiceTest {
   }
 
   @Test
+  void shouldInheritKnownAttrList_whenTheResponseAttrListIsEmpty() throws Exception {
+    String raw =
+        """
+        {"itemid":"7002","item_name":"空属性列表","seller_id":"shop-1","price":"20.00",
+         "stock":7,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],"attrList":[],
+         "skus":[{"id":"9001","attr_ids":"101-201","price":"20.00","stock":3}]}
+        """;
+    String known =
+        """
+        [{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"},
+                                           {"attrId":102,"attrValue":"蓝色"}]},
+         {"attrTitle":"尺寸","attrValues":[{"attrId":201,"attrValue":"S"}]}]
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+
+    RemoteItem current = service.probe(1L, "7002", known).orElseThrow();
+
+    assertThat(current.attrListJson()).contains("\"attrId\":101").contains("\"attrId\":201");
+    assertThat(current.skus())
+        .singleElement()
+        .satisfies(
+            sku ->
+                assertThat(sku.attributes())
+                    .extracting(ItemAttribute::name, ItemAttribute::value)
+                    .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("颜色", "红色"),
+                        org.assertj.core.groups.Tuple.tuple("尺寸", "S")));
+
+    service.addSku(
+        current,
+        new SkuAddition(List.of(new ItemAttribute("颜色", "蓝色")), new BigDecimal("25.00"), 4));
+
+    ArgumentCaptor<AddItemSkuRequest> captor = ArgumentCaptor.forClass(AddItemSkuRequest.class);
+    verify(weidian).addItemSku(eq(1L), captor.capture());
+    assertThat(captor.getValue().skus())
+        .singleElement()
+        .satisfies(sku -> assertThat(sku.attributeIds()).containsExactly(102L));
+  }
+
+  @Test
   void shouldPreferTheResponseAttrList_overTheKnownAttrList() throws Exception {
     String raw =
         """

@@ -611,6 +611,52 @@ class TokenImportTest(unittest.TestCase):
                 runner.import_token()
             self.assertIn("0600", str(caught.exception))
 
+    def test_report_shouldCountTheTokenImportWrite(self):
+        class CountingDb:
+            def __init__(self):
+                self.queries = 0
+                self.writes = 0
+                self.masked = "127.0.0.1:55432/tcrm"
+
+            def update(self, sql, **params):
+                self.writes += 1
+                return "1"
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "token"
+            path.write_text("fake-access-token", encoding="utf-8")
+            path.chmod(0o600)
+            args = parse(
+                [
+                    "--steps",
+                    "9,10",
+                    "--token",
+                    "admin",
+                    "--backend-log",
+                    "fake.log",
+                    "--import-token-file",
+                    str(path),
+                ]
+            )
+            runner = SimRunner(args, World(base_detail()))
+            runner.db = CountingDb()
+            old_env = os.environ.get("TCRM_SECRET_KEY")
+            os.environ["TCRM_SECRET_KEY"] = KEY
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    runner.import_token()
+            finally:
+                if old_env is None:
+                    os.environ.pop("TCRM_SECRET_KEY", None)
+                else:
+                    os.environ["TCRM_SECRET_KEY"] = old_env
+            report = runner.markdown_report(None)
+
+        self.assertEqual(1, runner.db.writes)
+        self.assertIn("| 数据库写库 | 1 |", report)
+        self.assertIn("| 数据库只读查询 | 0 |", report)
+        self.assertNotIn("fake-access-token", report)
+
 
 if __name__ == "__main__":
     unittest.main()
