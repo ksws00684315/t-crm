@@ -389,6 +389,13 @@ class WeidianItemSyncServiceTest {
     assertThat(body).doesNotContain("null");
     assertThat(body).doesNotContain("\"img\"");
     assertThat(body).doesNotContain("sku_merchant_code");
+    JsonNode jsonBody = json.readTree(body);
+    assertThat(jsonBody.get("attr_list")).hasSize(2);
+    assertThat(jsonBody.get("attr_list").get(0).get("attr_values")).hasSize(2);
+    assertThat(jsonBody.get("attr_list").get(1).get("attr_values")).hasSize(2);
+    assertThat(jsonBody.get("skus").get(0).get("attr_ids").isArray()).isTrue();
+    assertThat(jsonBody.get("skus").get(0).get("attr_ids").get(0).isNumber()).isTrue();
+    assertThat(jsonBody.get("skus").get(0).get("attr_ids").toString()).isEqualTo("[102,202]");
   }
 
   @Test
@@ -419,6 +426,45 @@ class WeidianItemSyncServiceTest {
     verify(weidian).deleteItemSku(eq(1L), captor.capture());
     assertThat(captor.getValue().itemId()).isEqualTo("7002");
     assertThat(captor.getValue().skuIds()).containsExactly("9002");
+    assertThat(json.writeValueAsString(captor.getValue())).contains("\"skus\":[\"9002\"]");
+  }
+
+  @Test
+  void shouldTreatSkuAlreadyDeletedAsSuccess() {
+    when(weidian.deleteItemSku(eq(1L), any()))
+        .thenThrow(new WeidianApiException(20070, "您所修改的SKU已经被删除", false));
+
+    service.deleteSku(1L, "7002", 9002L);
+  }
+
+  @Test
+  void shouldRefuseAddSku_whenTargetItemLacksTheAttributeGroup() throws Exception {
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.addSku(
+                    current,
+                    new SkuAddition(
+                        List.of(new ItemAttribute("款式", "经典")), new BigDecimal("25.00"), 4)))
+        .isInstanceOf(BusinessException.class)
+        .satisfies(
+            error ->
+                assertThat(((BusinessException) error).getMessage())
+                    .isEqualTo(WeidianItemSyncService.ATTRIBUTE_MISSING + "款式=经典"));
+    verify(weidian, never()).addItemSku(anyLong(), any());
+  }
+
+  @Test
+  void shouldResolveRealHyphenatedAttrIds_andNotRelyOnSkuTitles() throws Exception {
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(skuItemJson())));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThat(current.skus()).hasSize(2);
+    assertThat(current.skus().get(0).attributeIds()).containsExactly(101L, 201L);
+    assertThat(current.skus().get(0).attributes())
+        .containsExactly(new ItemAttribute("颜色", "红色"), new ItemAttribute("尺寸", "S"));
   }
 
   @Test

@@ -19,8 +19,10 @@ import java.util.List;
  * Edit request (ADR-041 §4 step 2): {@code expectedRevision} guards the revision, {@code images} is
  * the complete ordered list and its first element becomes the cover. {@code imageUrl} stays for
  * compatibility and is ignored when {@code images} is sent. {@code stock} is required for a product
- * without SKUs. A product with SKUs sends every model in {@code skus} (task 170); its item-level
- * {@code price} is derived from the lowest model price.
+ * without SKUs. A product with SKUs sends the complete target model set in {@code skus}; an entry
+ * with {@code id} updates that model, an entry with {@code attrValues} adds one, and omitted ids
+ * delete those models (task 180). Its item-level {@code price} is derived from the lowest model
+ * price.
  */
 public record EditProductRequest(
     @NotBlank @Size(max = ProductRules.MAX_NAME) String name,
@@ -38,11 +40,15 @@ public record EditProductRequest(
     @Valid List<SkuEditRequest> skus,
     @NotNull @Min(0) Long expectedRevision) {
 
-  /** New price and stock of one existing model (task 170). */
+  /** One target model: an existing {@code id} or a new {@code attrValues} combination. */
   public record SkuEditRequest(
-      @NotNull Long id,
+      Long id,
+      @Valid List<AttrValueRequest> attrValues,
       @NotNull @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal price,
       @NotNull @Min(0) Integer stock) {}
+
+  /** One attribute name and value of a new model, in the order the page sent it. */
+  public record AttrValueRequest(String attrTitle, String attrValue) {}
 
   EditProductCommand toCommand() {
     return new EditProductCommand(
@@ -56,7 +62,24 @@ public record EditProductRequest(
         skus == null
             ? null
             : skus.stream()
-                .map(sku -> new EditProductCommand.EditSku(sku.id(), sku.price(), sku.stock()))
+                .map(
+                    sku ->
+                        sku == null
+                            ? null
+                            : new EditProductCommand.EditSku(
+                                sku.id(),
+                                sku.attrValues() == null
+                                    ? null
+                                    : sku.attrValues().stream()
+                                        .map(
+                                            attr ->
+                                                attr == null
+                                                    ? null
+                                                    : new EditProductCommand.EditAttribute(
+                                                        attr.attrTitle(), attr.attrValue()))
+                                        .toList(),
+                                sku.price(),
+                                sku.stock()))
                 .toList(),
         expectedRevision);
   }

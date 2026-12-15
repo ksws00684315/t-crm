@@ -35,6 +35,14 @@ export interface SourceProductDetail extends SourceProduct {
   }>;
 }
 
+export type SourceProductSkuEdit =
+  | { id: string; price: string; stock: number }
+  | {
+      attrValues: Array<{ attrTitle: string; attrValue: string }>;
+      price: string;
+      stock: number;
+    };
+
 export interface SourceProductEdit {
   name: string;
   category: string | null;
@@ -42,7 +50,7 @@ export interface SourceProductEdit {
   images: string[];
   price: string;
   stock?: number | null;
-  skus?: Array<{ id: string; price: string; stock: number }>;
+  skus?: SourceProductSkuEdit[];
   expectedRevision: string;
 }
 

@@ -86,7 +86,9 @@ public class ProductSyncWorker implements ApplicationRunner {
   static final String SOURCE_FAILED = "源商品同步失败，未处理";
   static final String UNKNOWN_FAILURE = "同步失败，请稍后重试";
   static final String SKU_STRUCTURE_UNSUPPORTED = "型号结构不一致，需要人工处理";
+  static final String ATTRIBUTE_READ_ANOMALY = "微店商品属性读取异常，请稍后重试";
   private static final String UNMATCHED_MODEL = "无法对应的型号";
+  private static final Duration ATTRIBUTE_REREAD_DELAY = Duration.ofSeconds(2);
 
   private final ProductSyncTaskMapper tasks;
   private final ProductSyncTaskItemMapper items;
@@ -335,20 +337,11 @@ public class ProductSyncWorker implements ApplicationRunner {
         conflict(task, product, state, source, remote);
         return Outcome.STOP;
       }
-      pushSource(product, remote);
+      List<ProductSkuDO> rows = skuRows(product.getId());
+      String remark = pushSource(product, remote, rows);
       // A successful source push re-reads the item and refreshes the baseline (ADR-041 §4 step 6).
-      String baseline = null;
-      try {
-        baseline =
-            weidian
-                .probe(source.getShopId(), source.getWeidianItemId())
-                .filter(RemoteItem::sellerConfirmed)
-                .map(item -> ProductSyncSnapshots.of(item, skuRows(product.getId())))
-                .orElse(null);
-      } catch (RuntimeException e) {
-        LOG.warn("Source item {} pushed but its baseline re-read failed", source.getId());
-      }
-      recordSuccess(source, pushedRevision, baseline, null);
+      String baseline = rereadSourceBaseline(source, rows);
+      recordSuccess(source, pushedRevision, baseline, remark);
       return Outcome.OK;
     } catch (RuntimeException e) {
       return failure(source, e, true);
@@ -394,20 +387,77 @@ public class ProductSyncWorker implements ApplicationRunner {
   }
 
   /**
-   * Pushes the source item (ADR-041 §4 step 4). The update carries every current model of the read
-   * item; the models the system knows are matched by attribute combination and take the system
-   * price and stock. Only a product without models gets the extra item-level stock call.
+   * Pushes the source item (ADR-041 §4 step 4) and reconciles its model structure like a copy:
+   * matched models take the system price and stock, models only the system has are added, and
+   * models only the item has are deleted. Only a product without models gets the extra item-level
+   * stock call.
    */
-  private void pushSource(ProductDO product, RemoteItem remote) {
-    List<ProductSkuDO> rows = skuRows(product.getId());
-    List<SkuValue> skus = skuValues(rows, remote.skus());
-    weidian.update(remote, values(product, rows, skus));
+  private String pushSource(ProductDO product, RemoteItem remote, List<ProductSkuDO> rows) {
+    SkuPlan plan = skuPlan(rows, remote.skus());
+    weidian.update(remote, values(product, rows, plan.values()));
+    for (SkuAddition addition : plan.additions()) {
+      changeSku(() -> weidian.addSku(remote, addition));
+    }
+    for (Long skuId : plan.deletions()) {
+      changeSku(() -> weidian.deleteSku(remote.shopId(), remote.itemId(), skuId));
+    }
     if (rows.isEmpty()
         && remote.skus() != null
         && remote.skus().isEmpty()
         && product.getStock() != null) {
       weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
     }
+    return plan.remark();
+  }
+
+  /**
+   * Re-reads the item after a source push. A missing or inconsistent {@code attrList} is retried
+   * once after two seconds; if it is still inconsistent the detail fails without overwriting the
+   * old baseline (task 180).
+   */
+  private String rereadSourceBaseline(ProductSyncTaskItemDO source, List<ProductSkuDO> rows) {
+    for (int attempt = 0; attempt < 2; attempt++) {
+      RemoteItem after = read(source.getShopId(), source.getWeidianItemId());
+      if (attributesReadable(after, rows)) {
+        return ProductSyncSnapshots.of(after, rows);
+      }
+      if (attempt == 0) {
+        try {
+          Thread.sleep(ATTRIBUTE_REREAD_DELAY.toMillis());
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY, e);
+        }
+      }
+    }
+    throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
+  }
+
+  private static boolean attributesReadable(RemoteItem item, List<ProductSkuDO> rows) {
+    if (rows.isEmpty()) {
+      return true;
+    }
+    if (item.skus() == null || item.skus().isEmpty()) {
+      return false;
+    }
+    for (RemoteSku sku : item.skus()) {
+      if (sku.attributeIds() == null
+          || sku.attributeIds().isEmpty()
+          || sku.attributes() == null
+          || sku.attributes().size() != sku.attributeIds().size()) {
+        return false;
+      }
+      for (ItemAttribute attribute : sku.attributes()) {
+        if (attribute == null
+            || attribute.name() == null
+            || attribute.name().isBlank()
+            || attribute.value() == null
+            || attribute.value().isBlank()) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   /**
@@ -598,6 +648,9 @@ public class ProductSyncWorker implements ApplicationRunner {
       if (weidian.retryable(e)) {
         throw e;
       }
+      if (e instanceof BusinessException be && be.hasCustomMessage()) {
+        throw new IllegalStateException(message(e), e);
+      }
       throw new IllegalStateException(SKU_STRUCTURE_UNSUPPORTED + "：" + message(e), e);
     }
   }
@@ -625,6 +678,9 @@ public class ProductSyncWorker implements ApplicationRunner {
 
   private Outcome failure(ProductSyncTaskItemDO item, RuntimeException error, boolean source) {
     if (weidian.retryable(error)) {
+      if (source) {
+        refreshSourceBaselineBeforeRetry(item);
+      }
       retry(item, error);
       return Outcome.RETRY;
     }
@@ -651,6 +707,34 @@ public class ProductSyncWorker implements ApplicationRunner {
               product, locked, task, details, source, snapshot, ProductSyncService.CONFLICT_FOUND);
         });
     LOG.info("Product {} hit a sync conflict in task {}", product.getId(), task.getId());
+  }
+
+  /** Strategy A: refresh the source baseline after a partial write before a retryable failure. */
+  private void refreshSourceBaselineBeforeRetry(ProductSyncTaskItemDO item) {
+    try {
+      RemoteItem remote = read(item.getShopId(), item.getWeidianItemId());
+      List<ProductSkuDO> rows = skuRows(item.getProductId());
+      if (!attributesReadable(remote, rows)) {
+        return;
+      }
+      String baseline = ProductSyncSnapshots.of(remote, rows);
+      Instant now = Instant.now();
+      tx.executeWithoutResult(
+          status -> {
+            states.lockByProduct(item.getProductId());
+            states.update(
+                null,
+                new LambdaUpdateWrapper<ProductSyncStateDO>()
+                    .eq(ProductSyncStateDO::getProductId, item.getProductId())
+                    .set(
+                        ProductSyncStateDO::getRemoteSnapshot,
+                        baseline,
+                        "typeHandler=" + JsonbStringTypeHandler.class.getName())
+                    .set(ProductSyncStateDO::getUpdateTime, now));
+          });
+    } catch (RuntimeException e) {
+      LOG.warn("Source item {} retry baseline refresh failed", item.getId());
+    }
   }
 
   private void recordSuccess(

@@ -78,7 +78,10 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   static final String ATTR_LIST_MISSING = "微店商品缺少 attrList，无法更新型号";
 
   /** The attribute value of a new SKU is not defined on the target item, so no id exists. */
-  static final String ATTRIBUTE_MISSING = "目标商品没有该型号属性：";
+  static final String ATTRIBUTE_MISSING = "微店商品缺少属性值 ";
+
+  /** Weidian reports this when a delete names a SKU that is already gone. */
+  static final int SKU_ALREADY_DELETED = 20070;
 
   private static final int STATUS_ON_SALE = 1;
   private static final int STATUS_OFF_SALE = 2;
@@ -310,9 +313,15 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     if (skuId == null) {
       throw new IllegalArgumentException("skuId is required");
     }
-    weidian.deleteItemSku(
-        shopId,
-        new DeleteItemSkuRequest(requireItemId(weidianItemId), List.of(Long.toString(skuId))));
+    try {
+      weidian.deleteItemSku(
+          shopId,
+          new DeleteItemSkuRequest(requireItemId(weidianItemId), List.of(Long.toString(skuId))));
+    } catch (WeidianApiException e) {
+      if (e.statusCode() != SKU_ALREADY_DELETED) {
+        throw e;
+      }
+    }
   }
 
   /** True only when both ids are known and equal (task 137), same rule as the copy probe. */

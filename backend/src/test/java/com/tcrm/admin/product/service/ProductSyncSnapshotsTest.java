@@ -139,6 +139,37 @@ class ProductSyncSnapshotsTest {
         .isFalse();
   }
 
+  @Test
+  void shouldDetectAddedAndRemovedModelsAsSkusChanged() {
+    RemoteSku red = sku("红色", 10);
+    RemoteSku blue = sku("蓝色", 11);
+    String baseline = ProductSyncSnapshots.of(itemWithSkus(List.of(red)), List.of());
+
+    RemoteItem added = itemWithSkus(List.of(red, blue));
+    RemoteItem removed = itemWithSkus(List.of());
+    RemoteItem unchanged = itemWithSkus(List.of(red));
+
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, added)).isFalse();
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, removed)).isFalse();
+    assertThat(ProductSyncSnapshots.changedFields(baseline, added, false)).containsExactly("skus");
+    assertThat(ProductSyncSnapshots.changedFields(baseline, removed, false))
+        .containsExactly("skus");
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, unchanged)).isTrue();
+  }
+
+  private static RemoteSku sku(String color, int stock) {
+    return new RemoteSku(
+        9000L + stock,
+        List.of(stock == 10 ? 101L : 102L),
+        List.of(new ItemAttribute("颜色", color)),
+        new BigDecimal("20.00"),
+        stock);
+  }
+
+  private static RemoteItem itemWithSkus(List<RemoteSku> skus) {
+    return new RemoteItem(SHOP_ID, "9001", "t169_带型号", null, null, true, null, skus, true, null);
+  }
+
   private static RemoteItem itemWithSku(String price, int stock) {
     RemoteSku sku =
         new RemoteSku(

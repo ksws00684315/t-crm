@@ -389,6 +389,150 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("adds a model from existing attribute values and submits attrValues without id", async () => {
+    const sku = (id: string, color: string, size: string) => ({
+      id,
+      attrValues: [
+        { attrTitle: "颜色", attrValue: color },
+        { attrTitle: "尺码", attrValue: size }
+      ],
+      price: "12.00",
+      stock: 5,
+      imageUrl: null
+    });
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [sku("5", "红", "S"), sku("6", "蓝", "M")]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const addButton = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "新增 SKU");
+    await addButton?.trigger("click");
+    await flushPromises();
+    const selects = page.findAllComponents({ name: "ElSelect" });
+    expect(selects).toHaveLength(2);
+    expect(
+      selects[0].findAllComponents({ name: "ElOption" }).map(option => option.props("label"))
+    ).toEqual(["红", "蓝"]);
+    expect(
+      selects[1].findAllComponents({ name: "ElOption" }).map(option => option.props("value"))
+    ).toEqual(["S", "M"]);
+    selects[0].vm.$emit("update:modelValue", "蓝");
+    selects[1].vm.$emit("update:modelValue", "S");
+    await flushPromises();
+    const confirm = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "确定");
+    await confirm?.trigger("click");
+    await flushPromises();
+    const save = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "保存");
+    await save?.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).toHaveBeenCalledWith(
+      "31",
+      expect.objectContaining({
+        skus: [
+          { id: "5", price: "12.00", stock: 5 },
+          { id: "6", price: "12.00", stock: 5 },
+          {
+            attrValues: [
+              { attrTitle: "颜色", attrValue: "蓝" },
+              { attrTitle: "尺码", attrValue: "S" }
+            ],
+            price: "12.00",
+            stock: 0
+          }
+        ]
+      })
+    );
+    page.unmount();
+  });
+
+  it("deletes a model and omits it from the payload and disables deleting the last row", async () => {
+    vi.spyOn(ElMessageBox, "confirm").mockResolvedValue("confirm" as never);
+    const sku = (id: string, color: string, size: string) => ({
+      id,
+      attrValues: [
+        { attrTitle: "颜色", attrValue: color },
+        { attrTitle: "尺码", attrValue: size }
+      ],
+      price: "12.00",
+      stock: 5,
+      imageUrl: null
+    });
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [sku("5", "红", "S"), sku("6", "蓝", "M")]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const deleteButtons = () =>
+      page.findAllComponents({ name: "ElButton" }).filter(button => button.text() === "删除型号");
+    expect(deleteButtons()).toHaveLength(2);
+    await deleteButtons()[0].trigger("click");
+    await flushPromises();
+    expect(deleteButtons()).toHaveLength(1);
+    expect(deleteButtons()[0].attributes("disabled")).toBeDefined();
+    const save = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "保存");
+    await save?.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).toHaveBeenCalledWith(
+      "31",
+      expect.objectContaining({ skus: [{ id: "6", price: "12.00", stock: 5 }] })
+    );
+    page.unmount();
+  });
+
+  it("still blocks saving when a model image is changed", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [
+        {
+          id: "5",
+          attrValues: [{ attrTitle: "颜色", attrValue: "红" }],
+          price: "12.00",
+          stock: 5,
+          imageUrl: null
+        }
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    await page.get(".sku-image-add").trigger("click");
+    const picker = page.findAll('input[type="file"]')[1];
+    Object.defineProperty(picker.element, "files", {
+      configurable: true,
+      value: [new File(["image"], "sku.png", { type: "image/png" })]
+    });
+    await picker.trigger("change");
+    await vi.waitFor(() => expect(page.find(".sku-image-tile img").exists()).toBe(true));
+    const save = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "保存");
+    await save?.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
   it("confirms off-sale and hides manual deletion", async () => {
     const confirm = vi
       .spyOn(ElMessageBox, "confirm")

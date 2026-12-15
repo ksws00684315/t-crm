@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, Close, Picture, Plus } from "@element-plus/icons-vue";
-import { ElMessage, type FormInstance, type FormRules } from "element-plus";
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -11,7 +11,8 @@ import {
   getSourceProduct,
   refreshSourceProduct,
   uploadSourceProductImage,
-  type SourceProductDetail
+  type SourceProductDetail,
+  type SourceProductSkuEdit
 } from "@/api/product/source-product";
 import CopyText from "@/components/CopyText.vue";
 import { useUserStore } from "@/stores/user";
@@ -72,12 +73,52 @@ const skuSpecLabels = computed(() => [
   t("productLinks.skuStyle"),
   t("productLinks.skuModel")
 ]);
-const skuInputCategories = computed(() => [
-  ...new Set([
-    ...skuSpecLabels.value,
-    ...activeSkus.value.flatMap(sku => sku.attrValues.map(attr => attr.attrTitle))
-  ])
-]);
+const skuValueOptions = computed(() => {
+  const options = new Map<string, string[]>();
+  for (const sku of detail.value?.skus ?? []) {
+    for (const attr of sku.attrValues) {
+      const title = attr.attrTitle?.trim();
+      const value = attr.attrValue?.trim();
+      if (!title || !value) continue;
+      if (!options.has(title)) options.set(title, []);
+      const values = options.get(title)!;
+      if (!values.includes(value)) values.push(value);
+    }
+  }
+  return options;
+});
+const skuDialogCategories = computed(() => [...skuValueOptions.value.keys()]);
+const skuNoAvailableCombination = computed(() => {
+  if (modelMode.value !== "multiple" || !skuDialogCategories.value.length) return false;
+  const categories = skuDialogCategories.value;
+  const choices = categories.map(category => skuValueOptions.value.get(category) ?? []);
+  if (choices.some(values => !values.length)) return true;
+  const used = new Set(form.skus.map(sku => skuCombinationKey(sku.attrValues)));
+  const combinations: string[][] = [[]];
+  for (const values of choices) {
+    const next: string[][] = [];
+    for (const prefix of combinations) {
+      for (const value of values) next.push([...prefix, value]);
+    }
+    combinations.splice(0, combinations.length, ...next);
+  }
+  return (
+    combinations.length > 0 &&
+    combinations.every(values =>
+      used.has(
+        skuCombinationKey(
+          values.map((value, index) => ({ attrTitle: categories[index], attrValue: value }))
+        )
+      )
+    )
+  );
+});
+function skuCombinationKey(attrValues: Array<{ attrTitle: string; attrValue: string }>): string {
+  return [...attrValues]
+    .sort((first, second) => first.attrTitle.localeCompare(second.attrTitle))
+    .map(attr => `${attr.attrTitle}:${attr.attrValue}`)
+    .join(";");
+}
 const variantCategories = computed(() => {
   const populated = new Set(
     activeSkus.value.flatMap(sku =>
@@ -210,7 +251,7 @@ function resetSkuDraft() {
   form.skus = singleSku.value ? [] : skus;
 }
 
-// The current edit API accepts only existing SKU IDs, prices and stock.
+// Model images, sale switches and the single / multiple mode switch remain preview-only.
 const structureChanged = computed(() => {
   const saved = detail.value?.skus ?? [];
   if (!saved.length) {
@@ -222,16 +263,15 @@ const structureChanged = computed(() => {
       row?.forSale === false
     );
   }
-  return (
-    modelMode.value !== "multiple" ||
-    form.skus.length !== saved.length ||
-    form.skus.some(
-      (sku, index) =>
-        sku.id !== saved[index]?.id ||
-        sku.imageUrl !== saved[index]?.imageUrl ||
-        sku.forSale !== (saved[index]?.forSale ?? true)
-    )
-  );
+  if (modelMode.value !== "multiple") return true;
+  const savedById = new Map(saved.map(sku => [sku.id, sku]));
+  return form.skus.some(sku => {
+    const original = savedById.get(sku.id);
+    if (original) {
+      return sku.imageUrl !== original.imageUrl || sku.forSale !== (original.forSale ?? true);
+    }
+    return !!sku.imageUrl || sku.forSale === false;
+  });
 });
 
 async function loadDetail(): Promise<void> {
@@ -357,17 +397,22 @@ function changeModel(value: unknown): void {
 
 function openSkuDialog(): void {
   const values = modelMode.value === "single" ? singleSku.value?.attrValues : undefined;
-  skuValues.value = skuInputCategories.value.map(
+  skuValues.value = skuDialogCategories.value.map(
     category => values?.find(attr => attr.attrTitle === category)?.attrValue ?? ""
   );
   skuDialog.value = true;
 }
 
 function addSku(): void {
-  const attrValues = skuInputCategories.value
-    .map((attrTitle, index) => ({ attrTitle, attrValue: skuValues.value[index]?.trim() ?? "" }))
-    .filter(attr => attr.attrValue);
-  if (!attrValues.length) {
+  const attrValues = skuDialogCategories.value.map((attrTitle, index) => ({
+    attrTitle,
+    attrValue: skuValues.value[index]?.trim() ?? ""
+  }));
+  if (
+    !attrValues.length ||
+    attrValues.some(attr => !attr.attrValue) ||
+    skuNoAvailableCombination.value
+  ) {
     ElMessage.error(t("productLinks.previewSkuRequired"));
     return;
   }
@@ -375,15 +420,7 @@ function addSku(): void {
   if (
     !existing &&
     modelMode.value === "multiple" &&
-    form.skus.some(
-      sku =>
-        sku.attrValues.length === attrValues.length &&
-        attrValues.every(attr =>
-          sku.attrValues.some(
-            item => item.attrTitle === attr.attrTitle && item.attrValue === attr.attrValue
-          )
-        )
-    )
+    form.skus.some(sku => skuCombinationKey(sku.attrValues) === skuCombinationKey(attrValues))
   ) {
     ElMessage.error(t("productLinks.previewSkuDuplicate"));
     return;
@@ -400,6 +437,18 @@ function addSku(): void {
   if (modelMode.value === "single") singleSku.value = sku;
   else form.skus.push(sku);
   skuDialog.value = false;
+}
+
+async function removeSku(row: EditableSku): Promise<void> {
+  if (!editable.value || modelMode.value !== "multiple" || form.skus.length <= 1) return;
+  try {
+    await ElMessageBox.confirm(t("productLinks.deleteSkuConfirm"), t("common.confirm"), {
+      type: "warning"
+    });
+  } catch {
+    return;
+  }
+  form.skus = form.skus.filter(sku => sku.id !== row.id);
 }
 
 function selectSkuImage(row: EditableSku): void {
@@ -469,6 +518,7 @@ async function save(): Promise<void> {
       ElMessage.error(t("productLinks.invalidPriceStock"));
       return;
     }
+    const savedIds = new Set((detail.value?.skus ?? []).map(saved => saved.id));
     await editSourceProduct(props.productId, {
       name: form.name,
       category: product.category,
@@ -478,7 +528,20 @@ async function save(): Promise<void> {
       stock: modelMode.value === "single" ? (skus[0]?.stock ?? form.stock) : null,
       skus:
         modelMode.value === "multiple"
-          ? skus.map(({ id, price, stock }) => ({ id, price: price.trim(), stock }))
+          ? skus.map((sku): SourceProductSkuEdit => {
+              const price = sku.price.trim();
+              const stock = sku.stock;
+              return savedIds.has(sku.id)
+                ? { id: sku.id, price, stock }
+                : {
+                    attrValues: sku.attrValues.map(attr => ({
+                      attrTitle: attr.attrTitle,
+                      attrValue: attr.attrValue
+                    })),
+                    price,
+                    stock
+                  };
+            })
           : undefined,
       expectedRevision
     });
@@ -778,6 +841,21 @@ onMounted(loadDetail);
                 />
               </template>
             </el-table-column>
+            <el-table-column
+              v-if="modelMode === 'multiple'"
+              :label="t('common.actions')"
+              width="96"
+            >
+              <template #default="{ row }">
+                <el-button
+                  link
+                  type="danger"
+                  :disabled="!editable || form.skus.length <= 1"
+                  @click="removeSku(row)"
+                  >{{ t("productLinks.deleteSku") }}</el-button
+                >
+              </template>
+            </el-table-column>
           </el-table>
           <el-form v-else-if="ready" inline>
             <el-form-item :label="t('productLinks.price')"
@@ -853,22 +931,38 @@ onMounted(loadDetail);
           "
           width="min(440px, 95vw)"
         >
+          <el-alert
+            v-if="skuNoAvailableCombination"
+            :closable="false"
+            type="info"
+            :title="t('productLinks.skuNoAvailableCombination')"
+            show-icon
+          />
           <el-form label-position="top">
             <el-form-item
-              v-for="(category, index) in skuInputCategories"
+              v-for="(category, index) in skuDialogCategories"
               :key="category"
               :label="category"
             >
-              <el-input
+              <el-select
                 v-model="skuValues[index]"
                 :placeholder="t('productLinks.previewSkuValue')"
-                maxlength="32"
-              />
+                :disabled="skuNoAvailableCombination"
+              >
+                <el-option
+                  v-for="value in skuValueOptions.get(category) ?? []"
+                  :key="value"
+                  :label="value"
+                  :value="value"
+                />
+              </el-select>
             </el-form-item>
           </el-form>
           <template #footer>
             <el-button @click="skuDialog = false">{{ t("common.cancel") }}</el-button>
-            <el-button type="primary" @click="addSku">{{ t("common.confirm") }}</el-button>
+            <el-button type="primary" :disabled="skuNoAvailableCombination" @click="addSku">{{
+              t("common.confirm")
+            }}</el-button>
           </template>
         </el-dialog>
 
@@ -1115,7 +1209,7 @@ onMounted(loadDetail);
 .sku-image-add {
   width: 48px;
   height: 48px;
-  font-size: 18px;
+  font-size: var(--tcrm-font-size-section);
 }
 .sku-image-tile {
   width: 48px;

@@ -848,9 +848,13 @@ const enUS: MessageSchema = {
     removeSkuImage: "Remove SKU image",
     skuForSale: "For sale",
     addSku: "Add SKU",
-    previewSkuRequired: "Enter all SKU specifications",
+    deleteSku: "Delete model",
+    deleteSkuConfirm: "Delete this model? Saving removes it from the system and Weidian.",
+    skuNoAvailableCombination:
+      "All combinations of the existing attribute values are already used; no combination is available",
+    previewSkuRequired: "Choose every SKU specification",
     previewSkuDuplicate: "This SKU combination already exists",
-    previewSkuValue: "Enter a specification value",
+    previewSkuValue: "Choose a specification value",
     previewAddCategory: "Add a specification category",
     skuYuan: "CNY",
     skuPieces: "pcs",
@@ -874,7 +878,7 @@ const enUS: MessageSchema = {
     invalidPriceStock:
       "Enter a valid price with up to two decimals and a nonnegative whole stock quantity",
     skuDraft:
-      "Only prices and stock of existing SKUs can be saved. New SKUs, model changes, SKU images and sale switches are preview-only. Reset SKUs before saving other changes.",
+      "Model images and sale switches cannot be saved, and switching between single and multiple models is preview-only. Reset SKUs after changing model images, sale switches or model type before saving other changes.",
     resetSku: "Reset SKUs",
     motherItemId: "Source item ID",
     updateLog: "Update log",

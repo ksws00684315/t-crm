@@ -6,6 +6,7 @@ import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
 import com.tcrm.admin.product.mapper.KolItemMapper;
@@ -27,6 +28,7 @@ import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TransactionalEvents;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -54,12 +56,20 @@ public class ProductSyncService {
   static final String STOCK_UNSUPPORTED = "有型号商品的库存按型号维护";
   static final String SKUS_NOT_ALLOWED = "无型号商品不能提交型号";
   static final String STOCK_REQUIRED = "无型号商品必须填写库存";
-  static final String SKUS_REQUIRED = "有型号商品必须提交全部型号";
-  static final String SKU_UNKNOWN = "型号不属于该商品，不能借编辑接口增删型号";
+  static final String SKUS_REQUIRED = "有型号商品必须提交非空型号列表";
+  static final String SKU_UNKNOWN = "型号不属于该商品";
   static final String SKU_DUPLICATE = "型号重复";
-  static final String SKU_MISSING = "缺少型号，必须提交该商品的全部型号";
+  static final String SKU_SHAPE_INVALID = "型号行必须且只能包含 id 或 attrValues 之一";
+  static final String SKU_ATTR_REQUIRED = "新增型号必须填写属性值";
+  static final String SKU_ATTR_MISSING = "新增型号的属性名和属性值不能为空";
+  static final String SKU_ATTR_COUNT = "新增型号的属性数量必须与现有型号一致";
+  static final String SKU_ATTR_NAMES = "同一请求中新增型号的属性名集合必须一致";
+  static final String SKU_ATTR_DUPLICATE = "同一型号不能重复包含同一属性名";
+  static final String SKU_KEY_TOO_LONG = "型号属性组合超过 200 个字符";
+  static final String SKU_TOO_MANY = "型号总数不能超过 500";
   static final String SKU_PRICE_INVALID = "型号价格必须大于等于 0";
   static final String SKU_STOCK_INVALID = "型号库存必须是大于等于 0 的整数";
+  static final int MAX_SKUS = 500;
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -691,24 +701,69 @@ public class ProductSyncService {
     }
     products.update(null, update);
     if (hasSkus) {
-      writeSkuEdit(skuRows, c.skus(), now);
+      writeSkuEdit(product, skuRows, c.skus(), now);
     }
   }
 
-  /** Writes the submitted price and stock of every model; ids were validated before this call. */
+  /**
+   * Applies the complete target set: existing rows take the submitted price and stock, omitted rows
+   * are logically deleted, and new rows are inserted at the end of {@code sort}.
+   */
   private void writeSkuEdit(
-      List<ProductSkuDO> skuRows, List<EditProductCommand.EditSku> edits, Instant now) {
+      ProductDO product,
+      List<ProductSkuDO> skuRows,
+      List<EditProductCommand.EditSku> edits,
+      Instant now) {
     Map<Long, EditProductCommand.EditSku> byId = new HashMap<>();
     for (EditProductCommand.EditSku edit : edits) {
-      byId.put(edit.id(), edit);
+      if (edit != null && edit.id() != null) {
+        byId.put(edit.id(), edit);
+      }
     }
+    int nextSort =
+        skuRows.stream()
+            .map(ProductSkuDO::getSort)
+            .filter(Objects::nonNull)
+            .max(Integer::compare)
+            .map(value -> value + 1)
+            .orElse(0);
     for (ProductSkuDO row : skuRows) {
       EditProductCommand.EditSku edit = byId.get(row.getId());
+      if (edit == null) {
+        skus.deleteById(row.getId());
+        continue;
+      }
       row.setPrice(edit.price());
       row.setStock(edit.stock());
       row.setUpdateTime(now);
       skus.updateById(row);
     }
+    for (EditProductCommand.EditSku edit : edits) {
+      if (edit == null || edit.id() != null) {
+        continue;
+      }
+      List<ItemAttribute> attributes = normalizeAttributes(edit.attrValues());
+      ProductSkuDO row = new ProductSkuDO();
+      row.setTenantId(product.getTenantId());
+      row.setProductId(product.getId());
+      row.setAttrKey(ProductSkuKey.of(attributes));
+      row.setAttrValues(ProductSkuKey.attrValuesJson(attributes));
+      row.setPrice(edit.price());
+      row.setStock(edit.stock());
+      row.setSort(nextSort++);
+      row.setCreateTime(now);
+      row.setUpdateTime(now);
+      skus.insert(row);
+    }
+  }
+
+  private static List<ItemAttribute> normalizeAttributes(
+      List<EditProductCommand.EditAttribute> values) {
+    List<ItemAttribute> attributes = new ArrayList<>();
+    for (EditProductCommand.EditAttribute value : values) {
+      attributes.add(new ItemAttribute(value.attrTitle().strip(), value.attrValue().strip()));
+    }
+    return attributes;
   }
 
   private static BigDecimal lowestSkuPrice(List<EditProductCommand.EditSku> edits) {
@@ -741,24 +796,30 @@ public class ProductSyncService {
   }
 
   /**
-   * Model edits cannot add or delete a model (ADR-041 §1): every current row must be named exactly
-   * once, and every submitted id must belong to this product.
+   * Validates the complete target model set (task 180): existing ids update, {@code attrValues}
+   * adds, omitted ids delete, and the result must stay a non-empty set of at most 500 models.
    */
   private void validateSkuEdit(List<ProductSkuDO> skuRows, List<EditProductCommand.EditSku> edits) {
     if (edits == null || edits.isEmpty()) {
       throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKUS_REQUIRED, null);
     }
-    Set<Long> current = new HashSet<>();
+    Map<Long, ProductSkuDO> current = new HashMap<>();
+    Set<String> existingKeys = new HashSet<>();
     for (ProductSkuDO row : skuRows) {
-      current.add(row.getId());
-    }
-    Set<Long> seen = new HashSet<>();
-    for (EditProductCommand.EditSku edit : edits) {
-      if (edit == null || edit.id() == null || !current.contains(edit.id())) {
-        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_UNKNOWN, null);
+      current.put(row.getId(), row);
+      if (row.getAttrKey() != null) {
+        existingKeys.add(row.getAttrKey());
       }
-      if (!seen.add(edit.id())) {
-        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_DUPLICATE, null);
+    }
+    int expectedAttributes =
+        skuRows.isEmpty() ? 0 : ProductSkuKey.attributes(skuRows.getFirst().getAttrValues()).size();
+    Set<Long> kept = new HashSet<>();
+    Set<String> newKeys = new HashSet<>();
+    Set<String> newAttributeNames = null;
+    int added = 0;
+    for (EditProductCommand.EditSku edit : edits) {
+      if (edit == null || (edit.id() == null) == (edit.attrValues() == null)) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_SHAPE_INVALID, null);
       }
       if (edit.price() == null || edit.price().signum() < 0) {
         throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_PRICE_INVALID, null);
@@ -766,9 +827,59 @@ public class ProductSyncService {
       if (edit.stock() == null || edit.stock() < 0) {
         throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_STOCK_INVALID, null);
       }
+      if (edit.id() != null) {
+        if (!current.containsKey(edit.id())) {
+          throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_UNKNOWN, null);
+        }
+        if (!kept.add(edit.id())) {
+          throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_DUPLICATE, null);
+        }
+        continue;
+      }
+      if (edit.attrValues().isEmpty()) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_ATTR_REQUIRED, null);
+      }
+      if (edit.attrValues().size() != expectedAttributes) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_ATTR_COUNT, null);
+      }
+      Set<String> names = new HashSet<>();
+      for (EditProductCommand.EditAttribute attribute : edit.attrValues()) {
+        if (attribute == null
+            || attribute.attrTitle() == null
+            || attribute.attrTitle().isBlank()
+            || attribute.attrValue() == null
+            || attribute.attrValue().isBlank()) {
+          throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_ATTR_MISSING, null);
+        }
+        String title = attribute.attrTitle().strip();
+        if (!names.add(title)) {
+          throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_ATTR_DUPLICATE, null);
+        }
+        if (attribute.attrValue().strip().isEmpty()) {
+          throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_ATTR_MISSING, null);
+        }
+      }
+      if (newAttributeNames == null) {
+        newAttributeNames = names;
+      } else if (!newAttributeNames.equals(names)) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_ATTR_NAMES, null);
+      }
+      List<ItemAttribute> attributes = normalizeAttributes(edit.attrValues());
+      String key = ProductSkuKey.of(attributes);
+      if (key.length() > ProductSkuKey.MAX_LENGTH) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_KEY_TOO_LONG, null);
+      }
+      if (existingKeys.contains(key) || !newKeys.add(key)) {
+        throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_DUPLICATE, null);
+      }
+      added++;
     }
-    if (seen.size() != current.size()) {
-      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_MISSING, null);
+    int total = kept.size() + added;
+    if (total == 0) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKUS_REQUIRED, null);
+    }
+    if (total > MAX_SKUS) {
+      throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED, SKU_TOO_MANY, null);
     }
   }
 
@@ -790,12 +901,28 @@ public class ProductSyncService {
       stockChanged = !Objects.equals(c.stock(), product.getStock());
     } else {
       Map<Long, EditProductCommand.EditSku> edits = new HashMap<>();
-      for (EditProductCommand.EditSku edit : c.skus()) edits.put(edit.id(), edit);
+      Set<Long> submittedExisting = new HashSet<>();
+      boolean added = false;
+      for (EditProductCommand.EditSku edit : c.skus()) {
+        if (edit == null) continue;
+        if (edit.id() == null) {
+          added = true;
+        } else {
+          edits.put(edit.id(), edit);
+          submittedExisting.add(edit.id());
+        }
+      }
+      boolean structureChanged = added || submittedExisting.size() != skuRows.size();
       for (ProductSkuDO row : skuRows) {
+        if (!submittedExisting.contains(row.getId())) {
+          structureChanged = true;
+        }
         EditProductCommand.EditSku edit = edits.get(row.getId());
+        if (edit == null) continue;
         priceChanged |= edit.price().compareTo(row.getPrice()) != 0;
         stockChanged |= !Objects.equals(edit.stock(), row.getStock());
       }
+      if (structureChanged) fields.add("skus");
     }
     if (priceChanged) fields.add("price");
     if (stockChanged) fields.add("stock");
