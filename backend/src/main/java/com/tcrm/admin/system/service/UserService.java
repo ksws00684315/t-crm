@@ -13,6 +13,7 @@ import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.TenantScope;
 import com.tcrm.admin.shared.TransactionalEvents;
+import com.tcrm.admin.system.api.BdRoleRemovedEvent;
 import com.tcrm.admin.system.api.StaffDisabledEvent;
 import com.tcrm.admin.system.mapper.SysUserMapper;
 import com.tcrm.admin.system.mapper.SysUserTenantMapper;
@@ -183,6 +184,11 @@ public class UserService {
             .set(SysUserTenantDO::getRole, resolved.role())
             .set(SysUserTenantDO::getDataScope, resolved.dataScope())
             .set(SysUserTenantDO::getPostTemplate, resolved.postTemplate()));
+    if (target.getRole() == Role.STAFF
+        && target.getPostTemplate() == PostTemplate.BD
+        && resolved.postTemplate() != PostTemplate.BD) {
+      TransactionalEvents.publish(events, new BdRoleRemovedEvent(tenantId, id, current.id()));
+    }
     if (target.getRole() != Role.STAFF && resolved.role() == Role.STAFF) {
       permissions.grant(id, tenantId, resolved.codes());
     } else if (resolved.role() != Role.STAFF) {

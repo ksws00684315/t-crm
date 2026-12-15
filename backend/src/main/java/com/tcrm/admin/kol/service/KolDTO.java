@@ -17,6 +17,8 @@ public record KolDTO(
     String bdUserName,
     String bdDiscord,
     String bdWhatsapp,
+    String referrer,
+    String referrerCommission,
     BigDecimal defaultRate,
     Integer status,
     String remark,

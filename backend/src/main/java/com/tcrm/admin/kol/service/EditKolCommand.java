@@ -17,4 +17,6 @@ public record EditKolCommand(
     String whatsapp,
     String bdDiscord,
     String bdWhatsapp,
-    String discord) {}
+    String discord,
+    String referrer,
+    String referrerCommission) {}

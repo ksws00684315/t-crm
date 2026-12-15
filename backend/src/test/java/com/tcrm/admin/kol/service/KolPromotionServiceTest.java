@@ -146,7 +146,7 @@ class KolPromotionServiceTest {
                 service.review(
                     1L,
                     new ReviewCommand(
-                        "Alice", null, null, null, null, null, null, null, null, null)))
+                        "Alice", null, null, null, null, null, null, null, null, null, null, null)))
         .isInstanceOf(BusinessException.class)
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.KOL_REVIEW_ALREADY_DONE);
@@ -167,7 +167,18 @@ class KolPromotionServiceTest {
     service.review(
         1L,
         new ReviewCommand(
-            "Alice", null, null, null, null, null, null, null, "bd6#0002", "+8613800000000"));
+            "Alice",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "bd6#0002",
+            "+8613800000000",
+            null,
+            null));
 
     org.mockito.ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<KolDO>> update =
         org.mockito.ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);

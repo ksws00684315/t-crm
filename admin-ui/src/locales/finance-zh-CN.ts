@@ -197,6 +197,7 @@ export default {
   reviewNote: "审核备注",
   financeNote: "财务备注",
   note: "申请备注",
+  recipientError: "读取收款信息失败，请重新打开支付窗口。",
   recipient: "收款信息快照",
   accountType: "收款方式",
   account: "收款账号",

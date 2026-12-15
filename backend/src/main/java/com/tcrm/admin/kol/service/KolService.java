@@ -314,6 +314,8 @@ public class KolService {
                       .set(KolDO::getDiscord, blankToNull(c.discord()))
                       .set(KolDO::getBdDiscord, blankToNull(c.bdDiscord()))
                       .set(KolDO::getBdWhatsapp, blankToNull(c.bdWhatsapp()))
+                      .set(KolDO::getReferrer, blankToNull(c.referrer()))
+                      .set(KolDO::getReferrerCommission, blankToNull(c.referrerCommission()))
                       .set(KolDO::getUpdateBy, user.id())
                       .set(KolDO::getUpdateTime, now));
           requireUpdated(updated, user);
@@ -567,6 +569,8 @@ public class KolService {
         bdId == null ? null : displayBdName(bdNames, bdId, bd),
         kol.getBdDiscord(),
         kol.getBdWhatsapp(),
+        kol.getReferrer(),
+        kol.getReferrerCommission(),
         kol.getDefaultRate(),
         kol.getStatus(),
         kol.getRemark(),

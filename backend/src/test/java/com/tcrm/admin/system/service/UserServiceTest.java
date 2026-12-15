@@ -29,6 +29,7 @@ import com.tcrm.admin.security.api.Role;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TestTransactions;
+import com.tcrm.admin.system.api.BdRoleRemovedEvent;
 import com.tcrm.admin.system.api.StaffDisabledEvent;
 import com.tcrm.admin.system.mapper.SysUserMapper;
 import com.tcrm.admin.system.mapper.SysUserTenantMapper;
@@ -258,10 +259,18 @@ class UserServiceTest {
     when(members.getMember(7L, TENANT)).thenReturn(member());
     when(current.id()).thenReturn(8L);
     companies(7L, 1);
-    service.update(
-        7L,
-        new EditUserCommand(
-            "Finance", "test@example.invalid", Role.STAFF, PostTemplate.OPERATOR, DataScope.ALL));
+    TestTransactions.template()
+        .executeWithoutResult(
+            tx ->
+                service.update(
+                    7L,
+                    new EditUserCommand(
+                        "Finance",
+                        "test@example.invalid",
+                        Role.STAFF,
+                        PostTemplate.OPERATOR,
+                        DataScope.ALL)));
+    verify(events).publishEvent(new BdRoleRemovedEvent(TENANT, 7L, 8L));
     assertThat(accountColumns())
         .contains("nickname=", "email=", "update_by=", "update_time=")
         .doesNotContain("status", "password_hash", "username", "role");
@@ -308,8 +317,13 @@ class UserServiceTest {
     when(current.id()).thenReturn(7L);
     companies(7L, 1);
     when(members.lockEnabledSuperAdmins(TENANT)).thenReturn(List.of(1L, 7L));
-    service.update(
-        7L, new EditUserCommand("Admin", null, Role.SUPER_ADMIN, PostTemplate.BD, DataScope.ALL));
+    TestTransactions.template()
+        .executeWithoutResult(
+            tx ->
+                service.update(
+                    7L,
+                    new EditUserCommand(
+                        "Admin", null, Role.SUPER_ADMIN, PostTemplate.BD, DataScope.ALL)));
     assertThat(memberColumns()).contains("role=", "post_template=");
     verify(permissions).clear(7L, TENANT);
   }
