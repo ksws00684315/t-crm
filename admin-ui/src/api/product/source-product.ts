@@ -31,6 +31,7 @@ export interface SourceProductDetail extends SourceProduct {
     price: string;
     stock: number;
     imageUrl: string | null;
+    forSale?: boolean;
   }>;
 }
 

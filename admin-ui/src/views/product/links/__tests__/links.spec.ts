@@ -273,10 +273,16 @@ describe("Link management", () => {
     await flushPromises();
     expect(uploadSourceProductImage).toHaveBeenNthCalledWith(1, "31", files[0]);
     expect(uploadSourceProductImage).toHaveBeenNthCalledWith(2, "31", files[1]);
-    expect(page.find(".source-gallery__add").exists()).toBe(false);
+    expect(page.find(".source-gallery .source-gallery__add").exists()).toBe(false);
     await page.findAll(".source-gallery__remove")[12].trigger("click");
-    expect(page.find(".source-gallery__add").exists()).toBe(true);
+    expect(page.find(".source-gallery .source-gallery__add").exists()).toBe(true);
+    expect(page.get(".sku-actions").text()).toContain("新增 SKU");
     const skuTable = page.get(".el-table");
+    await skuTable.get(".el-switch").trigger("click");
+    await page.get(".edit-actions .el-button--primary").trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).not.toHaveBeenCalled();
+    await page.get(".sku-actions button").trigger("click");
     await skuTable.get('thead input[inputmode="decimal"]').setValue("79.50");
     await skuTable.get('thead input[inputmode="decimal"]').trigger("change");
     await skuTable.get('thead input[role="spinbutton"]').setValue("100");
