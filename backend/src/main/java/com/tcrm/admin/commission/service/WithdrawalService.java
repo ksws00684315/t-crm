@@ -1136,8 +1136,9 @@ public class WithdrawalService {
     boolean complete = true;
     for (var line : lines) {
       BigDecimal rate = rates.get(line.getId());
-      if (rate == null || rate.signum() < 0 || rate.compareTo(BigDecimal.ONE) > 0)
+      if (rate == null || rate.signum() < 0 || rate.compareTo(BigDecimal.ONE) > 0) {
         return new OrderTerms(List.of(), null, null);
+      }
       distinct.add(rate);
       BigDecimal net =
           CommissionSettlementRules.effectiveBasis(
@@ -1150,8 +1151,11 @@ public class WithdrawalService {
       weighted = weighted.add(net.multiply(rate));
     }
     BigDecimal rate = null;
-    if (distinct.size() == 1) rate = distinct.first();
-    else if (complete && basis.signum() > 0) rate = weighted.divide(basis, 4, RoundingMode.HALF_UP);
+    if (distinct.size() == 1) {
+      rate = distinct.first();
+    } else if (complete && basis.signum() > 0) {
+      rate = weighted.divide(basis, 4, RoundingMode.HALF_UP);
+    }
     return new OrderTerms(
         distinct.stream().map(BigDecimal::toPlainString).toList(), complete ? basis : null, rate);
   }
