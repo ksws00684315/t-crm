@@ -178,6 +178,8 @@ export interface KolVO {
   /** Creator Discord account, independent from the business account. */
   discord?: string | null;
   /** Company business WhatsApp account managing the creator (task 156); null when unset. */
+  referrer?: string | null;
+  referrerCommission?: string | null;
   bdWhatsapp: string | null;
   defaultRate: string | null;
   /** 1 = enabled, 0 = disabled. */

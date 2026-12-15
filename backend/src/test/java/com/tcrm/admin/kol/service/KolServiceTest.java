@@ -393,7 +393,17 @@ class KolServiceTest {
 
   private static EditKolCommand edit() {
     return new EditKolCommand(
-        "Alice B", null, "gb", List.of(), "VIP", null, "bd5#0001", "+447700900123", "creator.name");
+        "Alice B",
+        null,
+        "gb",
+        List.of(),
+        "VIP",
+        null,
+        "bd5#0001",
+        "+447700900123",
+        "creator.name",
+        null,
+        null);
   }
 
   @Test
@@ -711,7 +721,9 @@ class KolServiceTest {
     when(kols.update(isNull(), any())).thenReturn(1);
 
     service.update(
-        11L, new EditKolCommand("Alice B", null, null, List.of(), "VIP", null, null, null, null));
+        11L,
+        new EditKolCommand(
+            "Alice B", null, null, List.of(), "VIP", null, null, null, null, null, null));
 
     var wrapper = ArgumentCaptor.forClass(Wrapper.class);
     verify(kols).update(isNull(), wrapper.capture());
