@@ -29,6 +29,7 @@ final class ProductSyncSnapshots {
   static final String STOCK = "stock";
   static final String STATUS = "status";
   static final String SKUS = "skus";
+  static final String ATTR_LIST = "attrList";
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final TypeReference<List<String>> IMAGE_LIST = new TypeReference<>() {};
@@ -187,7 +188,40 @@ final class ProductSyncSnapshots {
     if (skus != null) {
       snapshot.put(SKUS, skus);
     }
+    JsonNode attrList = attrList(remote.attrListJson());
+    if (attrList != null) {
+      snapshot.put(ATTR_LIST, attrList);
+    }
     return JSON.writeValueAsString(snapshot);
+  }
+
+  /** Raw {@code attrList} array of the last read, or null when unavailable/invalid. */
+  private static JsonNode attrList(String attrListJson) {
+    if (attrListJson == null || attrListJson.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode node = JSON.readTree(attrListJson);
+      return node != null && node.isArray() && node.size() > 0 ? node : null;
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  /** Known {@code attrList} JSON from a stored baseline, or null for old/empty snapshots. */
+  static String knownAttrList(String baselineJson) {
+    if (baselineJson == null || baselineJson.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode baseline = JSON.readTree(baselineJson);
+      JsonNode node = baseline == null ? null : baseline.get(ATTR_LIST);
+      return node != null && node.isArray() && node.size() > 0
+          ? JSON.writeValueAsString(node)
+          : null;
+    } catch (RuntimeException e) {
+      return null;
+    }
   }
 
   /**

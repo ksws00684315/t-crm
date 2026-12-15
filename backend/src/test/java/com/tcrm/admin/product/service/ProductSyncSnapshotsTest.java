@@ -157,6 +157,44 @@ class ProductSyncSnapshotsTest {
     assertThat(ProductSyncSnapshots.matchesBaseline(baseline, unchanged)).isTrue();
   }
 
+  @Test
+  void shouldStoreTheReadAttrList_andReadItBackForTheNextParse() {
+    String attrList =
+        "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":101,\"attrValue\":\"红色\"}]}]";
+    RemoteItem item =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t180_带属性列表",
+            null,
+            null,
+            true,
+            null,
+            List.of(
+                new RemoteSku(
+                    9001L,
+                    List.of(101L),
+                    List.of(new ItemAttribute("颜色", "红色")),
+                    new BigDecimal("20.00"),
+                    3)),
+            true,
+            null,
+            attrList);
+
+    String baseline = ProductSyncSnapshots.of(item, List.of());
+
+    assertThat(JSON.readTree(baseline).get("attrList").isArray()).isTrue();
+    assertThat(ProductSyncSnapshots.knownAttrList(baseline))
+        .contains("\"attrId\":101")
+        .contains("\"attrValue\":\"红色\"");
+  }
+
+  @Test
+  void shouldTreatAnOlderSnapshotWithoutAttrList_asUnknown() {
+    assertThat(ProductSyncSnapshots.knownAttrList("{\"name\":\"t168_旧快照\"}")).isNull();
+    assertThat(ProductSyncSnapshots.knownAttrList(null)).isNull();
+  }
+
   private static RemoteSku sku(String color, int stock) {
     return new RemoteSku(
         9000L + stock,

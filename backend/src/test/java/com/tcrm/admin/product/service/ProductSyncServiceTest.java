@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -419,6 +420,53 @@ class ProductSyncServiceTest {
     assertThat(updated.getValue().getCopySyncedRevision()).isEqualTo(5L);
     assertThat(updated.getValue().getCopyTotal()).isZero();
     assertThat(updated.getValue().getCopyFailed()).isZero();
+  }
+
+  @Test
+  void shouldReuseTheBaselineAttrList_whenTheRefreshReadOmitsIt() {
+    String attrList =
+        "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":101,\"attrValue\":\"红色\"}]}]";
+    RemoteSku red =
+        new RemoteSku(
+            9001L,
+            List.of(101L),
+            List.of(new ItemAttribute("颜色", "红色")),
+            new BigDecimal("20.00"),
+            3);
+    RemoteItem read =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带属性列表",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(red),
+            true,
+            null,
+            attrList);
+    ProductSyncStateDO state = new ProductSyncStateDO();
+    state.setId(31L);
+    state.setRevision(4L);
+    state.setSourceSyncedRevision(4L);
+    state.setCopySyncedRevision(4L);
+    state.setSyncStatus(ProductSyncTasks.SYNCED);
+    state.setRemoteSnapshot(ProductSyncSnapshots.of(read, List.of()));
+    when(states.selectOne(any())).thenReturn(state);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(state);
+    ArgumentCaptor<String> known = ArgumentCaptor.forClass(String.class);
+    when(weidian.probe(eq(SHOP_ID), eq("9001"), known.capture())).thenReturn(Optional.of(read));
+
+    sync.refresh(PRODUCT_ID);
+
+    assertThat(known.getValue()).contains("\"attrId\":101");
+    ArgumentCaptor<ProductSkuDO> inserted = ArgumentCaptor.forClass(ProductSkuDO.class);
+    verify(skus).insert(inserted.capture());
+    assertThat(inserted.getValue().getAttrKey()).isEqualTo("颜色:红色");
+    ArgumentCaptor<ProductSyncStateDO> updated = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).updateById(updated.capture());
+    assertThat(updated.getValue().getRemoteSnapshot()).contains("\"attrList\"");
   }
 
   @Test

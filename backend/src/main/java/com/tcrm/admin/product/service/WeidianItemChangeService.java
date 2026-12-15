@@ -134,9 +134,11 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
     RemoteItem remote;
     List<DetailContent> detail;
     try {
+      String knownAttrList = ProductSyncSnapshots.knownAttrList(state.getRemoteSnapshot());
       remote =
-          weidian
-              .probe(product.getShopId(), product.getWeidianItemId())
+          (knownAttrList == null
+                  ? weidian.probe(product.getShopId(), product.getWeidianItemId())
+                  : weidian.probe(product.getShopId(), product.getWeidianItemId(), knownAttrList))
               .filter(RemoteItem::sellerConfirmed)
               .orElseThrow(() -> new IllegalStateException("微店中找不到该商品"));
       detail = weidian.readDetail(remote).orElse(null);

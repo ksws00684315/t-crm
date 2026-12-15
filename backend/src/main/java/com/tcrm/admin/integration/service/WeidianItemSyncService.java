@@ -48,7 +48,10 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Weidian-backed {@link WeidianItemSyncApi} (task 166 / ADR-041 §4). One Weidian call per public
@@ -86,6 +89,8 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   private static final int STATUS_ON_SALE = 1;
   private static final int STATUS_OFF_SALE = 2;
 
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+
   private final WeidianBusinessApi weidian;
   private final ShopAccessApi shops;
 
@@ -95,7 +100,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   @Override
-  public Optional<RemoteItem> probe(long shopId, String weidianItemId) {
+  public Optional<RemoteItem> probe(long shopId, String weidianItemId, String knownAttrListJson) {
     ItemResponse item;
     try {
       item = weidian.itemForSync(shopId, new ItemRequest(weidianItemId, null, null));
@@ -110,19 +115,22 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     }
     JsonNode raw = item.raw();
     boolean sellerConfirmed = sellerConfirmed(shopId, item.sellerId());
+    // Log the fields actually returned by Weidian, before a known attrList is merged in.
     logRead(shopId, item.itemId(), sellerConfirmed, raw);
+    JsonNode effectiveRaw = withKnownAttrList(raw, knownAttrListJson);
     return Optional.of(
         new RemoteItem(
             shopId,
             item.itemId(),
             item.itemName(),
             item.price(),
-            imageUrls(raw),
-            onSale(raw),
+            imageUrls(effectiveRaw),
+            onSale(effectiveRaw),
             item.stock(),
-            remoteSkus(raw),
+            remoteSkus(effectiveRaw),
             sellerConfirmed,
-            new CarryOver(raw)));
+            new CarryOver(effectiveRaw),
+            attrListJson(effectiveRaw)));
   }
 
   @Override
@@ -708,6 +716,55 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
         sellerConfirmed,
         fields,
         skus);
+  }
+
+  /**
+   * Weidian can omit {@code attrList} from {@code item.get} after a successful {@code sku.delete}
+   * (observed 2026-12-15; it returns again after the next {@code sku.add}). When the response lacks
+   * a usable attrList, inject the previously known array into a copy of the raw JSON before
+   * parsing, so SKU attribute ids and {@code addSku} keep using the same ids. A real attrList in
+   * the response always wins.
+   */
+  private static JsonNode withKnownAttrList(JsonNode raw, String knownAttrListJson) {
+    // Only a response that still lists models needs the ids named. An item without a model list is
+    // not "attributes disappeared": injecting there could send attributes back on an update.
+    if (raw == null
+        || !raw.isObject()
+        || hasAttrList(raw)
+        || !hasModels(raw)
+        || knownAttrListJson == null
+        || knownAttrListJson.isBlank()) {
+      return raw;
+    }
+    try {
+      JsonNode known = JSON.readTree(knownAttrListJson);
+      if (known == null || !known.isArray() || known.size() == 0) {
+        return raw;
+      }
+      ObjectNode copy = ((ObjectNode) raw).deepCopy();
+      copy.set("attrList", known);
+      return copy;
+    } catch (JacksonException e) {
+      return raw;
+    }
+  }
+
+  private static boolean hasModels(JsonNode raw) {
+    JsonNode skus = raw == null ? null : raw.get("skus");
+    return skus != null && skus.isArray() && skus.size() > 0;
+  }
+
+  private static boolean hasAttrList(JsonNode raw) {
+    JsonNode attrList = raw == null ? null : raw.get("attrList");
+    return attrList != null && attrList.isArray() && attrList.size() > 0;
+  }
+
+  private static String attrListJson(JsonNode raw) {
+    JsonNode attrList = raw == null ? null : raw.get("attrList");
+    if (attrList == null || !attrList.isArray() || attrList.size() == 0) {
+      return null;
+    }
+    return JSON.writeValueAsString(attrList);
   }
 
   /** Hides the raw Weidian result from {@code product}; see {@link WeidianItemCarryOver}. */

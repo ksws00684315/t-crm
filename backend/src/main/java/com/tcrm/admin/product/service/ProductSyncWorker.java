@@ -106,6 +106,9 @@ public class ProductSyncWorker implements ApplicationRunner {
   private final ExecutorService executor;
   private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
+  /** Last attrList seen per target item; the source product also stores it in its baseline. */
+  private final Map<String, String> knownAttrLists = new ConcurrentHashMap<>();
+
   /** Background execution switch, initialized from {@code crm.product-sync.enabled}. */
   private final AtomicBoolean scheduled;
 
@@ -330,7 +333,11 @@ public class ProductSyncWorker implements ApplicationRunner {
     }
     try {
       requireShop(product.getShopId(), SHOP_DISABLED, SHOP_UNAUTHORIZED);
-      RemoteItem remote = read(source.getShopId(), source.getWeidianItemId());
+      RemoteItem remote =
+          read(
+              source.getShopId(),
+              source.getWeidianItemId(),
+              ProductSyncSnapshots.knownAttrList(state.getRemoteSnapshot()));
       // Conflict detection compares the read values with the baseline before any write (ADR-041
       // §6).
       if (!ProductSyncSnapshots.matchesBaseline(state.getRemoteSnapshot(), remote)) {
@@ -340,7 +347,7 @@ public class ProductSyncWorker implements ApplicationRunner {
       List<ProductSkuDO> rows = skuRows(product.getId());
       String remark = pushSource(product, remote, rows);
       // A successful source push re-reads the item and refreshes the baseline (ADR-041 §4 step 6).
-      String baseline = rereadSourceBaseline(source, rows);
+      String baseline = rereadSourceBaseline(source, rows, remote.attrListJson());
       recordSuccess(source, pushedRevision, baseline, remark);
       return Outcome.OK;
     } catch (RuntimeException e) {
@@ -362,7 +369,7 @@ public class ProductSyncWorker implements ApplicationRunner {
         return Outcome.OK;
       }
       requireShop(copy.getShopId(), COPY_SHOP_DISABLED, COPY_SHOP_UNAUTHORIZED);
-      RemoteItem remote = read(copy.getShopId(), copy.getWeidianItemId());
+      RemoteItem remote = read(copy.getShopId(), copy.getWeidianItemId(), null);
       // Read the revision right before the push, so an edit made while pushing stays behind.
       ProductSyncStateDO before = state(product.getId());
       Long pushedRevision = before == null ? null : before.getRevision();
@@ -411,13 +418,15 @@ public class ProductSyncWorker implements ApplicationRunner {
   }
 
   /**
-   * Re-reads the item after a source push. A missing or inconsistent {@code attrList} is retried
-   * once after two seconds; if it is still inconsistent the detail fails without overwriting the
-   * old baseline (task 180).
+   * Re-reads the item after a source push, carrying the attrList from the pre-push read so a
+   * Weidian response that omits attrList after {@code sku.delete} still resolves model attributes.
+   * A response whose model attributes still cannot be read is retried once after two seconds; if it
+   * is still unreadable the detail fails without overwriting the old baseline (task 180).
    */
-  private String rereadSourceBaseline(ProductSyncTaskItemDO source, List<ProductSkuDO> rows) {
+  private String rereadSourceBaseline(
+      ProductSyncTaskItemDO source, List<ProductSkuDO> rows, String knownAttrListJson) {
     for (int attempt = 0; attempt < 2; attempt++) {
-      RemoteItem after = read(source.getShopId(), source.getWeidianItemId());
+      RemoteItem after = read(source.getShopId(), source.getWeidianItemId(), knownAttrListJson);
       if (attributesReadable(after, rows)) {
         return ProductSyncSnapshots.of(after, rows);
       }
@@ -660,11 +669,26 @@ public class ProductSyncWorker implements ApplicationRunner {
   private record SkuPlan(
       List<SkuValue> values, List<SkuAddition> additions, List<Long> deletions, String remark) {}
 
-  private RemoteItem read(long shopId, String weidianItemId) {
-    return weidian
-        .probe(shopId, weidianItemId)
-        .filter(RemoteItem::sellerConfirmed)
-        .orElseThrow(() -> new IllegalStateException(ITEM_MISSING));
+  /**
+   * Reads one target item. {@code knownAttrListJson} is the baseline's attrList when there is one
+   * (source product); a copy has no stored baseline, so its last attrList seen by this process is
+   * used instead. The response's own attrList always wins and refreshes that cache (ADR-041 §6).
+   */
+  private RemoteItem read(long shopId, String weidianItemId, String knownAttrListJson) {
+    String cacheKey = shopId + "/" + weidianItemId;
+    String known = knownAttrListJson != null ? knownAttrListJson : knownAttrLists.get(cacheKey);
+    var probed =
+        known == null
+            ? weidian.probe(shopId, weidianItemId)
+            : weidian.probe(shopId, weidianItemId, known);
+    RemoteItem remote =
+        probed
+            .filter(RemoteItem::sellerConfirmed)
+            .orElseThrow(() -> new IllegalStateException(ITEM_MISSING));
+    if (remote.attrListJson() != null) {
+      knownAttrLists.put(cacheKey, remote.attrListJson());
+    }
+    return remote;
   }
 
   private void requireShop(long shopId, String disabled, String unauthorized) {
@@ -714,7 +738,12 @@ public class ProductSyncWorker implements ApplicationRunner {
   /** Strategy A: refresh the source baseline after a partial write before a retryable failure. */
   private void refreshSourceBaselineBeforeRetry(ProductSyncTaskItemDO item) {
     try {
-      RemoteItem remote = read(item.getShopId(), item.getWeidianItemId());
+      ProductSyncStateDO state = state(item.getProductId());
+      RemoteItem remote =
+          read(
+              item.getShopId(),
+              item.getWeidianItemId(),
+              state == null ? null : ProductSyncSnapshots.knownAttrList(state.getRemoteSnapshot()));
       List<ProductSkuDO> rows = skuRows(item.getProductId());
       if (!attributesReadable(remote, rows)) {
         return;

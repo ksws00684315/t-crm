@@ -134,7 +134,15 @@ public class ProductSyncService {
     ProductDO product = require(id);
     taskBook.requireNoActiveTask(id);
     requireShop(product);
-    RemoteItem remote = read(product);
+    ProductSyncStateDO current =
+        states.selectOne(
+            new LambdaQueryWrapper<ProductSyncStateDO>()
+                .eq(ProductSyncStateDO::getProductId, product.getId()));
+    RemoteItem remote =
+        read(
+            product,
+            ProductSyncSnapshots.knownAttrList(
+                current == null ? null : current.getRemoteSnapshot()));
     List<DetailContent> detail = readDetail(remote);
     tx.executeWithoutResult(status -> refreshInTx(id, remote, detail));
     return productService.get(id);
@@ -348,18 +356,20 @@ public class ProductSyncService {
       throw new BusinessException(ErrorCode.PRODUCT_SYNC_NOT_IN_CONFLICT);
     }
     if ("SYSTEM".equals(decision)) {
-      resolveWithSystem(product);
+      resolveWithSystem(product, current);
       return;
     }
     requireShop(product);
-    RemoteItem remote = read(product);
+    RemoteItem remote =
+        read(product, ProductSyncSnapshots.knownAttrList(current.getRemoteSnapshot()));
     List<DetailContent> detail = readDetail(remote);
     tx.executeWithoutResult(status -> refreshInTx(id, remote, detail));
   }
 
-  private void resolveWithSystem(ProductDO product) {
+  private void resolveWithSystem(ProductDO product, ProductSyncStateDO current) {
     requireShop(product);
-    RemoteItem remote = read(product);
+    RemoteItem remote =
+        read(product, ProductSyncSnapshots.knownAttrList(current.getRemoteSnapshot()));
     String snapshot = ProductSyncSnapshots.of(remote, skuRows(product.getId()));
     tx.executeWithoutResult(
         status -> {
@@ -1037,12 +1047,15 @@ public class ProductSyncService {
     }
   }
 
-  private RemoteItem read(ProductDO product) {
+  private RemoteItem read(ProductDO product, String knownAttrListJson) {
     RemoteItem remote;
     try {
+      var probed =
+          knownAttrListJson == null
+              ? weidian.probe(product.getShopId(), product.getWeidianItemId())
+              : weidian.probe(product.getShopId(), product.getWeidianItemId(), knownAttrListJson);
       remote =
-          weidian
-              .probe(product.getShopId(), product.getWeidianItemId())
+          probed
               // Weidian answers item.get for other sellers' items too (task 137); such a snapshot
               // must not be written into this company's product.
               .filter(RemoteItem::sellerConfirmed)
