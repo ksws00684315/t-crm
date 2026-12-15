@@ -25,12 +25,14 @@ export interface SourceProductDetail extends SourceProduct {
   rate?: string | null;
   revision?: string | null;
   remoteLoaded?: boolean;
+  previewModel?: "single" | "multiple";
   skus?: Array<{
     id: string;
     attrValues: Array<{ attrTitle: string; attrValue: string }>;
     price: string;
     stock: number;
     imageUrl: string | null;
+    forSale?: boolean;
   }>;
 }
 
@@ -43,6 +45,8 @@ export interface SourceProductEdit {
   stock?: number | null;
   skus?: Array<{ id: string; price: string; stock: number }>;
   expectedRevision: string;
+  previewModel?: "single" | "multiple";
+  previewSkus?: NonNullable<SourceProductDetail["skus"]>;
 }
 
 export interface SourceProductQuery {
@@ -74,13 +78,34 @@ export interface ProductInventory {
   }>;
 }
 
-export function getSourceDetailBlocks(
-  id: string
-): Promise<Array<{ text: string | null; imageUrl: string | null }> | null> {
+// Local preview only: synthetic Weidian payload for the seeded demonstration product.
+const previewProductId = "1212000106";
+const previewFixture = "/preview-fixtures/t1212-weidian/product.json";
+type DetailBlock = { text: string | null; imageUrl: string | null };
+
+let previewResponse:
+  Promise<{ inventory: ProductInventory; detailBlocks: DetailBlock[] }> | undefined;
+
+function readPreviewProduct() {
+  previewResponse ??= fetch(previewFixture)
+    .then(response => {
+      if (!response.ok) throw new Error("Preview fixture unavailable");
+      return response.json();
+    })
+    .catch(error => {
+      previewResponse = undefined;
+      throw error;
+    });
+  return previewResponse;
+}
+
+export function getSourceDetailBlocks(id: string): Promise<DetailBlock[] | null> {
+  if (id === previewProductId) return readPreviewProduct().then(data => data.detailBlocks);
   return http.request({ method: "get", url: `/product/products/${id}/detail-blocks` });
 }
 
 export function getSourceInventory(id: string): Promise<ProductInventory | null> {
+  if (id === previewProductId) return readPreviewProduct().then(data => data.inventory);
   return http.request({ method: "get", url: `/product/products/${id}/inventory` });
 }
 
@@ -96,8 +121,48 @@ export function listSourceProducts(query: SourceProductQuery): Promise<PageResul
   return http.request({ method: "get", url: "/product/products", params: query });
 }
 
-export function getSourceProduct(id: string): Promise<SourceProductDetail> {
-  return http.request({ method: "get", url: `/product/products/${id}` });
+const previewEditKey = "tcrm-preview-weidian-product-edit";
+
+function readPreviewEdits(): SourceProductEdit | undefined {
+  const json = localStorage.getItem(previewEditKey);
+  return json ? JSON.parse(json) : undefined;
+}
+
+export async function getSourceProduct(id: string): Promise<SourceProductDetail> {
+  const product = await http.request<SourceProductDetail>({
+    method: "get",
+    url: `/product/products/${id}`
+  });
+  if (id !== previewProductId) return product;
+  const { inventory } = await readPreviewProduct();
+  const edited = readPreviewEdits();
+  const skus =
+    edited?.previewSkus ??
+    inventory.variants.map((variant, index) => {
+      const skuId = String(index + 1);
+      const values = edited?.skus?.find(sku => sku.id === skuId);
+      return {
+        id: skuId,
+        attrValues: (inventory.categories ?? []).map((attrTitle, position) => ({
+          attrTitle,
+          attrValue: variant.options?.[position] ?? ""
+        })),
+        price: values?.price ?? variant.price ?? "79.00",
+        stock: values?.stock ?? variant.stock ?? 100,
+        imageUrl: variant.imageUrl ?? null
+      };
+    });
+  return {
+    ...product,
+    name: edited?.name ?? product.name,
+    images: edited?.images ?? inventory.images,
+    remoteLoaded: true,
+    revision: "0",
+    skus,
+    previewModel: edited?.previewModel,
+    price: edited?.price ?? product.price,
+    stock: edited?.stock ?? product.stock
+  };
 }
 
 export function refreshSourceProduct(id: string): Promise<SourceProductDetail> {
@@ -105,11 +170,20 @@ export function refreshSourceProduct(id: string): Promise<SourceProductDetail> {
 }
 
 export function editSourceProduct(id: string, data: SourceProductEdit): Promise<null> {
+  if (id === previewProductId) {
+    localStorage.setItem(previewEditKey, JSON.stringify(data));
+    return Promise.resolve(null);
+  }
   return http.request({ method: "put", url: `/product/products/${id}`, data });
 }
 
-export function uploadSourceProductImage(id: string, file: File): Promise<string> {
+export async function uploadSourceProductImage(id: string, file: File): Promise<string> {
   const data = new FormData();
   data.append("file", file);
-  return http.request({ method: "post", url: `/product/products/${id}/images`, data });
+  const url = await http.request<string>({
+    method: "post",
+    url: `/product/products/${id}/images`,
+    data
+  });
+  return id === previewProductId ? new URL(url).pathname : url;
 }

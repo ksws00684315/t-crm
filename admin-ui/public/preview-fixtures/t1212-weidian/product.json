@@ -1,0 +1,97 @@
+{
+  "inventory": {
+    "categories": [
+      "颜色",
+      "尺码"
+    ],
+    "categoryPath": "服装鞋包 > 服装 > 男装",
+    "stock": "600",
+    "images": [
+      "/preview-fixtures/t1212-weidian/white.png",
+      "/preview-fixtures/t1212-weidian/black.png",
+      "/preview-fixtures/t1212-weidian/campaign.png"
+    ],
+    "variants": [
+      {
+        "name": "白色 / S",
+        "price": "79.00",
+        "stock": 100,
+        "code": "T1212-WH-S",
+        "options": [
+          "白色",
+          "S"
+        ],
+        "imageUrl": "/preview-fixtures/t1212-weidian/white.png"
+      },
+      {
+        "name": "白色 / M",
+        "price": "79.00",
+        "stock": 100,
+        "code": "T1212-WH-M",
+        "options": [
+          "白色",
+          "M"
+        ],
+        "imageUrl": "/preview-fixtures/t1212-weidian/white.png"
+      },
+      {
+        "name": "白色 / L",
+        "price": "79.00",
+        "stock": 100,
+        "code": "T1212-WH-L",
+        "options": [
+          "白色",
+          "L"
+        ],
+        "imageUrl": "/preview-fixtures/t1212-weidian/white.png"
+      },
+      {
+        "name": "黑色 / S",
+        "price": "79.00",
+        "stock": 100,
+        "code": "T1212-BK-S",
+        "options": [
+          "黑色",
+          "S"
+        ],
+        "imageUrl": "/preview-fixtures/t1212-weidian/black.png"
+      },
+      {
+        "name": "黑色 / M",
+        "price": "79.00",
+        "stock": 100,
+        "code": "T1212-BK-M",
+        "options": [
+          "黑色",
+          "M"
+        ],
+        "imageUrl": "/preview-fixtures/t1212-weidian/black.png"
+      },
+      {
+        "name": "黑色 / L",
+        "price": "79.00",
+        "stock": 100,
+        "code": "T1212-BK-L",
+        "options": [
+          "黑色",
+          "L"
+        ],
+        "imageUrl": "/preview-fixtures/t1212-weidian/black.png"
+      }
+    ]
+  },
+  "detailBlocks": [
+    {
+      "text": null,
+      "imageUrl": "/preview-fixtures/t1212-weidian/white.png"
+    },
+    {
+      "text": null,
+      "imageUrl": "/preview-fixtures/t1212-weidian/black.png"
+    },
+    {
+      "text": null,
+      "imageUrl": "/preview-fixtures/t1212-weidian/campaign.png"
+    }
+  ]
+}
