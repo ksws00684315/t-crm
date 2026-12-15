@@ -249,6 +249,15 @@ export function createFinanceDemo() {
           .map(item => item.orderRemainingSnapshot)
           .filter((value): value is string => value != null)
       );
+      const occupied = sumMoney(items.map(item => item.occupied));
+      const remainingSnapshot = snapshots.size === 1 ? [...snapshots][0] : null;
+      const rate = demoOrderRates.get(orderNo);
+      const commission = remainingSnapshot == null ? null : sumMoney([occupied, remainingSnapshot]);
+      const points = BigInt(rate?.replace(".", "") ?? "0");
+      const settlement =
+        commission && points > 0n
+          ? decimal((cents(commission) * 10000n + points / 2n) / points)
+          : null;
       return {
         id: orderNo,
         orderNo,
@@ -256,8 +265,15 @@ export function createFinanceDemo() {
         // Task 115 (1105 sheet B9): the demo shows a priced order amount and one rate snapshot.
         orderAmount: demoOrderAmounts.get(orderNo) ?? null,
         rates: demoOrderRates.has(orderNo) ? [demoOrderRates.get(orderNo)!] : [],
-        occupied: sumMoney(items.map(item => item.occupied)),
-        remainingSnapshot: snapshots.size === 1 ? [...snapshots][0] : null
+        occupied,
+        remainingSnapshot,
+        reconciliation: {
+          settlement,
+          commission,
+          rate: rate ?? null,
+          converted: settlement !== null,
+          mixed: false
+        }
       };
     });
     return page(rows, query);
