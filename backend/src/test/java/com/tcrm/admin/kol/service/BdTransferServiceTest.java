@@ -333,7 +333,8 @@ class BdTransferServiceTest {
   void shouldUnassignCreatorsWhenBdChangesPost() {
     when(kols.selectList(any())).thenReturn(List.of(kol(11L, 5L)));
     TestTransactions.template()
-        .executeWithoutResult(status -> service.onBdRoleRemoved(new BdRoleRemovedEvent(1L, 5L, 9L)));
+        .executeWithoutResult(
+            status -> service.onBdRoleRemoved(new BdRoleRemovedEvent(1L, 5L, 9L)));
     var next = ArgumentCaptor.forClass(KolBdHistoryDO.class);
     verify(history).insert(next.capture());
     assertThat(next.getValue().getBdUserId()).isNull();
