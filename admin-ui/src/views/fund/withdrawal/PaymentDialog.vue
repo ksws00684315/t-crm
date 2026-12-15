@@ -462,7 +462,7 @@ async function submit() {
   font-size: var(--tcrm-font-size-help);
 }
 .pay-amount {
-  font-size: 28px;
+  font-size: var(--tcrm-font-size-amount-detail);
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
