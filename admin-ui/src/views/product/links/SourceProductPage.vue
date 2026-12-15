@@ -56,27 +56,51 @@ const editable = computed(
 const refreshing = ref(false);
 const bulkPrice = ref("");
 const bulkStock = ref<number | null>(null);
+const modelMode = ref<"single" | "multiple">("single");
+const skuDialog = ref(false);
+const skuValues = ref<string[]>([]);
 type EditableSku = NonNullable<SourceProductDetail["skus"]>[number];
-const categoryOrder = ["颜色", "尺码", "款式", "型号"];
+const singleSku = ref<EditableSku>();
+const skuImagePicker = ref<HTMLInputElement>();
+const skuImageTarget = ref<EditableSku>();
+const activeSkus = computed(() =>
+  modelMode.value === "single" ? (singleSku.value ? [singleSku.value] : []) : form.skus
+);
+const skuSpecLabels = computed(() => [
+  t("productLinks.skuColor"),
+  t("productLinks.skuSize"),
+  t("productLinks.skuStyle"),
+  t("productLinks.skuModel")
+]);
+const skuInputCategories = computed(() => [
+  ...new Set([
+    ...skuSpecLabels.value,
+    ...activeSkus.value.flatMap(sku => sku.attrValues.map(attr => attr.attrTitle))
+  ])
+]);
 const variantCategories = computed(() => {
   const populated = new Set(
-    form.skus.flatMap(sku =>
+    activeSkus.value.flatMap(sku =>
       sku.attrValues.filter(attr => attr.attrValue.trim()).map(attr => attr.attrTitle)
     )
   );
-  return [...new Set([...categoryOrder, ...populated])].filter(category => populated.has(category));
+  return [...new Set([...skuSpecLabels.value, ...populated])].filter(category =>
+    populated.has(category)
+  );
 });
 const skuCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const displayedSkus = computed(() => {
-  if (!form.skus.length) return [form];
+  const [colorTitle, sizeTitle] = skuSpecLabels.value;
   const colors = new Map<string, EditableSku[]>();
-  for (const sku of form.skus) {
-    const color = specValue(sku, "颜色");
+  for (const sku of activeSkus.value) {
+    const color = specValue(sku, colorTitle);
     if (!colors.has(color)) colors.set(color, []);
     colors.get(color)?.push(sku);
   }
   return [...colors.values()].flatMap(group =>
-    group.sort((first, second) => compareSizes(specValue(first, "尺码"), specValue(second, "尺码")))
+    group.sort((first, second) =>
+      compareSizes(specValue(first, sizeTitle), specValue(second, sizeTitle))
+    )
   );
 });
 
@@ -103,6 +127,21 @@ function compareSizes(first: string, second: string): number {
   return skuCollator.compare(first, second);
 }
 
+let draftSequence = 0;
+function nextDraftId() {
+  return "draft-" + ++draftSequence;
+}
+function emptySingleSku(): EditableSku {
+  return {
+    id: nextDraftId(),
+    attrValues: [],
+    price: form.price,
+    stock: form.stock ?? 0,
+    imageUrl: null,
+    forSale: true
+  };
+}
+
 const blocks = ref<Awaited<ReturnType<typeof getSourceDetailBlocks>>>(null);
 const remoteLoading = ref(false);
 const productName = computed(() => detail.value?.name ?? "");
@@ -112,7 +151,6 @@ const editing = ref(false);
 const saving = ref(false);
 const formRef = ref<FormInstance>();
 const form = reactive({
-  id: "single",
   name: "",
   images: [] as string[],
   price: "",
@@ -146,10 +184,55 @@ function beginEdit(): void {
   form.images = [...(detail.value.images ?? [])];
   form.price = detail.value.price ?? "";
   form.stock = detail.value.stock ?? null;
-  form.skus = (detail.value.skus ?? []).map(sku => ({ ...sku }));
+  resetSkuDraft();
   fieldErrors.value = {};
   editing.value = true;
 }
+
+function restoreSkuStructure() {
+  const prices = new Map(form.skus.map(sku => [sku.id, { price: sku.price, stock: sku.stock }]));
+  const single = singleSku.value;
+  resetSkuDraft();
+  for (const sku of form.skus) Object.assign(sku, prices.get(sku.id));
+  if (singleSku.value && single) {
+    singleSku.value.price = single.price;
+    singleSku.value.stock = single.stock;
+  }
+}
+
+function resetSkuDraft() {
+  if (!detail.value) return;
+  bulkPrice.value = "";
+  bulkStock.value = null;
+  const skus = (detail.value.skus ?? []).map(sku => ({ ...sku, forSale: sku.forSale ?? true }));
+  modelMode.value = skus.length ? "multiple" : "single";
+  singleSku.value = modelMode.value === "single" ? (skus[0] ?? emptySingleSku()) : undefined;
+  form.skus = singleSku.value ? [] : skus;
+}
+
+// The current edit API accepts only existing SKU IDs, prices and stock.
+const structureChanged = computed(() => {
+  const saved = detail.value?.skus ?? [];
+  if (!saved.length) {
+    const row = singleSku.value;
+    return (
+      modelMode.value !== "single" ||
+      !!row?.attrValues.length ||
+      !!row?.imageUrl ||
+      row?.forSale === false
+    );
+  }
+  return (
+    modelMode.value !== "multiple" ||
+    form.skus.length !== saved.length ||
+    form.skus.some(
+      (sku, index) =>
+        sku.id !== saved[index]?.id ||
+        sku.imageUrl !== saved[index]?.imageUrl ||
+        sku.forSale !== (saved[index]?.forSale ?? true)
+    )
+  );
+});
 
 async function loadDetail(): Promise<void> {
   loading.value = true;
@@ -238,7 +321,7 @@ function applyBulkPrice(value: string): void {
     ElMessage.error(t("productLinks.invalidPriceStock"));
     return;
   }
-  displayedSkus.value.forEach(sku => {
+  activeSkus.value.forEach(sku => {
     sku.price = price;
   });
 }
@@ -252,9 +335,102 @@ function applyBulkStock(value: number | null | undefined): void {
     value > 2147483647
   )
     return;
-  displayedSkus.value.forEach(sku => {
+  activeSkus.value.forEach(sku => {
     sku.stock = value;
   });
+}
+
+function changeModel(value: unknown): void {
+  if (!editable.value) return;
+  if (value === "single" && modelMode.value === "multiple" && form.skus.length) {
+    const priced = form.skus
+      .map(sku => sku.price)
+      .filter(price => /^\d+(?:\.\d{1,2})?$/.test(price));
+    if (priced.length)
+      form.price = priced.reduce((min, price) => (Number(price) < Number(min) ? price : min));
+    const total = form.skus.reduce((sum, sku) => sum + (sku.stock ?? 0), 0);
+    form.stock = total <= 2147483647 ? total : null;
+  }
+  if (value === "single") singleSku.value ??= emptySingleSku();
+  if (value === "single" || value === "multiple") modelMode.value = value;
+}
+
+function openSkuDialog(): void {
+  const values = modelMode.value === "single" ? singleSku.value?.attrValues : undefined;
+  skuValues.value = skuInputCategories.value.map(
+    category => values?.find(attr => attr.attrTitle === category)?.attrValue ?? ""
+  );
+  skuDialog.value = true;
+}
+
+function addSku(): void {
+  const attrValues = skuInputCategories.value
+    .map((attrTitle, index) => ({ attrTitle, attrValue: skuValues.value[index]?.trim() ?? "" }))
+    .filter(attr => attr.attrValue);
+  if (!attrValues.length) {
+    ElMessage.error(t("productLinks.previewSkuRequired"));
+    return;
+  }
+  const existing = modelMode.value === "single" ? singleSku.value : undefined;
+  if (
+    !existing &&
+    modelMode.value === "multiple" &&
+    form.skus.some(
+      sku =>
+        sku.attrValues.length === attrValues.length &&
+        attrValues.every(attr =>
+          sku.attrValues.some(
+            item => item.attrTitle === attr.attrTitle && item.attrValue === attr.attrValue
+          )
+        )
+    )
+  ) {
+    ElMessage.error(t("productLinks.previewSkuDuplicate"));
+    return;
+  }
+  const sku = {
+    id: existing?.id ?? nextDraftId(),
+    attrValues,
+    price: existing?.price ?? (bulkPrice.value || form.price),
+    stock:
+      existing?.stock ?? bulkStock.value ?? (modelMode.value === "single" ? (form.stock ?? 0) : 0),
+    imageUrl: existing?.imageUrl ?? null,
+    forSale: existing?.forSale ?? true
+  };
+  if (modelMode.value === "single") singleSku.value = sku;
+  else form.skus.push(sku);
+  skuDialog.value = false;
+}
+
+function selectSkuImage(row: EditableSku): void {
+  if (!editable.value) return;
+  skuImageTarget.value = row;
+  skuImagePicker.value?.click();
+}
+
+async function uploadSkuImage(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  const row = skuImageTarget.value;
+  input.value = "";
+  if (!row || !file || !editable.value) return;
+  if (file.size > 2 * 1024 * 1024) {
+    ElMessage.error(t("productLinks.imageTooLarge"));
+    return;
+  }
+  uploadingImages.value = true;
+  try {
+    row.imageUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    uploadingImages.value = false;
+  }
 }
 
 async function save(): Promise<void> {
@@ -266,7 +442,16 @@ async function save(): Promise<void> {
   form.name = form.name.trim();
   try {
     if (!(await formRef.value.validate().catch(() => false))) return;
-    const entries = form.skus.length ? form.skus : [form];
+    if (structureChanged.value) {
+      ElMessage.warning(t("productLinks.skuDraft"));
+      return;
+    }
+    const skus = activeSkus.value;
+    if (modelMode.value === "multiple" && !skus.length) {
+      ElMessage.error(t("productLinks.previewSkuRequired"));
+      return;
+    }
+    const entries = skus.length ? skus : [form];
     if (!form.images.length || form.images.length > 15) {
       ElMessage.error(t("productLinks.invalidImageCount"));
       return;
@@ -289,11 +474,12 @@ async function save(): Promise<void> {
       category: product.category,
       rate: product.rate ?? null,
       images: form.images,
-      price: (form.skus[0]?.price ?? form.price).trim(),
-      stock: form.skus.length ? null : form.stock,
-      skus: form.skus.length
-        ? form.skus.map(({ id, price, stock }) => ({ id, price: price.trim(), stock }))
-        : undefined,
+      price: (skus[0]?.price ?? form.price).trim(),
+      stock: modelMode.value === "single" ? (skus[0]?.stock ?? form.stock) : null,
+      skus:
+        modelMode.value === "multiple"
+          ? skus.map(({ id, price, stock }) => ({ id, price: price.trim(), stock }))
+          : undefined,
       expectedRevision
     });
     ElMessage.success(t("productLinks.saved"));
@@ -440,8 +626,9 @@ onMounted(loadDetail);
           <el-form label-position="left" label-width="112px">
             <el-form-item :label="t('productLinks.modelType')">
               <el-radio-group
-                :model-value="ready ? (form.skus.length ? 'multiple' : 'single') : modelType"
-                disabled
+                :model-value="ready ? modelMode : modelType"
+                :disabled="!editable"
+                @update:model-value="changeModel"
               >
                 <el-radio value="single">{{ t("productLinks.singleModel") }}</el-radio>
                 <el-radio value="multiple">{{ t("productLinks.multilevel") }}</el-radio>
@@ -449,7 +636,38 @@ onMounted(loadDetail);
             </el-form-item>
           </el-form>
           <h3>{{ t("productLinks.priceAndStock") }}</h3>
-          <el-table v-if="ready" :data="displayedSkus" row-key="id" stripe class="sku-table">
+          <el-alert
+            v-if="ready && editing"
+            :closable="false"
+            :type="structureChanged ? 'warning' : 'info'"
+            :title="t('productLinks.skuDraft')"
+          />
+          <input
+            ref="skuImagePicker"
+            type="file"
+            accept="image/jpeg,image/png"
+            hidden
+            @change="uploadSkuImage"
+          />
+          <div v-if="ready" class="sku-actions">
+            <el-button v-if="structureChanged" :disabled="!editable" @click="restoreSkuStructure">{{
+              t("productLinks.resetSku")
+            }}</el-button>
+            <el-button :disabled="!editable" @click="openSkuDialog">{{
+              t(
+                modelMode === "single" && singleSku?.attrValues.length
+                  ? "productLinks.editSku"
+                  : "productLinks.addSku"
+              )
+            }}</el-button>
+          </div>
+          <el-table
+            v-if="ready && (modelMode === 'multiple' || activeSkus.length)"
+            :data="displayedSkus"
+            row-key="id"
+            stripe
+            class="sku-table"
+          >
             <el-table-column
               v-for="category in variantCategories"
               :key="category"
@@ -463,22 +681,43 @@ onMounted(loadDetail);
             </el-table-column>
             <el-table-column :label="t('productLinks.variantImage')" width="100">
               <template #default="{ row }">
-                <el-image
-                  v-if="row.imageUrl"
-                  :src="row.imageUrl"
-                  :preview-src-list="[row.imageUrl]"
-                  preview-teleported
-                  fit="cover"
-                  class="variant-image"
-                />
-                <span v-else>—</span>
+                <div class="source-gallery__tile sku-image-tile">
+                  <el-image
+                    v-if="row.imageUrl"
+                    :src="row.imageUrl"
+                    :preview-src-list="[row.imageUrl]"
+                    preview-teleported
+                    fit="cover"
+                    class="variant-image"
+                  />
+                  <button
+                    v-if="row.imageUrl"
+                    type="button"
+                    class="source-gallery__remove"
+                    :aria-label="t('productLinks.removeSkuImage')"
+                    :disabled="!editable"
+                    @click="row.imageUrl = null"
+                  >
+                    <el-icon><Close /></el-icon>
+                  </button>
+                  <button
+                    v-else
+                    type="button"
+                    class="source-gallery__add sku-image-add"
+                    :aria-label="t('productLinks.uploadSkuImage')"
+                    :disabled="!editable"
+                    @click="selectSkuImage(row)"
+                  >
+                    <el-icon><Plus /></el-icon>
+                  </button>
+                </div>
               </template>
             </el-table-column>
             <el-table-column :label="t('productLinks.price')" min-width="194">
               <template #header>
                 <div class="sku-bulk-field">
                   <span>{{ t("productLinks.price") }}</span>
-                  <div class="sku-value-field" v-if="form.skus.length">
+                  <div class="sku-value-field" v-if="modelMode === 'multiple'">
                     <el-input
                       v-model="bulkPrice"
                       :placeholder="t('productLinks.bulkPrice')"
@@ -502,7 +741,7 @@ onMounted(loadDetail);
               <template #header>
                 <div class="sku-bulk-field">
                   <span>{{ t("productLinks.stock") }}</span>
-                  <div class="sku-value-field" v-if="form.skus.length">
+                  <div class="sku-value-field" v-if="modelMode === 'multiple'">
                     <el-input-number
                       v-model="bulkStock"
                       :placeholder="t('productLinks.bulkStock')"
@@ -530,7 +769,30 @@ onMounted(loadDetail);
                 </div></template
               >
             </el-table-column>
+            <el-table-column :label="t('productLinks.skuForSale')" width="110">
+              <template #default="{ row }">
+                <el-switch
+                  v-model="row.forSale"
+                  :aria-label="t('productLinks.skuForSale')"
+                  :disabled="!editable"
+                />
+              </template>
+            </el-table-column>
           </el-table>
+          <el-form v-else-if="ready" inline>
+            <el-form-item :label="t('productLinks.price')"
+              ><el-input v-model="form.price" inputmode="decimal" :disabled="!editable"
+            /></el-form-item>
+            <el-form-item :label="t('productLinks.stock')"
+              ><el-input-number
+                v-model="form.stock"
+                :min="0"
+                :max="2147483647"
+                :step="1"
+                :precision="0"
+                :disabled="!editable"
+            /></el-form-item>
+          </el-form>
           <el-table v-else-if="inventory?.variants.length" :data="inventory.variants" stripe>
             <template v-if="hasVariantOptions">
               <el-table-column
@@ -579,6 +841,36 @@ onMounted(loadDetail);
             }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
+
+        <el-dialog
+          v-model="skuDialog"
+          :title="
+            t(
+              modelMode === 'single' && singleSku?.attrValues.length
+                ? 'productLinks.editSku'
+                : 'productLinks.addSku'
+            )
+          "
+          width="min(440px, 95vw)"
+        >
+          <el-form label-position="top">
+            <el-form-item
+              v-for="(category, index) in skuInputCategories"
+              :key="category"
+              :label="category"
+            >
+              <el-input
+                v-model="skuValues[index]"
+                :placeholder="t('productLinks.previewSkuValue')"
+                maxlength="32"
+              />
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="skuDialog = false">{{ t("common.cancel") }}</el-button>
+            <el-button type="primary" @click="addSku">{{ t("common.confirm") }}</el-button>
+          </template>
+        </el-dialog>
 
         <el-card v-if="editing" v-loading="remoteLoading" shadow="never">
           <template #header
@@ -791,6 +1083,9 @@ onMounted(loadDetail);
     pointer-events: auto;
   }
 }
+.sku-actions {
+  margin-bottom: 12px;
+}
 .sku-bulk-field {
   display: grid;
   gap: 4px;
@@ -816,6 +1111,20 @@ onMounted(loadDetail);
 }
 .sku-value-field :deep(.el-input-number .el-input) {
   width: 100%;
+}
+.sku-image-add {
+  width: 48px;
+  height: 48px;
+  font-size: 18px;
+}
+.sku-image-tile {
+  width: 48px;
+}
+.sku-image-tile .source-gallery__remove {
+  width: 18px;
+  height: 18px;
+  right: 2px;
+  top: 2px;
 }
 .variant-image {
   width: 48px;
