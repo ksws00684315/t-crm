@@ -7,6 +7,7 @@
 ### 前提
 
 - 预览环境已部署包含任务 166～171、175、178 的后端；写操作白名单 `crm.weidian.write-allowlist` 里只有本次的测试商品 id。白名单由任务 178 实现，不在脚本里兜底。
+- 任务 180 的第 9、10 步还要求：预览后端以 `TCRM_PRODUCT_SYNC_ENABLED=true` 启动；`TCRM_WEIDIAN_WRITE_ALLOWLIST` 包含该测试商品 id；预览库 `crm_weidian_shop_auth` 有该店铺的有效 token（可用 `--import-token-file` 显式导入，见下文）。
 - 测试商品至少提供一个：无型号用 `--item-no-sku`，有型号用 `--item-with-sku`，可同时给。副本只作为只读参考，用 `--copy-of-no-sku` 传入无型号商品的副本 id，因此必须同时给 `--item-no-sku`。只给一个商品时脚本进入单商品模式（见下文）。
 - 管理端令牌。登录接口需要图形验证码，脚本识别不了，实际用 `--token`；`--username --password` 只在验证码关闭时可用（例如预览库单独关掉）。
 - 本机有 `psql`（PostgreSQL 客户端）。脚本只用它做只读查询，不写数据库。
@@ -28,7 +29,8 @@ python3 scripts/verify/weidian_sync_verify.py \
   [--copy-of-no-sku <itemId> ...] \
   [--username admin --password ... | --token <jwt>] \
   [--steps 1,2,4] [--dry-run] [--report /tmp/165-report.md] \
-  [--backend-log /tmp/crm-admin.log] [--wait-seconds 180]
+  [--backend-log /tmp/crm-admin.log] [--wait-seconds 180] \
+  [--import-token-file /tmp/weidian-token.txt] [--import-token-expires-at 2026-12-17T00:00:00Z]
 ```
 
 两个 item 至少给一个；只给一个时进入单商品模式，`--dry-run` 也只出现这一个商品。
@@ -63,8 +65,10 @@ python3 scripts/verify/weidian_sync_verify.py \
 | 6 | 只读 | 第 5～7 行 | 按店铺与商品 id 查 `crm_weidian_push_inbox`，列出 `seq/msg_type/change_type/status/result_reason/received_at`；断言「连续三次保存产生恰好 3 条编辑消息：done 恰好 1 条、其余 SUPERSEDED」与「写入时段没有新的 `trigger_type='WEIDIAN_CHANGE'` 任务」；证据不足 → 未确认。带 `--push-not-subscribed` 时固定未确认，不查收件箱 |
 | 7 | 只读 | 第 8 行 | 写调用（明细 `attempts`）、回查调用（刷新次数 + 已处理推送）、脚本自身管理端请求分开计数；估算口径写在证据里；扫任务明细与收件箱 `error_message` 里的 `10004/10005`，命中记为上限证据，没有就写「未确认」 |
 | 8 | 写 | 收尾 | 用第 1 步记录的原值恢复第 2/4/5 步改过的系统字段（name/images/price/category/rate/status/skus），并逐项校验；微店侧新增或删除的型号按当前结构保留，结构恢复需人工 |
+| 9 | 写 | 任务 180 补验 | 经 `PUT /admin-api/product/products/{id}` 在有多级型号的 `--item-with-sku` 源商品上新增一个「现有属性值组合」的型号（价格取现有最低价、库存 0），等同步任务终态，再经 `remote-refreshes`（复用 `vdian.item.get` 日志通道）核对微店型号数 +1、属性/价格/库存与系统一致并记录新 `sku_id` |
+| 10 | 写 | 任务 180 补验 | 把第 9 步新增的型号经同一接口删掉，等同步任务终态，再经 `remote-refreshes` 核对型号数回到原值、原有型号属性/价格/库存一致。第 10 步只删第 9 步新增型号，不删原有型号，原有 `sku_id` 不变；若原型号被删后加回，微店会分配新 `sku_id` |
 
-第 2、4、5、8 步是写操作：每次请求前打印 `WRITE item=<id> op=<...>`。写请求发出前先把这次写入标记为「已尝试」：超时或 5xx 也按可能已经落库处理，照样走第 8 步恢复。任何写步骤执行前都会先确保该商品的原值快照存在，缺则只读补记，读不到就拒绝写入。某步失败后停止，已尝试写入时自动执行第 8 步（无论 `--steps` 是否包含 8）。
+第 2、4、5、8、9、10 步是写操作：每次请求前打印 `WRITE item=<id> op=<...>`。写请求发出前先把这次写入标记为「已尝试」：超时或 5xx 也按可能已经落库处理，照样走第 8 步恢复。任何写步骤执行前都会先确保该商品的原值快照存在，缺则只读补记，读不到就拒绝写入。某步失败后停止，已尝试写入时自动执行第 8 步（无论 `--steps` 是否包含 8）。
 
 ### 安全约束
 
@@ -73,7 +77,8 @@ python3 scripts/verify/weidian_sync_verify.py \
 - `--new-image-url` 只接受 `https://host/path`：带 query、fragment、`@`、用户名/口令或空白的地址在启动时拒绝，避免签名或令牌进入日志与报告。商品当前图片为空时拒绝改主图（改完无法恢复为空，编辑接口要求 images 非空）；新地址已在该商品图片列表里时也拒绝（避免 `[a,n] -> [n,n]` 重复）。
 - `--copy-of-no-sku` 必须同时提供 `--item-no-sku`；只给有型号商品时副本参数不适用，脚本报错。
 - 不打印、不写报告：token、口令、数据库密码。
-- 数据库只读。脚本不改状态、不删数据。
+- 数据库默认只读。唯一写库路径是显式提供 `--import-token-file` 时：从 0600 文件读取明文 `access_token`，用环境变量 `TCRM_SECRET_KEY` 按 `SecretCipher` v1（AES-256-GCM）加密后更新预览库 `crm_weidian_shop_auth` 的 `access_token_cipher`/`status`（及可选 `access_expires_at`）；不打印 token 或密钥，`--dry-run` 不读取该文件。
+- 第 9/10 步只写 `--item-with-sku` 指定的商品；记录微店 `sku_id` 需要 `--backend-log` 读取 `vdian.item.get`（缺日志记未确认）。第 10 步必须与第 9 步同轮执行。
 - 失败即停，没有放大型开关；已完成的步骤与证据照常写进报告，已尝试写入的字段自动恢复。
 
 ### 输出
