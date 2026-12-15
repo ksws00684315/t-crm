@@ -205,6 +205,7 @@ export default {
   reviewNote: "Review notes",
   financeNote: "Finance notes",
   note: "Application notes",
+  recipientError: "Could not load the recipient. Reopen the payment dialog to retry.",
   recipient: "Recipient snapshot",
   accountType: "Payment account type",
   account: "Recipient account",

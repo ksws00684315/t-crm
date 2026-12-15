@@ -20,6 +20,7 @@ import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.TenantScope;
 import com.tcrm.admin.shared.TransactionalEvents;
+import com.tcrm.admin.system.api.BdRoleRemovedEvent;
 import com.tcrm.admin.system.api.BdUserApi;
 import com.tcrm.admin.system.api.BdUserDTO;
 import com.tcrm.admin.system.api.DepartureHandoverEvent;
@@ -378,7 +379,14 @@ public class BdTransferService {
   @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
   public void onStaffDisabled(StaffDisabledEvent event) {
     // Explicit company scope: the event may be published by another module in its transaction.
-    TenantScope.runCompany(event.tenantId(), () -> unassignDisabled(event));
+    TenantScope.runCompany(
+        event.tenantId(), () -> unassign(event.tenantId(), event.userId(), actorOf(event), true));
+  }
+
+  @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+  public void onBdRoleRemoved(BdRoleRemovedEvent event) {
+    TenantScope.runCompany(
+        event.tenantId(), () -> unassign(event.tenantId(), event.userId(), event.actorId(), false));
   }
 
   private void handoverAll(DepartureHandoverEvent event) {
@@ -440,9 +448,8 @@ public class BdTransferService {
     }
   }
 
-  private void unassignDisabled(StaffDisabledEvent event) {
-    long userId = event.userId();
-    Long actor = actorOf(event);
+  private void unassign(long tenantId, long userId, Long actor, boolean disabled) {
+    String reason = disabled ? "目标商务已停用" : "目标已不再担任商务";
     List<KolDO> rows =
         kols.selectList(
             new LambdaQueryWrapper<KolDO>()
@@ -474,24 +481,24 @@ public class BdTransferService {
               scheduledUpdate(actor)
                   .eq(KolBdTransferDO::getId, row.getId())
                   .set(KolBdTransferDO::getStatus, BdTransferStatus.CANCELLED)
-                  .set(KolBdTransferDO::getCancelReason, "目标商务已停用"));
+                  .set(KolBdTransferDO::getCancelReason, reason));
       if (cancelled == 1) {
         record(
             "Cancel scheduled BD transfer",
             "SYSTEM",
-            new CancelAuditDTO(row.getId(), transferSummary(row, "预约转移已取消", "目标商务已停用")),
-            event.tenantId(),
+            new CancelAuditDTO(row.getId(), transferSummary(row, "预约转移已取消", reason)),
+            tenantId,
             actor);
       }
     }
     record(
-        "Unassign disabled staff KOLs",
+        disabled ? "Unassign disabled staff KOLs" : "Unassign former BD KOLs",
         "SYSTEM",
         new DisabledAuditDTO(userId, count),
-        event.tenantId(),
+        tenantId,
         actor);
     if (count > 0) {
-      publishUnassigned(event, count);
+      publishUnassigned(tenantId, userId, count);
     }
   }
 
@@ -626,8 +633,8 @@ public class BdTransferService {
         events, new BdTransferCancelledEvent(tenant, kol.getId(), row.getId(), kolCode, code));
   }
 
-  private void publishUnassigned(StaffDisabledEvent event, int count) {
-    BdUserDTO bd = bds.getById(event.userId());
+  private void publishUnassigned(long tenantId, long userId, int count) {
+    BdUserDTO bd = bds.getById(userId);
     String name = "";
     if (bd != null) {
       String nickname = bd.nickname();
@@ -636,8 +643,7 @@ public class BdTransferService {
         name = "";
       }
     }
-    TransactionalEvents.publish(
-        events, new KolsUnassignedEvent(event.tenantId(), event.userId(), name, count));
+    TransactionalEvents.publish(events, new KolsUnassignedEvent(tenantId, userId, name, count));
   }
 
   private static String cancelCode(String reason) {

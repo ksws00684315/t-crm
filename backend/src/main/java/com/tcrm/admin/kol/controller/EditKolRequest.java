@@ -22,7 +22,9 @@ public record EditKolRequest(
     @Size(max = KolRules.MAX_WHATSAPP) @Pattern(regexp = KolRules.WHATSAPP_PATTERN) String whatsapp,
     @Size(max = KolRules.MAX_BD_ACCOUNT) String bdDiscord,
     @Size(max = KolRules.MAX_BD_ACCOUNT) String bdWhatsapp,
-    @Size(max = KolRules.MAX_BD_ACCOUNT) String discord) {
+    @Size(max = KolRules.MAX_BD_ACCOUNT) String discord,
+    @Size(max = 64) String referrer,
+    @Size(max = 64) String referrerCommission) {
   EditKolCommand toCommand() {
     return new EditKolCommand(
         name,
@@ -33,6 +35,8 @@ public record EditKolRequest(
         KolRequests.text(whatsapp),
         KolRequests.text(bdDiscord),
         KolRequests.text(bdWhatsapp),
-        KolRequests.text(discord));
+        KolRequests.text(discord),
+        KolRequests.text(referrer),
+        KolRequests.text(referrerCommission));
   }
 }

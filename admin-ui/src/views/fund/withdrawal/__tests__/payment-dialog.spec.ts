@@ -1,10 +1,20 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Withdrawal } from "@/api/commission/finance-types";
 import { i18n } from "@/locales";
 import PaymentDialog from "../PaymentDialog.vue";
 
+vi.mock("@/api/commission/finance", () => ({
+  getWithdrawalRecipient: vi
+    .fn()
+    .mockResolvedValue({
+      type: "PAYPAL",
+      account: "alex@example.test",
+      holder: "Test Alex",
+      currency: "USD"
+    })
+}));
 const withdrawal = (paused: boolean) =>
   ({
     id: "12",
@@ -53,6 +63,9 @@ describe("payment dialog", () => {
 
   it("keeps the confirm enabled and hides the alert when the task is not paused", async () => {
     const wrapper = await mountDialog(false);
+    expect(wrapper.text()).toContain("alex@example.test");
+    expect(wrapper.text()).toContain("Test Alex");
+    expect(wrapper.text()).not.toContain("a***");
     expect(wrapper.find('[data-test="payment-paused"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="pay-submit"]').attributes("disabled")).toBeUndefined();
   });

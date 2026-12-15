@@ -11,6 +11,7 @@ import {
 import { ApiError } from "@/utils/http/error";
 import type { FinanceDemo } from "../../../preview/commission/finance-engine";
 import type {
+  AccountSnapshot,
   IncomeDetail,
   IncomeQuery,
   IncomeResult,
@@ -118,6 +119,10 @@ export const listFinanceTasks = (query: WithdrawalQuery) => {
 export const getWithdrawal = (id: string) =>
   call<Withdrawal>("get", `/commission/withdrawals/${id}`, {}, preview =>
     preview.withdrawal(role(), scenario(), id)
+  );
+export const getWithdrawalRecipient = (id: string) =>
+  call<AccountSnapshot>("get", `/commission/withdrawals/${id}/recipient`, {}, preview =>
+    previewAction("pay", () => preview.withdrawal(role(), scenario(), id).account)
   );
 export const getWithdrawalOrders = (id: string, query: { page: number; size: number }) =>
   call<Page<WithdrawalOrder>>("get", `/commission/withdrawals/${id}/orders`, query, preview =>

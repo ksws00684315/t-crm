@@ -134,7 +134,7 @@ class KolPromotionControllerTest {
             eq(10L),
             eq(
                 new KolPromotionService.ReviewCommand(
-                    "A", null, null, null, null, null, null, null, null, null)));
+                    "A", null, null, null, null, null, null, null, null, null, null, null)));
   }
 
   @Test

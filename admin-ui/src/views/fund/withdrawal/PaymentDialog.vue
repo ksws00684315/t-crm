@@ -2,8 +2,18 @@
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
-import { payWithdrawal, uploadWithdrawalVoucher } from "@/api/commission/finance";
-import type { PaymentRegistration, Withdrawal } from "@/api/commission/finance-types";
+import CopyText from "@/components/CopyText.vue";
+import { downloadPayoutQr } from "@/api/commission/payout-account";
+import {
+  getWithdrawalRecipient,
+  payWithdrawal,
+  uploadWithdrawalVoucher
+} from "@/api/commission/finance";
+import type {
+  AccountSnapshot,
+  PaymentRegistration,
+  Withdrawal
+} from "@/api/commission/finance-types";
 import { cents, validMoney } from "@/utils/finance";
 import { formatAmountWithCurrency } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
@@ -27,10 +37,22 @@ const form = reactive<PaymentRegistration>({
   conversionNote: "",
   voucher: ""
 });
+const recipient = ref<AccountSnapshot>();
+const failed = ref(false);
+const qrUrl = ref("");
 watch(
-  () => props.modelValue,
-  open => {
-    if (open && props.withdrawal) {
+  [() => props.modelValue, () => props.withdrawal?.id],
+  async ([open, id], _, onCleanup) => {
+    recipient.value = undefined;
+    failed.value = false;
+    if (open && id && props.withdrawal) {
+      let active = true;
+      onCleanup(() => {
+        active = false;
+        if (qrUrl.value) URL.revokeObjectURL(qrUrl.value);
+        qrUrl.value = "";
+        recipient.value = undefined;
+      });
       Object.assign(form, {
         actualAmount: "",
         actualCurrency: props.withdrawal.account.currency,
@@ -45,8 +67,23 @@ watch(
       errors.value = {};
       key = randomUuid();
       formRef.value?.clearValidate();
+      try {
+        const snapshot = await getWithdrawalRecipient(id);
+        if (!active) return;
+        recipient.value = snapshot;
+        if (snapshot.qrFileId) {
+          const blob = await downloadPayoutQr(snapshot.qrFileId);
+          if (active) qrUrl.value = URL.createObjectURL(blob);
+        }
+      } catch (error) {
+        if (active) {
+          failed.value = !recipient.value;
+          notifyError(error);
+        }
+      }
     }
-  }
+  },
+  { immediate: true }
 );
 const rules = computed<FormRules>(() => ({
   actualAmount: [
@@ -98,6 +135,7 @@ function select(event: Event) {
 }
 async function submit() {
   if (
+    !recipient.value?.account ||
     busy.value ||
     !props.withdrawal ||
     props.withdrawal.paused ||
@@ -145,11 +183,20 @@ async function submit() {
           formatAmountWithCurrency(withdrawal.amount, withdrawal.currency)
         }}</el-descriptions-item
         ><el-descriptions-item :label="t('finance.recipient')"
-          >{{ withdrawal.account.type }} · {{ withdrawal.account.account }} ·
-          {{ withdrawal.account.currency }} · {{ withdrawal.account.holder }}
-          {{ withdrawal.account.network }}</el-descriptions-item
-        ></el-descriptions
-      >
+          ><span v-if="failed">{{ t("finance.recipientError") }}</span>
+          <template v-else-if="recipient">
+            {{
+              [recipient.type, recipient.currency, recipient.network].filter(Boolean).join(" · ")
+            }}
+            <div>{{ t("payout.holder") }} · {{ recipient.holder || "—" }}</div>
+            <CopyText class="recipient-account" :value="recipient.account" hide-tooltip />
+            <div v-if="recipient.qrFileId">
+              <img v-if="qrUrl" :src="qrUrl" width="144" :alt="t('payout.qr')" /><span v-else>{{
+                t("payout.qrUnavailable")
+              }}</span>
+            </div> </template
+          ><el-skeleton v-else :rows="1" animated /></el-descriptions-item
+      ></el-descriptions>
       <el-form
         ref="formRef"
         :model="form"
@@ -215,7 +262,7 @@ async function submit() {
       ><el-button
         type="primary"
         :loading="busy"
-        :disabled="withdrawal?.paused === true"
+        :disabled="!recipient?.account || withdrawal?.paused === true"
         data-test="pay-submit"
         @click="submit"
         >{{ t("finance.confirm") }}</el-button
@@ -224,6 +271,10 @@ async function submit() {
   </el-dialog>
 </template>
 <style scoped>
+.recipient-account :deep(.copy-text__value) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .payment-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

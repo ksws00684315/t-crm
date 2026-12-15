@@ -1,6 +1,6 @@
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
-import ElementPlus, { ElMessage } from "element-plus";
+import ElementPlus, { ElMessage, ElMessageBox } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as userApi from "@/api/system/user";
@@ -225,6 +225,11 @@ describe("user form dialog", () => {
     await new DOMWrapper(document.body.querySelector('[data-test="save-user"]')!).trigger("click");
     await flushPromises();
 
+    expect(userApi.editUser).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("无主状态");
+    document.querySelector<HTMLButtonElement>(".el-message-box__btns .el-button--primary")!.click();
+    await flushPromises();
+    ElMessageBox.close();
     expect(userApi.editUser).toHaveBeenCalledWith("9", {
       nickname: "Alice",
       email: "alice@example.com",

@@ -41,6 +41,8 @@ export interface EditKolRequest {
   /** Company business Discord account managing the creator (task 156); null clears it. */
   bdDiscord: string | null;
   /** Company business WhatsApp account managing the creator (task 156); null clears it. */
+  referrer?: string | null;
+  referrerCommission?: string | null;
   bdWhatsapp: string | null;
 }
 
@@ -56,6 +58,8 @@ export interface ReviewKolRequest {
   /** Company business Discord account managing the creator (task 176); null clears it. */
   bdDiscord: string | null;
   /** Company business WhatsApp account managing the creator (task 176); null clears it. */
+  referrer?: string | null;
+  referrerCommission?: string | null;
   bdWhatsapp: string | null;
 }
 

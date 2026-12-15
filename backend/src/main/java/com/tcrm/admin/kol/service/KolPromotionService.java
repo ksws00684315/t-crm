@@ -142,6 +142,8 @@ public class KolPromotionService {
                       .set(KolDO::getDiscord, blankToNull(command.discord()))
                       .set(KolDO::getBdDiscord, blankToNull(command.bdDiscord()))
                       .set(KolDO::getBdWhatsapp, blankToNull(command.bdWhatsapp()))
+                      .set(KolDO::getReferrer, blankToNull(command.referrer()))
+                      .set(KolDO::getReferrerCommission, blankToNull(command.referrerCommission()))
                       .set(KolDO::getCountry, country(command.country()))
                       .set(KolDO::getRemark, blankToNull(command.remark()))
                       .set(
@@ -562,5 +564,7 @@ public class KolPromotionService {
       String remark,
       String discord,
       String bdDiscord,
-      String bdWhatsapp) {}
+      String bdWhatsapp,
+      String referrer,
+      String referrerCommission) {}
 }

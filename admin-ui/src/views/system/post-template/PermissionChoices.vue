@@ -4,6 +4,7 @@ import { ref } from "vue";
 defineProps<{
   items: { code: string; name: string; desc: string; checked: boolean }[];
   disabled?: boolean;
+  testPrefix?: string;
 }>();
 const emit = defineEmits<{ toggle: [code: string, checked: boolean] }>();
 const hovered = ref<string | null>(null);
@@ -31,7 +32,7 @@ const focused = ref<string | null>(null);
         <el-checkbox
           :model-value="item.checked"
           :disabled="disabled"
-          :data-test="`template-permission-${item.code}`"
+          :data-test="`${testPrefix ?? 'template-permission'}-${item.code}`"
           @change="emit('toggle', item.code, $event === true)"
           >{{ item.name
           }}<span v-if="item.desc" class="sr-only"> {{ item.desc }}</span></el-checkbox
