@@ -128,11 +128,20 @@ describe("WithdrawalDrawer order columns (task 115, B9/B10)", () => {
     return {
       id: "1001",
       orderNo: "t1023_WD001",
-      products: [{ id: "1", image: "", product: "商品甲", sku: "SKU-A" }],
+      orderCommission: "79.50",
+      products: [
+        {
+          id: "1",
+          weidianItemId: "9007199254740993",
+          image: "unused.png",
+          product: "商品甲",
+          sku: "SKU-A"
+        }
+      ],
       orderAmount: "530.00",
       rates: ["0.1500"],
-      occupied: "350.00",
-      remainingSnapshot: "180.00",
+      occupied: "50.00",
+      remainingSnapshot: "29.50",
       ...overrides
     };
   }
@@ -162,7 +171,7 @@ describe("WithdrawalDrawer order columns (task 115, B9/B10)", () => {
     wrapper.unmount();
   });
 
-  it("renders the B9 order columns with amount, rate, 待确认 occupation and remaining", async () => {
+  it("renders the B9 order columns with amount, rate, commission, occupation and remaining", async () => {
     const wrapper = await mountWithOrders([orderFixture()]);
     const text = document.querySelector('[data-test="withdrawal-detail"]')?.textContent;
     expect(text).toContain(i18n.global.t("finance.orderAmount"));
@@ -170,15 +179,33 @@ describe("WithdrawalDrawer order columns (task 115, B9/B10)", () => {
     expect(text).toContain(i18n.global.t("finance.actualCommission"));
     expect(text).toContain(i18n.global.t("finance.orderOccupied"));
     expect(text).toContain(i18n.global.t("finance.remainingSnapshot"));
-    // 订单金额 and 佣金比例 render the fetched values; 实际佣金 stays 待确认 (M0 pending).
     expect(text).toContain("¥530.00");
     expect(text).toContain("15%");
-    expect(text).toContain(i18n.global.t("finance.pendingConfirm"));
-    expect(text).toContain("¥350.00");
-    expect(text).toContain("¥180.00");
+    expect(text).not.toContain("待确认");
+    expect(text).toContain("¥79.50");
+    expect(text).toContain("¥50.00");
+    expect(text).toContain("¥29.50");
     wrapper.unmount();
   });
 
+  it("keeps the application snapshot separate from the full net commission", async () => {
+    const wrapper = await mountWithOrders([
+      orderFixture({ orderCommission: "110.90", occupied: "30.90", remainingSnapshot: "0.00" })
+    ]);
+    const cell = document.querySelector('tbody [data-test="withdrawal-commission"]');
+    expect(cell?.textContent).toContain("¥30.90");
+    expect(cell?.textContent).toContain("¥110.90");
+    wrapper.unmount();
+  });
+  it("uses net commission when a historical remaining snapshot is missing", async () => {
+    const wrapper = await mountWithOrders([
+      orderFixture({ orderCommission: "65.88", remainingSnapshot: null })
+    ]);
+    expect(
+      document.querySelector('tbody [data-test="withdrawal-commission"]')?.textContent
+    ).toContain("¥65.88");
+    wrapper.unmount();
+  });
   it("joins every distinct rate snapshot with the localized format on mixed-rate orders", async () => {
     // Task 115 review: rates[] comes per snapshot; the cell formats each instead of parsing.
     const wrapper = await mountWithOrders([orderFixture({ rates: ["0.1200", "0.1500"] })]);
@@ -200,6 +227,10 @@ describe("WithdrawalDrawer order columns (task 115, B9/B10)", () => {
     const text = document.querySelector('[data-test="withdrawal-detail"]')?.textContent;
     expect(text).toContain(i18n.global.t("finance.orderProduct"));
     expect(text).toContain("商品甲");
+    expect(text).toContain("SKU-A");
+    expect(text).toContain("商品ID");
+    expect(text).toContain("9007199254740993");
+    expect(document.querySelector(".products img")).toBeNull();
     expect(text).toContain(i18n.global.t("finance.orderSnapshotNote"));
     wrapper.unmount();
   });

@@ -420,6 +420,8 @@ class WithdrawalServiceVisibilityTest {
     var page = service.orders(viewer, ID, 1, 20);
     assertThat(page.items().getFirst().remainingSnapshot()).isNull();
     assertThat(page.items().getFirst().products()).hasSize(2);
+    assertThat(page.items().getFirst().products().getFirst().weidianItemId()).isEqualTo("w1");
+    assertThat(page.items().getFirst().products().getLast().weidianItemId()).isNull();
   }
 
   // ------------------------------------------------------------------ helpers

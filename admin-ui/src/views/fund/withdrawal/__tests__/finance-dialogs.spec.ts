@@ -108,7 +108,7 @@ describe("financial drawers and payment registration", () => {
     expect(text).toContain("t1023_WD001");
     expect(text).toContain("t1023_WD010");
     expect(text).toContain(
-      "剩余金额为申请时该笔订单剩余可提现金额的快照；实际佣金需等结算流水核实后另计（待确认）。"
+      "佣金按商品净成交金额和对应比例计算。申请时可提现的实际佣金等于本次提现占用加剩余金额。与当前整单佣金不同时，两项分别展示。"
     );
     expect(text).toContain("运营备注");
     expect(text).toContain("财务备注");

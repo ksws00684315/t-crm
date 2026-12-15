@@ -6,6 +6,7 @@ import type { Withdrawal, WithdrawalOrder } from "@/api/commission/finance-types
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import CopyText from "@/components/CopyText.vue";
 import { formatAmountWithCurrency, formatInstant, formatNameWithCode } from "@/utils/format";
+import { sumMoney } from "@/utils/finance";
 import { formatRate } from "@/utils/rate";
 import { notifyError } from "@/utils/notify";
 import { subscribeNarrow } from "@/utils/sidebar";
@@ -14,7 +15,7 @@ const props = defineProps<{ modelValue: boolean; id: string }>();
 const emit = defineEmits<{ "update:modelValue": [value: boolean] }>();
 const { t } = useI18n();
 const detail = ref<Withdrawal>();
-const rows = ref<WithdrawalOrder[]>([]);
+const rows = ref<(WithdrawalOrder & { actualCommission: string | null })[]>([]);
 const loading = ref(false);
 const ordersLoading = ref(false);
 const failed = ref(false);
@@ -47,27 +48,25 @@ const financeNote = computed(
     detail.value?.history.find(event => event.action === "PAID")?.note ||
     "—"
 );
+function availableCommission(row: WithdrawalOrder) {
+  if (row.remainingSnapshot == null) return row.orderCommission ?? null;
+  return sumMoney([row.occupied, row.remainingSnapshot]);
+}
 const columns = computed<DataColumn[]>(() => [
-  // Task 115 (1105 sheet B9): order no, order amount, rate, actual commission, occupation and
-  // remaining amount; the product column stays (the sheet keeps it) and moves last.
-  { key: "orderNo", align: "left" as const, label: t("finance.orderNo"), minWidth: 200 },
+  { key: "orderNo", align: "left" as const, label: t("finance.orderNo"), minWidth: 175 },
   {
     key: "orderAmount",
     label: t("finance.orderAmount"),
-    minWidth: 140,
+    minWidth: 112,
     amount: true,
     tooltip: true
   },
-  { key: "rates", label: t("finance.rate"), minWidth: 110 },
-  { key: "actualCommission", label: t("finance.actualCommission"), minWidth: 150 },
-  { key: "occupied", label: t("finance.orderOccupied"), minWidth: 140, amount: true },
-  {
-    key: "remainingSnapshot",
-    label: t("finance.remainingSnapshot"),
-    minWidth: 160,
-    amount: true
-  },
-  { key: "product", align: "left" as const, label: t("finance.orderProduct"), minWidth: 380 }
+  { key: "rates", label: t("finance.rate"), minWidth: 96 },
+  { key: "actualCommission", label: t("finance.actualCommission"), minWidth: 130, amount: true },
+  { key: "occupied", label: t("finance.orderOccupied"), minWidth: 110, amount: true },
+  { key: "remainingSnapshot", label: t("finance.remainingSnapshot"), minWidth: 110, amount: true },
+  { key: "productId", align: "left" as const, label: t("finance.orderProductId"), minWidth: 160 },
+  { key: "product", align: "left" as const, label: t("finance.orderProduct"), minWidth: 245 }
 ]);
 async function loadDetail() {
   const sequence = ++detailSequence;
@@ -96,7 +95,10 @@ async function loadOrders() {
   try {
     const result = await getWithdrawalOrders(id, { page: page.value, size: pageSize });
     if (sequence === ordersSequence && props.modelValue && props.id === id) {
-      rows.value = result.items;
+      rows.value = result.items.map(row => ({
+        ...row,
+        actualCommission: availableCommission(row)
+      }));
       total.value = Number(result.total);
     }
   } catch (error) {
@@ -132,7 +134,7 @@ watch(
   <el-dialog
     :model-value="modelValue"
     :title="t('finance.withdrawalDetailTitle')"
-    width="min(1120px, calc(100vw - 32px))"
+    width="min(1280px, calc(100vw - 32px))"
     align-center
     class="withdrawal-view-dialog"
     destroy-on-close
@@ -211,7 +213,7 @@ watch(
         </el-result>
         <template v-else>
           <DataTable
-            table-id="withdrawal-associated-orders-v2"
+            table-id="withdrawal-associated-orders-v3"
             :rows="rows"
             :columns="columns"
             :total="total"
@@ -228,25 +230,38 @@ watch(
             <template #cell-rates="{ row }">{{
               row.rates.length ? row.rates.map(formatRate).join(" / ") : "—"
             }}</template>
-            <!-- Actual commission waits for the M0 settlement-flow confirmation (amount terms §6 P1). -->
-            <template #cell-actualCommission>{{ t("finance.pendingConfirm") }}</template>
+            <template #cell-actualCommission="{ row }">
+              <div data-test="withdrawal-commission">
+                {{
+                  row.actualCommission === null
+                    ? t("finance.unverified")
+                    : formatAmountWithCurrency(row.actualCommission)
+                }}
+                <small
+                  v-if="row.orderCommission != null && row.orderCommission !== row.actualCommission"
+                  class="order-total"
+                  >{{
+                    t("finance.fullOrderCommission", {
+                      amount: formatAmountWithCurrency(row.orderCommission)
+                    })
+                  }}</small
+                >
+              </div>
+            </template>
+            <template #cell-productId="{ row }">
+              <div class="products">
+                <div v-for="product in row.products" :key="product.id" class="product-row">
+                  <CopyText v-if="product.weidianItemId" :value="product.weidianItemId" />
+                  <span v-else>—</span>
+                </div>
+              </div>
+            </template>
             <template #cell-product="{ row }">
               <div class="products">
                 <div v-for="product in row.products" :key="product.id" class="product-row">
-                  <el-image
-                    :src="product.image"
-                    :alt="product.product"
-                    class="product-image"
-                    fit="cover"
-                  >
-                    <template #error
-                      ><span>{{ t("finance.noImage") }}</span></template
-                    >
-                  </el-image>
                   <div class="product-copy">
-                    <span class="product-name">{{ product.product }}</span><small>{{
-                      product.sku || "—"
-                    }}</small>
+                    <span :title="product.product">{{ product.product || "—" }}</span>
+                    <small :title="product.sku">{{ product.sku || "—" }}</small>
                   </div>
                 </div>
               </div>
@@ -343,25 +358,23 @@ watch(
   min-width: 0;
   min-height: 44px;
 }
-.product-image {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  border-radius: var(--tcrm-radius-control);
-}
 .product-copy {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
-.product-name {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: var(--tcrm-line-height-body);
-}
+.product-copy span,
 .product-copy small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 20px;
+}
+.order-total {
+  display: block;
+  color: var(--tcrm-color-text-secondary);
+  font-size: var(--tcrm-font-size-help);
   white-space: normal;
-  overflow-wrap: anywhere;
 }
 .order-money {
   display: block;

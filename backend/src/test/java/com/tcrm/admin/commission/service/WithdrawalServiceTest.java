@@ -740,14 +740,17 @@ class WithdrawalServiceTest {
                     1009L, new BigDecimal("60.00"), BigDecimal.ZERO)));
     var first = new CommissionItemStateDO();
     first.setId(3021L);
+    first.setAccruedCommissionCny(new BigDecimal("20.00"));
     first.setOrderId(1009L);
     first.setKolId(KOL);
     var second = new CommissionItemStateDO();
     second.setId(3022L);
+    second.setAccruedCommissionCny(new BigDecimal("6.00"));
     second.setOrderId(1009L);
     second.setKolId(KOL);
     var previousOwner = new CommissionItemStateDO();
     previousOwner.setId(3023L);
+    previousOwner.setAccruedCommissionCny(new BigDecimal("99.00"));
     previousOwner.setOrderId(1009L);
     previousOwner.setKolId(KOL + 1);
     when(itemStates.listByOrderIds(List.of(1009L)))
@@ -763,6 +766,7 @@ class WithdrawalServiceTest {
 
     var page = service.orders(reviewer("commission:view"), ID, 1, 20);
 
+    assertThat(page.items().getFirst().orderCommission()).isEqualTo("26.00");
     // Ascending and deduplicated; the same rate on two lines collapses into one entry.
     assertThat(page.items().getFirst().rates()).containsExactly("0.1500", "1.0000");
   }

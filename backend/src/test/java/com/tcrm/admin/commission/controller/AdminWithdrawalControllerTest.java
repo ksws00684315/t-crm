@@ -153,9 +153,10 @@ class AdminWithdrawalControllerTest {
                     new OrderView(
                         901L,
                         "WD1001",
-                        List.of(new ProductView(101L, "img", "Hat", "Red")),
+                        List.of(new ProductView(101L, "img", "Hat", "Red", "9007199254740993")),
                         "530.00",
                         List.of("0.1000"),
+                        "53.00",
                         "350.00",
                         "0.00")),
                 1L,
@@ -173,6 +174,8 @@ class AdminWithdrawalControllerTest {
         .andExpect(jsonPath("$.data.items[0].rates[0]").value("0.1000"))
         .andExpect(jsonPath("$.data.items[0].occupied").value("350.00"))
         .andExpect(jsonPath("$.data.items[0].remainingSnapshot").value("0.00"))
+        .andExpect(jsonPath("$.data.items[0].orderCommission").value("53.00"))
+        .andExpect(jsonPath("$.data.items[0].products[0].weidianItemId").value("9007199254740993"))
         .andExpect(jsonPath("$.data.items[0].products[0].id").value("101"))
         .andExpect(jsonPath("$.data.items[0].products[0].sku").value("Red"))
         .andExpect(jsonPath("$.data.total").value(1));
