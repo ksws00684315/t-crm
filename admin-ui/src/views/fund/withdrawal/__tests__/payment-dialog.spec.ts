@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import ElementPlus, { ElMessageBox } from "element-plus";
+import ElementPlus from "element-plus";
 import { describe, expect, it, vi } from "vitest";
 import { getWithdrawalRecipient, reviewWithdrawal } from "@/api/commission/finance";
 import type { Withdrawal } from "@/api/commission/finance-types";
@@ -60,14 +60,16 @@ describe("payment dialog", () => {
     const wrapper = await mountDialog(false);
     expect(wrapper.text()).toContain("W20261101000001");
     expect(wrapper.text()).toContain("KOL-1");
-    const prompt = vi
-      .spyOn(ElMessageBox, "prompt")
-      .mockResolvedValue({ value: " Details missing ", action: "confirm" });
     await wrapper.get('[data-test="pay-reject"]').trigger("click");
+    await flushPromises();
+    const area = document.querySelector<HTMLTextAreaElement>(".el-message-box textarea")!;
+    area.value = " Details missing ";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>(".el-message-box .el-button--primary")!.click();
     await flushPromises();
     expect(reviewWithdrawal).toHaveBeenCalledWith("12", "REJECT", "Details missing");
     expect(wrapper.emitted("saved")).toHaveLength(1);
-    prompt.mockRestore();
     wrapper.unmount();
   });
   it("blocks payment when the recipient cannot be read", async () => {

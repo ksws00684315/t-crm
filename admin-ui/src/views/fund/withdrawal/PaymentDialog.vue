@@ -291,9 +291,13 @@ async function submit() {
           prop="actualCurrency"
           :error="errors.actualCurrency"
         >
-          <el-select v-model="form.actualCurrency"
-            ><el-option v-for="code in currencies" :key="code" :value="code" :label="code"
-          /></el-select>
+          <select
+            class="payment-select"
+            v-model="form.actualCurrency"
+            :aria-label="t('finance.actualCurrency')"
+          >
+            <option v-for="code in currencies" :key="code" :value="code">{{ code }}</option>
+          </select>
         </el-form-item>
         <el-form-item
           :label="t('finance.writeOff') + ' (¥)'"
@@ -304,20 +308,16 @@ async function submit() {
           <el-input v-model="form.amountCny" inputmode="decimal" data-test="pay-writeoff" />
         </el-form-item>
         <el-form-item :label="t('finance.method')" prop="method" :error="errors.method">
-          <el-select
+          <el-input
             v-model="form.method"
+            list="pay-methods"
+            maxlength="80"
             data-test="pay-method"
-            filterable
-            allow-create
-            default-first-option
-          >
-            <el-option
-              v-for="method in ['PAYPAL', 'USDT']"
-              :key="method"
-              :value="method"
-              :label="method"
-            />
-          </el-select>
+          />
+          <datalist id="pay-methods">
+            <option value="PAYPAL" />
+            <option value="USDT" />
+          </datalist>
         </el-form-item>
         <el-form-item
           class="pay-wide"
@@ -405,6 +405,20 @@ async function submit() {
   </el-dialog>
 </template>
 <style scoped>
+.payment-select {
+  width: 100%;
+  height: var(--el-component-size, 32px);
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-blank);
+  color: var(--el-text-color-regular);
+  padding: 0 10px;
+  font: inherit;
+}
+.payment-select:focus-visible {
+  outline: 1px solid var(--el-color-primary);
+}
+
 .pay-title,
 .pay-recipient,
 .pay-footer,
