@@ -129,11 +129,28 @@ function readPreviewEdits(): SourceProductEdit | undefined {
 }
 
 export async function getSourceProduct(id: string): Promise<SourceProductDetail> {
-  const product = await http.request<SourceProductDetail>({
-    method: "get",
-    url: `/product/products/${id}`
-  });
-  if (id !== previewProductId) return product;
+  if (id !== previewProductId)
+    return http.request<SourceProductDetail>({
+      method: "get",
+      url: `/product/products/${id}`
+    });
+  const product: SourceProductDetail = {
+    id,
+    productCode: "DEMO",
+    shopId: "0",
+    shopName: "模拟店铺",
+    weidianShopId: null,
+    weidianItemId: "991212000106",
+    name: "OI! 圆领印花 T 恤（微店模拟）",
+    category: "男装",
+    imageUrl: "/preview-fixtures/t1212-weidian/white.png",
+    price: "79.00",
+    stock: 600,
+    priceCurrency: "CNY",
+    status: 1,
+    createTime: null,
+    updateTime: null
+  };
   const { inventory } = await readPreviewProduct();
   const edited = readPreviewEdits();
   const skus =
