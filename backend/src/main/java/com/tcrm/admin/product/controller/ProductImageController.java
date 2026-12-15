@@ -47,10 +47,11 @@ public class ProductImageController {
     if (image == null) {
       return ResponseEntity.notFound().build();
     }
+    ProductImageVO vo = new ProductImageVO(image.contentType(), image.content());
     return ResponseEntity.ok()
         .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
         .header("X-Content-Type-Options", "nosniff")
-        .contentType(MediaType.parseMediaType(image.contentType()))
-        .body(image.content());
+        .contentType(MediaType.parseMediaType(vo.contentType()))
+        .body(vo.content());
   }
 }

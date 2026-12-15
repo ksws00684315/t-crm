@@ -81,10 +81,7 @@ public class ProductSyncController {
             .map(
                 row ->
                     new UpdateLog(
-                        row.revision(),
-                        row.origin(),
-                        List.of(row.changedFields().split(",")),
-                        row.updateTime())));
+                        row.revision(), row.origin(), row.changedFields(), row.updateTime())));
   }
 
   public record UpdateLog(

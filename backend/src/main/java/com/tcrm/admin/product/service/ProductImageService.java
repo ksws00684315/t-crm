@@ -59,9 +59,13 @@ public class ProductImageService {
     return base.resolve(PUBLIC_PATH + "/" + id).toString();
   }
 
-  public ProductImageMapper.Image findPublished(UUID id) {
-    return images.findPublished(id.toString());
+  public PublishedImage findPublished(UUID id) {
+    ProductImageMapper.Image image = images.findPublished(id.toString());
+    return image == null ? null : new PublishedImage(image.contentType(), image.content());
   }
+
+  /** Published image returned to the controller without exposing the mapper record. */
+  public record PublishedImage(String contentType, byte[] content) {}
 
   private static String contentType(byte[] content) {
     if (startsWith(content, PNG)) {

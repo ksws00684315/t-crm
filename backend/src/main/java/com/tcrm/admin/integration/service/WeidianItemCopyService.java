@@ -171,7 +171,9 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
           names.put(attribute.id(), attribute.value());
           if (attribute.image() != null) {
             String url = httpsUrl(attribute.image());
-            if (url.startsWith("https://")) optionImages.put(attribute.id(), url);
+            if (url.startsWith("https://")) {
+              optionImages.put(attribute.id(), url);
+            }
           }
         }
       }
@@ -242,7 +244,9 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
   }
 
   private static String categoryPath(JsonNode raw) {
-    if (raw == null) return null;
+    if (raw == null) {
+      return null;
+    }
     for (String field : List.of("category_path", "categoryPath", "cate_path")) {
       JsonNode path = raw.get(field);
       if (path != null && path.isArray()) {
@@ -253,11 +257,17 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
                   ? entry.asText()
                   : firstNonBlank(
                       text(entry, "name"), text(entry, "category_name"), text(entry, "cate_name"));
-          if (name != null && !name.isBlank()) names.add(name);
+          if (name != null && !name.isBlank()) {
+            names.add(name);
+          }
         }
-        if (!names.isEmpty()) return String.join(" > ", names);
+        if (!names.isEmpty()) {
+          return String.join(" > ", names);
+        }
       }
-      if (path != null && path.isTextual() && !path.asText().isBlank()) return path.asText();
+      if (path != null && path.isTextual() && !path.asText().isBlank()) {
+        return path.asText();
+      }
     }
     return firstNonBlank(
         text(raw, "category_name"),

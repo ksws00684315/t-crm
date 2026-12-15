@@ -18,6 +18,7 @@ import com.tcrm.admin.product.model.SyncHistoryRow;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -91,7 +92,9 @@ public class ProductSyncQueryService {
 
   public PageResult<SyncTaskView> childTasks(Long productId, int page, int size) {
     var history = tasks(productId, page, size);
-    if (history.items().isEmpty()) return history;
+    if (history.items().isEmpty()) {
+      return history;
+    }
     var counts =
         items.countCopies(history.items().stream().map(SyncTaskView::id).toList()).stream()
             .collect(
@@ -119,18 +122,34 @@ public class ProductSyncQueryService {
         });
   }
 
-  public PageResult<ProductSyncTaskMapper.ProductUpdate> updates(
-      Long productId, int page, int size) {
+  public PageResult<ProductUpdateView> updates(Long productId, int page, int size) {
     if (products.selectById(productId) == null) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
     var result = tasks.updates(new Page<>(page, size), productId);
-    return new PageResult<>(result.getRecords(), result.getTotal(), page, size);
+    return new PageResult<>(
+        result.getRecords().stream()
+            .map(
+                row ->
+                    new ProductUpdateView(
+                        row.revision(),
+                        row.origin(),
+                        List.of(row.changedFields().split(",")),
+                        row.updateTime()))
+            .toList(),
+        result.getTotal(),
+        page,
+        size);
   }
 
+  /** One source-product update row without exposing the mapper record to controllers. */
+  public record ProductUpdateView(
+      Long revision, String origin, List<String> changedFields, Instant updateTime) {}
+
   public JsonNode changeValues(Long productId, Long revision) {
-    if (products.selectById(productId) == null)
+    if (products.selectById(productId) == null) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+    }
     String values = tasks.changeValues(productId, revision);
     return values == null ? null : JSON.readTree(values);
   }

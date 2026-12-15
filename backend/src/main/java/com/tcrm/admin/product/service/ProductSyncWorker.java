@@ -496,7 +496,9 @@ public class ProductSyncWorker implements ApplicationRunner {
     if (detail == null) {
       throw new IllegalStateException("Source product detail is unavailable");
     }
-    if (!detailNeedsWrite(remote, detail)) return;
+    if (!detailNeedsWrite(remote, detail)) {
+      return;
+    }
     if (remote.onSale() == null) {
       throw new IllegalStateException("Copy sale status could not be read");
     }

@@ -266,7 +266,9 @@ final class ProductSyncSnapshots {
   }
 
   static List<String> changedFields(String previousJson, RemoteItem remote, boolean ignoreStock) {
-    if (previousJson == null) return List.of();
+    if (previousJson == null) {
+      return List.of();
+    }
     JsonNode previous = JSON.readTree(previousJson);
     JsonNode current = JSON.readTree(of(remote, List.of()));
     List<String> fields = new ArrayList<>();

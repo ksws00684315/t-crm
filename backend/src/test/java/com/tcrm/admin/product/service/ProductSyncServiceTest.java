@@ -1209,7 +1209,9 @@ class ProductSyncServiceTest {
     StringBuilder out = new StringBuilder("[");
     for (String pair : attrKey.split(";")) {
       String[] parts = pair.split(":", 2);
-      if (out.length() > 1) out.append(',');
+      if (out.length() > 1) {
+        out.append(',');
+      }
       out.append("{\"attrTitle\":\"")
           .append(parts[0])
           .append("\",\"attrValue\":\"")

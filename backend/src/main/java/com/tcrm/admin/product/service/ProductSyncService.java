@@ -526,7 +526,9 @@ public class ProductSyncService {
       if (remote.onSale() != null && fields.remove("status")) {
         fields.add(remote.onSale() ? "onSale" : "offSale");
       }
-      if (fields.isEmpty()) fields.add("product");
+      if (fields.isEmpty()) {
+        fields.add("product");
+      }
       recordUpdate(product, revision, trigger, fields, now, before, detail);
     }
     int copies = kolItems.countCurrentByProduct(product.getId());
@@ -544,7 +546,9 @@ public class ProductSyncService {
             skus.selectList(
                 new LambdaQueryWrapper<ProductSkuDO>()
                     .eq(ProductSkuDO::getProductId, product.getId()))));
-    if (detail != null) state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
+    if (detail != null) {
+      state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
+    }
     state.setSyncStatus(settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
     state.setCopyFailed(0);
     state.setCopyTotal(copies);
@@ -890,8 +894,12 @@ public class ProductSyncService {
   private List<String> editedFields(
       ProductDO product, List<ProductSkuDO> skuRows, EditProductCommand c) {
     var fields = new java.util.ArrayList<String>();
-    if (!c.name().strip().equals(product.getName())) fields.add("name");
-    if (!c.images().equals(ProductSyncSnapshots.images(product))) fields.add("images");
+    if (!c.name().strip().equals(product.getName())) {
+      fields.add("name");
+    }
+    if (!c.images().equals(ProductSyncSnapshots.images(product))) {
+      fields.add("images");
+    }
     boolean priceChanged = false;
     boolean stockChanged = false;
     if (skuRows.isEmpty()) {
@@ -904,7 +912,9 @@ public class ProductSyncService {
       Set<Long> submittedExisting = new HashSet<>();
       boolean added = false;
       for (EditProductCommand.EditSku edit : c.skus()) {
-        if (edit == null) continue;
+        if (edit == null) {
+          continue;
+        }
         if (edit.id() == null) {
           added = true;
         } else {
@@ -918,14 +928,22 @@ public class ProductSyncService {
           structureChanged = true;
         }
         EditProductCommand.EditSku edit = edits.get(row.getId());
-        if (edit == null) continue;
+        if (edit == null) {
+          continue;
+        }
         priceChanged |= edit.price().compareTo(row.getPrice()) != 0;
         stockChanged |= !Objects.equals(edit.stock(), row.getStock());
       }
-      if (structureChanged) fields.add("skus");
+      if (structureChanged) {
+        fields.add("skus");
+      }
     }
-    if (priceChanged) fields.add("price");
-    if (stockChanged) fields.add("stock");
+    if (priceChanged) {
+      fields.add("price");
+    }
+    if (stockChanged) {
+      fields.add("stock");
+    }
     return fields;
   }
 
@@ -968,8 +986,12 @@ public class ProductSyncService {
     var after = snapshot(require(product.getId()), skuRows(product.getId()), null);
     after.put("detail", detail);
     var keys = new java.util.HashSet<>(fields);
-    if (keys.contains("offSale") || keys.contains("onSale")) keys.add("status");
-    if (keys.contains("price") || keys.contains("stock")) keys.add("skus");
+    if (keys.contains("offSale") || keys.contains("onSale")) {
+      keys.add("status");
+    }
+    if (keys.contains("price") || keys.contains("stock")) {
+      keys.add("skus");
+    }
     if (!keys.contains("product")) {
       before.keySet().retainAll(keys);
       after.keySet().retainAll(keys);
