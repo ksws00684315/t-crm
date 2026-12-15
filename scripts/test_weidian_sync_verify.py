@@ -48,6 +48,7 @@ class World:
         self.system_rows = []
         self.remote_skus = []
         self.log_skus = []
+        self.attr_list = []
         self.remote_ids = {}
         self.next_system = 20
         self.next_remote = 7003
@@ -89,6 +90,20 @@ class World:
         self.system_rows = system_rows
         self.remote_skus = remote_skus
         self.log_skus = log_skus
+        self.attr_list = []
+        titles = []
+        for sku in self.detail["skus"]:
+            for attr in sku.get("attrValues") or []:
+                if attr["attrTitle"] not in titles:
+                    titles.append(attr["attrTitle"])
+        for title in titles:
+            values = [
+                {"attrValue": attr["attrValue"]}
+                for sku in self.detail["skus"]
+                for attr in sku.get("attrValues") or []
+                if attr["attrTitle"] == title
+            ]
+            self.attr_list.append({"attrTitle": title, "attrValues": values})
 
 
 class FakeApi:
@@ -182,7 +197,12 @@ class SimRunner(verify.Runner):
         ]
 
     def product_row(self, item):
-        return {"remote_snapshot": {"skus": copy.deepcopy(self.world.remote_skus)}}
+        return {
+            "remote_snapshot": {
+                "skus": copy.deepcopy(self.world.remote_skus),
+                "attrList": copy.deepcopy(self.world.attr_list),
+            }
+        }
 
     def sku_rows(self, product_id):
         return copy.deepcopy(self.world.system_rows)
@@ -343,6 +363,165 @@ class StepsNineTenTest(unittest.TestCase):
                     "--dry-run",
                 ]
             )
+
+
+class DeleteFirstTest(unittest.TestCase):
+    @staticmethod
+    def detail_three():
+        return base_detail(
+            [
+                {
+                    "id": "11",
+                    "attrValues": [
+                        {"attrTitle": "颜色", "attrValue": "红"},
+                        {"attrTitle": "尺码", "attrValue": "S"},
+                    ],
+                    "price": "10.00",
+                    "stock": 5,
+                },
+                {
+                    "id": "12",
+                    "attrValues": [
+                        {"attrTitle": "颜色", "attrValue": "红"},
+                        {"attrTitle": "尺码", "attrValue": "M"},
+                    ],
+                    "price": "10.50",
+                    "stock": 4,
+                },
+                {
+                    "id": "13",
+                    "attrValues": [
+                        {"attrTitle": "颜色", "attrValue": "蓝"},
+                        {"attrTitle": "尺码", "attrValue": "M"},
+                    ],
+                    "price": "12.00",
+                    "stock": 3,
+                },
+            ]
+        )
+
+    def runner(self, world, extra):
+        return SimRunner(
+            parse(["--steps", "9,10", "--token", "admin", "--backend-log", "fake.log", *extra]),
+            world,
+        )
+
+    def test_shouldDeleteTargetThenAddBack_whenOrderIsReversedInArgument(self):
+        world = World(self.detail_three())
+        runner = self.runner(
+            world,
+            ["--sku-order", "delete-first", "--sku-target", "尺码=M,颜色=蓝"],
+        )
+        runner.step9()
+        result9 = runner.results[-1]
+        self.assertEqual(result9["status"], "PASS")
+        evidence9 = "\n".join(result9["evidence"])
+        self.assertIn("删除的微店旧 sku_id=7003", evidence9)
+        self.assertIn("型号数 3 -> 2", evidence9)
+        self.assertIn("快照型号数 2", evidence9)
+        self.assertIn("attrList 2 组沿用", evidence9)
+        first_body = world.puts[0]
+        self.assertEqual(
+            [row["id"] for row in first_body["skus"]], ["11", "12"]
+        )
+        self.assertEqual(len(world.system_rows), 2)
+
+        runner.step10()
+        result10 = runner.results[-1]
+        self.assertEqual(result10["status"], "PASS")
+        evidence10 = "\n".join(result10["evidence"])
+        self.assertIn("旧 sku_id=7003 -> 新 sku_id=7004", evidence10)
+        self.assertIn("型号数 2 -> 3", evidence10)
+        second_body = world.puts[1]
+        added = second_body["skus"][-1]
+        self.assertNotIn("id", added)
+        self.assertEqual(
+            added["attrValues"],
+            [{"attrTitle": "颜色", "attrValue": "蓝"}, {"attrTitle": "尺码", "attrValue": "M"}],
+        )
+        self.assertEqual(added["price"], "12.00")
+        self.assertEqual(added["stock"], 3)
+
+    def test_shouldSupportBothOrders_whenCombinationsAreNotFull(self):
+        # add-first with an explicit free combination
+        world = World(base_detail())
+        add_runner = self.runner(world, ["--sku-target", "尺码=M,颜色=红"])
+        add_runner.step9()
+        self.assertEqual(add_runner.results[-1]["status"], "PASS")
+        added = world.puts[0]["skus"][-1]
+        self.assertEqual(
+            added["attrValues"],
+            [{"attrTitle": "颜色", "attrValue": "红"}, {"attrTitle": "尺码", "attrValue": "M"}],
+        )
+        add_runner.step10()
+        self.assertEqual(add_runner.results[-1]["status"], "PASS")
+
+        # delete-first on the same grid still has free combinations and must work
+        world = World(base_detail())
+        del_runner = self.runner(
+            world, ["--sku-order", "delete-first", "--sku-target", "尺码=S,颜色=红"]
+        )
+        del_runner.step9()
+        self.assertEqual(del_runner.results[-1]["status"], "PASS")
+        del_runner.step10()
+        self.assertEqual(del_runner.results[-1]["status"], "PASS")
+
+    def test_shouldFail_whenSnapshotLacksAttrList_afterDelete(self):
+        world = World(self.detail_three())
+        runner = self.runner(world, ["--sku-order", "delete-first", "--sku-target", "颜色=蓝,尺码=M"])
+        runner.product_row = lambda item: {
+            "remote_snapshot": {"skus": copy.deepcopy(world.remote_skus)}
+        }
+        with self.assertRaises(verify.VerifyError) as caught:
+            runner.step9()
+        self.assertIn("attrList", str(caught.exception))
+
+    def test_deleteFirst_requiresTargetAndBothSteps(self):
+        with self.assertRaises(SystemExit):
+            parse(["--steps", "9,10", "--token", "admin", "--sku-order", "delete-first"])
+        with self.assertRaises(SystemExit):
+            parse(
+                [
+                    "--steps",
+                    "9",
+                    "--token",
+                    "admin",
+                    "--sku-order",
+                    "delete-first",
+                    "--sku-target",
+                    "颜色=蓝",
+                ]
+            )
+
+    def test_dryRun_shouldPrintDeleteFirstPlan(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = verify.main(
+                [
+                    "--base-url",
+                    "http://127.0.0.1:8890",
+                    "--dsn",
+                    "postgresql://127.0.0.1:55432/tcrm",
+                    "--shop-id",
+                    SHOP,
+                    "--item-with-sku",
+                    ITEM,
+                    "--steps",
+                    "9,10",
+                    "--sku-order",
+                    "delete-first",
+                    "--sku-target",
+                    "颜色分类=紫色,尺码=XXL",
+                    "--dry-run",
+                ]
+            )
+        text = output.getvalue()
+        self.assertEqual(code, 0)
+        self.assertIn("=== 第 9 步 系统内删除型号并同步（写入）", text)
+        self.assertIn("=== 第 10 步 系统内加回删除的型号并同步（写入）", text)
+        self.assertIn("删除型号", text)
+        self.assertIn("加回型号", text)
+        self.assertIn("没有发送请求、没有连接数据库", text)
 
 
 class TokenImportTest(unittest.TestCase):

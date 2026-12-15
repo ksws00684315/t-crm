@@ -66,6 +66,13 @@ STEP_TITLES = {
     9: "系统内新增型号并同步",
     10: "系统内删除型号并同步",
 }
+# 第 9/10 步的顺序：默认先加后删；delete-first 先删一个基线中已有的型号再加回。
+SKU_ORDER_ADD_FIRST = "add-first"
+SKU_ORDER_DELETE_FIRST = "delete-first"
+DELETE_FIRST_TITLES = {
+    9: "系统内删除型号并同步",
+    10: "系统内加回删除的型号并同步",
+}
 WRITE_STEPS = {2, 4, 5, 8, 9, 10}
 TERMINAL_TASK = {"completed", "partial_failed", "failed", "conflict"}
 TOKEN_HEADER_DEFAULT = "X-Admin-Token"
@@ -524,6 +531,10 @@ class Runner:
         self.recorded_steps = set()
         self.refresh_calls = 0
         self.step9_info = None
+        self.sku_order = args.sku_order
+        self.step_titles = dict(STEP_TITLES)
+        if self.sku_order == SKU_ORDER_DELETE_FIRST:
+            self.step_titles.update(DELETE_FIRST_TITLES)
         self.started_at = utcnow()
 
     # ---------------------------------------------------------------- guards
@@ -1111,7 +1122,7 @@ class Runner:
     def result(self, step, expected, actual, status, evidence):
         return {
             "step": step,
-            "title": STEP_TITLES[step],
+            "title": self.step_titles[step],
             "kind": "写" if step in WRITE_STEPS else "只读",
             "expected": expected,
             "actual": actual,
@@ -1129,6 +1140,13 @@ class Runner:
         print(f"[第 {step} 步] {status}：{actual}")
 
     def expected_of(self, step):
+        if self.sku_order == SKU_ORDER_DELETE_FIRST:
+            return {
+                9: "经系统接口删除 --sku-target 指定的现有型号，同步任务源商品与副本成功，微店型号数 -1，"
+                "删除后快照保留 attrList 且其余型号带属性名，记录旧 sku_id",
+                10: "经同一接口按第 9 步的属性顺序、价格、库存加回该型号，同步任务成功，微店型号数回到原值，"
+                "其余型号不变，记录新 sku_id",
+            }[step]
         return {
             1: "回查成功，快照含字段且每个型号有 skuId，系统字段与快照一致；缺字段或缺日志即未确认",
             2: "改名与改主图分别同步成功，系统其它字段不变，非同步字段清单给出",
@@ -1946,6 +1964,44 @@ class Runner:
                 return attr_values, key
         raise VerifyError(f"item={item} 的现有属性值组合已全部被型号占用，找不到可新增的组合")
 
+    def target_attr_values(self, item, skus, pairs):
+        """Order --sku-target pairs by the baseline model's attribute order."""
+        order = []
+        for sku in skus:
+            for attr in sku.get("attrValues") or []:
+                title = str(attr.get("attrTitle") or "").strip()
+                if title and title not in order:
+                    order.append(title)
+        given = {attr["attrTitle"]: attr["attrValue"] for attr in pairs}
+        if set(given) != set(order):
+            raise VerifyError(
+                f"item={item} --sku-target 的属性分类 {sorted(given)} 与基线 {order} 不一致"
+            )
+        return [{"attrTitle": title, "attrValue": given[title]} for title in order]
+
+    def target_model(self, item, skus):
+        """Find the single model matching --sku-target, ignoring attribute order."""
+        wanted = {
+            attr["attrTitle"]: attr["attrValue"]
+            for attr in self.args.sku_target_values
+        }
+        matches = []
+        for sku in skus:
+            actual = {
+                str(attr.get("attrTitle") or "").strip(): str(
+                    attr.get("attrValue") or ""
+                ).strip()
+                for attr in (sku.get("attrValues") or [])
+            }
+            if actual == wanted:
+                matches.append(sku)
+        if len(matches) != 1:
+            raise VerifyError(
+                f"item={item} 用 --sku-target 找到 {len(matches)} 个型号，期望 1 个："
+                f"{sorted(wanted.items())}"
+            )
+        return matches[0]
+
     @staticmethod
     def minimum_sku_price(item, skus):
         prices = []
@@ -2021,6 +2077,25 @@ class Runner:
             raise VerifyError(f"item={item} {label} remote_snapshot 缺少 skus")
         return skus
 
+    def checked_snapshot(self, item, expected_count, label):
+        """Read remote_snapshot through product_row (a dict), never as a raw text row."""
+        row = self.product_row(item)
+        if not row:
+            raise VerifyError(f"item={item} {label} 找不到源商品，读不到基线快照")
+        snapshot = row.get("remote_snapshot") or {}
+        skus = snapshot.get("skus")
+        if not isinstance(skus, list):
+            raise VerifyError(f"item={item} {label} 快照缺少 skus")
+        if len(skus) != expected_count:
+            raise VerifyError(
+                f"item={item} {label} 快照型号数 {len(skus)}，期望 {expected_count}"
+            )
+        if not all(entry.get("attrKey") for entry in skus):
+            raise VerifyError(f"item={item} {label} 快照型号缺属性名（attrList 未沿用）")
+        if not snapshot.get("attrList"):
+            raise VerifyError(f"item={item} {label} 快照缺 attrList（基线沿用未生效）")
+        return snapshot
+
     @staticmethod
     def match_remote_sku(remote_skus, attr_key):
         matches = [
@@ -2089,10 +2164,22 @@ class Runner:
         item = self.sku_item
         if not item:
             raise VerifyError("第 9 步需要 --item-with-sku（有多级型号的测试源商品）")
+        if self.sku_order == SKU_ORDER_DELETE_FIRST:
+            self.step9_delete_first()
+            return
         product_id = self.pid_of(item)
         detail = self.get_detail(product_id)
         skus = detail.get("skus") or []
-        attr_values, attr_key = self.select_new_combination(item, detail)
+        if self.args.sku_target_values:
+            attr_values = self.target_attr_values(item, skus, self.args.sku_target_values)
+            attr_key = self.attr_key(attr_values)
+            if attr_key in {self.attr_key(sku.get("attrValues") or []) for sku in skus}:
+                raise VerifyError(
+                    f"item={item} --sku-target 的组合 {attr_key} 已被型号占用；"
+                    "要删除再加回请加 --sku-order delete-first"
+                )
+        else:
+            attr_values, attr_key = self.select_new_combination(item, detail)
         start_models = self.start_models(skus)
         new_price = self.minimum_sku_price(item, skus)
         target = [
@@ -2186,6 +2273,9 @@ class Runner:
         info = self.step9_info
         if not info:
             raise VerifyError("第 10 步需要先在同一轮运行第 9 步")
+        if self.sku_order == SKU_ORDER_DELETE_FIRST:
+            self.step10_add_back()
+            return
         item = info["item"]
         product_id = info["product_id"]
         attr_key = info["attr_key"]
@@ -2267,6 +2357,225 @@ class Runner:
             else "系统内删除新增型号成功，微店型号数回到原值，但缺日志未核对 sku_id"
         )
         self.record(10, self.expected_of(10), actual, "UNVERIFIED" if unverified else "PASS", evidence)
+
+    # -------------------------------------------------- delete-first (9 删 10 加)
+    def step9_delete_first(self):
+        item = self.sku_item
+        product_id = self.pid_of(item)
+        detail = self.get_detail(product_id)
+        skus = detail.get("skus") or []
+        if not skus:
+            raise VerifyError(f"item={item} 没有现有型号，无法执行系统内型号删除")
+        for sku in skus:
+            if not self.normalize_attr_values(sku.get("attrValues") or []):
+                raise VerifyError(f"item={item} 型号 id={sku.get('id')} 没有属性值")
+        evidence = []
+        # Refresh first so the pre-delete sku_id comes from a read of the current remote state.
+        row, log_skus = self.refresh_item_readback(item, product_id, "删除前", evidence)
+        remote_before = self.remote_skus_from_row(row, item, "删除前")
+        target = self.target_model(item, skus)
+        attr_values = self.normalize_attr_values(target.get("attrValues"))
+        attr_key = self.attr_key(attr_values)
+        start_models = self.start_models(skus)
+        start_count = len(skus)
+        price, stock = target.get("price"), target.get("stock")
+        if log_skus is None:
+            old_sku_id, old_attr_ids, id_note = (
+                None,
+                None,
+                f"item={item} 删除前缺少 --backend-log 或 vdian.item.get 日志，未记录旧 sku_id",
+            )
+        else:
+            old_sku_id, old_attr_ids, id_note = self.sku_log_id_for(
+                remote_before, log_skus, attr_key, item, "删除前"
+            )
+        remaining = [
+            {"id": sku["id"], "price": sku["price"], "stock": sku["stock"]}
+            for sku in skus
+            if sku["id"] != target["id"]
+        ]
+        if not remaining:
+            raise VerifyError(f"item={item} 删除 {attr_key} 后会没有型号，拒绝执行")
+        since = self.latest_task_id(product_id)
+        self.send_edit(item, detail, f"删除型号 {attr_key}", skus=remaining)
+        task = self.wait_task(product_id, since, f"删除型号 item={item}")
+        items = self.task_items(task["id"])
+        evidence.append(
+            f"item={item} product={product_id} 按 --sku-target 删除型号 {attr_key}"
+            f"（系统 id={target.get('id')}，price={price} stock={stock}）"
+        )
+        evidence.append("  " + self.task_summary(task, items))
+        for line in self.item_evidence(items):
+            evidence.append("  " + line)
+        evidence.extend("  " + line for line in self.source_detail_evidence(items))
+        if task.get("status") != "completed" or not self.all_items_success(items):
+            raise VerifyError(
+                f"item={item} 删除型号同步未全部成功：{self.task_summary(task, items)}"
+            )
+        system_rows = self.sku_rows(product_id)
+        if len(system_rows) != start_count - 1:
+            raise VerifyError(
+                f"item={item} 删除后系统型号数 {len(system_rows)}，期望 {start_count - 1}"
+            )
+        if any(str(row.get("attr_key")) == attr_key for row in system_rows):
+            raise VerifyError(f"item={item} 删除后系统里仍有型号 {attr_key}")
+        for model in start_models:
+            if model["attrKey"] == attr_key:
+                continue
+            stored = next(
+                (row for row in system_rows if str(row.get("attr_key")) == model["attrKey"]),
+                None,
+            )
+            if not stored:
+                raise VerifyError(f"item={item} 删除后原有型号 {model['attrKey']} 不见了")
+            if not same_money(stored.get("price"), model["price"]) or stored.get(
+                "stock"
+            ) != model["stock"]:
+                raise VerifyError(f"item={item} 删除后原有型号 {model['attrKey']} 价格/库存改变")
+        row, log_skus_after = self.refresh_item_readback(item, product_id, "删除后", evidence)
+        remote_after = self.remote_skus_from_row(row, item, "删除后")
+        remaining_models = [model for model in start_models if model["attrKey"] != attr_key]
+        self.verify_remote_models_equal(
+            item, "删除后", remote_after, remaining_models, start_count - 1
+        )
+        snapshot = self.checked_snapshot(item, start_count - 1, "删除后")
+        evidence.append(
+            f" 删除后快照型号数 {len(snapshot['skus'])}、均带属性名；"
+            f"attrList {len(snapshot.get('attrList') or [])} 组沿用"
+        )
+        if old_sku_id:
+            evidence.append(
+                f"删除的微店旧 sku_id={old_sku_id} attr_ids={old_attr_ids}，删除后不再出现"
+            )
+        self.step9_info = {
+            "order": SKU_ORDER_DELETE_FIRST,
+            "item": item,
+            "product_id": product_id,
+            "attr_values": attr_values,
+            "attr_key": attr_key,
+            "price": price,
+            "stock": stock,
+            "old_sku_id": old_sku_id,
+            "old_attr_ids": old_attr_ids,
+            "start_models": start_models,
+            "start_count": start_count,
+        }
+        evidence.append(
+            f"微店回读型号数 {start_count} -> {len(remote_after)}，目标组合不存在，其余型号一致"
+        )
+        if id_note:
+            evidence.append("未确认原因：" + id_note)
+        actual = (
+            f"系统内删除型号成功，微店型号数 -1，旧 sku_id={old_sku_id}"
+            if old_sku_id
+            else "系统内删除型号成功，微店型号数 -1，但缺日志未记录旧 sku_id"
+        )
+        self.record(
+            9,
+            self.expected_of(9),
+            actual,
+            "PASS" if old_sku_id else "UNVERIFIED",
+            evidence,
+        )
+
+    def step10_add_back(self):
+        info = self.step9_info
+        if not info or info.get("order") != SKU_ORDER_DELETE_FIRST:
+            raise VerifyError("第 10 步（delete-first）需要先在同一轮运行第 9 步")
+        item = info["item"]
+        product_id = info["product_id"]
+        attr_key = info["attr_key"]
+        detail = self.get_detail(product_id)
+        skus = detail.get("skus") or []
+        if len(skus) != info["start_count"] - 1:
+            raise VerifyError(
+                f"item={item} 加回前系统型号数 {len(skus)}，期望 {info['start_count'] - 1}"
+            )
+        if any(self.attr_key(sku.get("attrValues") or []) == attr_key for sku in skus):
+            raise VerifyError(f"item={item} 加回前系统里已有型号 {attr_key}")
+        add = [{"id": sku["id"], "price": sku["price"], "stock": sku["stock"]} for sku in skus]
+        add.append(
+            {
+                "attrValues": info["attr_values"],
+                "price": info["price"],
+                "stock": info["stock"],
+            }
+        )
+        since = self.latest_task_id(product_id)
+        self.send_edit(item, detail, f"加回型号 {attr_key}", skus=add)
+        task = self.wait_task(product_id, since, f"加回型号 item={item}")
+        items = self.task_items(task["id"])
+        evidence = [
+            f"item={item} product={product_id} 按第 9 步记录的属性顺序/价格/库存加回型号 {attr_key}"
+            f"（attrValues={info['attr_values']}，price={info['price']} stock={info['stock']}）",
+            "  " + self.task_summary(task, items),
+        ]
+        for line in self.item_evidence(items):
+            evidence.append("  " + line)
+        evidence.extend("  " + line for line in self.source_detail_evidence(items))
+        if task.get("status") != "completed" or not self.all_items_success(items):
+            raise VerifyError(
+                f"item={item} 加回型号同步未全部成功：{self.task_summary(task, items)}"
+            )
+        system_rows = self.sku_rows(product_id)
+        if len(system_rows) != info["start_count"]:
+            raise VerifyError(
+                f"item={item} 加回后系统型号数 {len(system_rows)}，期望 {info['start_count']}"
+            )
+        stored = next(
+            (row for row in system_rows if str(row.get("attr_key")) == attr_key), None
+        )
+        if not stored:
+            raise VerifyError(f"item={item} 加回后系统里找不到型号 {attr_key}")
+        if not same_money(stored.get("price"), info["price"]) or stored.get(
+            "stock"
+        ) != info["stock"]:
+            raise VerifyError(
+                f"item={item} 加回型号系统价格/库存为 {stored.get('price')}/{stored.get('stock')}，"
+                f"期望 {info['price']}/{info['stock']}"
+            )
+        row, log_skus = self.refresh_item_readback(item, product_id, "加回后", evidence)
+        remote_skus = self.remote_skus_from_row(row, item, "加回后")
+        self.verify_remote_models_equal(
+            item, "加回后", remote_skus, info["start_models"], info["start_count"]
+        )
+        snapshot = self.checked_snapshot(item, info["start_count"], "加回后")
+        evidence.append(
+            f" 加回后快照型号数 {len(snapshot['skus'])}、均带属性名；"
+            f"attrList {len(snapshot.get('attrList') or [])} 组"
+        )
+        if log_skus is None:
+            new_sku_id, new_attr_ids, unverified = (
+                None,
+                None,
+                f"item={item} 加回后缺少 --backend-log 或 vdian.item.get 日志，未记录新 sku_id",
+            )
+        else:
+            new_sku_id, new_attr_ids, unverified = self.sku_log_id_for(
+                remote_skus, log_skus, attr_key, item, "加回后"
+            )
+        evidence.append(
+            f"微店回读型号数 {info['start_count'] - 1} -> {len(remote_skus)}，与开始前型号数一致"
+        )
+        if new_sku_id:
+            evidence.append(
+                f"旧 sku_id={info['old_sku_id'] or '未记录'} -> 新 sku_id={new_sku_id}"
+                f" attr_ids={new_attr_ids}（微店删后加回分配新 id，其余型号 sku_id 不变）"
+            )
+        if unverified:
+            evidence.append("未确认原因：" + unverified)
+        actual = (
+            "系统内加回型号成功，微店型号数回到原值，属性/价格/库存一致"
+            if new_sku_id
+            else "系统内加回型号成功，微店型号数回到原值，但缺日志未核对新 sku_id"
+        )
+        self.record(
+            10,
+            self.expected_of(10),
+            actual,
+            "PASS" if new_sku_id else "UNVERIFIED",
+            evidence,
+        )
 
     # ---------------------------------------------------------------- step 8
     def step8(self):
@@ -2438,7 +2747,7 @@ class Runner:
             if step not in self.steps:
                 continue
             kind = "写入" if step in WRITE_STEPS else "只读"
-            print(f"\n=== 第 {step} 步 {STEP_TITLES[step]}（{kind}）")
+            print(f"\n=== 第 {step} 步 {self.step_titles[step]}（{kind}）")
             for line in PLAN[step](self, items):
                 print("  " + line)
         print("\n--dry-run：没有发送请求、没有连接数据库。")
@@ -2716,6 +3025,22 @@ def _plan_step8(runner, items):
 
 def _plan_step9(runner, items):
     item = runner.args.item_with_sku
+    if runner.args.sku_order == SKU_ORDER_DELETE_FIRST:
+        return [
+            f"前置  需要 --item-with-sku（当前 {item or '未提供'}）与 --sku-target "
+            "（属性名=值，按基线顺序发送）；原值快照已记录",
+            "POST  /admin-api/product/products/<product-id of "
+            f"{item}>/remote-refreshes 先读一次当前型号与 sku_id",
+            f"GET   /admin-api/product/products/<product-id of {item}> 读当前型号，定位 --sku-target",
+            f"PUT   /admin-api/product/products/<product-id of {item}>"
+            " {name, images, price, skus: 全部现有型号去掉目标组合, expectedRevision}",
+            f"WRITE item={item} op=PUT /admin-api/product/products/<id> 删除型号",
+            "SQL   轮询 crm_product_sync_task 至终态，读明细（源商品明细状态与原因写入报告）",
+            f"POST  /admin-api/product/products/<product-id of {item}>/remote-refreshes",
+            "SQL   核对快照型号数 -1、目标组合不存在、其余型号属性/价格/库存一致；"
+            "快照 attrList 保留且型号带属性名；删除前日志有目标 sku_id",
+            "判定  一致且记录旧 sku_id → PASS；缺日志 → UNVERIFIED；不一致 → FAIL",
+        ]
     return [
         f"前置  需要 --item-with-sku（当前 {item or '未提供'}）且为多级型号商品；"
         "原值快照已记录",
@@ -2737,6 +3062,20 @@ def _plan_step9(runner, items):
 
 def _plan_step10(runner, items):
     item = runner.args.item_with_sku
+    if runner.args.sku_order == SKU_ORDER_DELETE_FIRST:
+        return [
+            f"前置  需要同一轮先执行第 9 步（delete-first）；当前 item={item or '未提供'}",
+            f"GET   /admin-api/product/products/<product-id of {item}> 读删除后的型号",
+            f"PUT   /admin-api/product/products/<product-id of {item}>"
+            " {name, images, price, skus: 全部现有型号 + 目标组合 "
+            "{attrValues: 第 9 步基线顺序, price/stock: 删除前的值}, expectedRevision}",
+            f"WRITE item={item} op=PUT /admin-api/product/products/<id> 加回型号",
+            "SQL   轮询 crm_product_sync_task 至终态，读明细（源商品明细状态与原因写入报告）",
+            f"POST  /admin-api/product/products/<product-id of {item}>/remote-refreshes",
+            "比对  型号数回到原值、目标组合属性/价格/库存一致、其余型号 sku_id 不变；"
+            "记录旧 sku_id 与新 sku_id（微店删后加回会分配新 id）",
+            "判定  一致且记录新 sku_id → PASS；缺 --backend-log → UNVERIFIED；不一致 → FAIL",
+        ]
     return [
         f"前置  需要同一轮先执行第 9 步；当前 item={item or '未提供'}",
         f"GET   /admin-api/product/products/<product-id of {item}> 读当前型号",
@@ -2832,6 +3171,23 @@ def parse_args(argv):
             "第 9/10 步走系统内型号增删，需要 --item-with-sku；第 10 步需要同时选第 9 步"
         ),
     )
+    parser.add_argument(
+        "--sku-order",
+        choices=[SKU_ORDER_ADD_FIRST, SKU_ORDER_DELETE_FIRST],
+        default=SKU_ORDER_ADD_FIRST,
+        help=(
+            "第 9/10 步的顺序：add-first（默认）先加一个未占用组合再删；"
+            "delete-first 先删 --sku-target 指定的现有型号再加回，适用于属性组合已占满的商品"
+        ),
+    )
+    parser.add_argument(
+        "--sku-target",
+        metavar="ATTR=VALUE[,ATTR=VALUE...]",
+        help=(
+            "delete-first 必填：目标型号的属性名=属性值，逗号分隔；"
+            "属性名与值按基线型号的顺序发送，参数顺序不限"
+        ),
+    )
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不联网、不连库")
     parser.add_argument("--report", help="markdown 报告输出路径")
     parser.add_argument(
@@ -2902,6 +3258,27 @@ def validate(args, parser):
             fail("--import-token-expires-at 必须是 ISO-8601 时间（UTC）")
         if parsed_expiry.tzinfo is None:
             fail("--import-token-expires-at 必须带时区（例如 Z）")
+    args.sku_target_values = []
+    if args.sku_target:
+        seen_titles = set()
+        for part in args.sku_target.split(","):
+            if "=" not in part:
+                fail(f"--sku-target 每项必须是 属性名=值：{part!r}")
+            title, value = part.split("=", 1)
+            title, value = title.strip(), value.strip()
+            if not title or not value:
+                fail(f"--sku-target 的属性名和值都不能为空：{part!r}")
+            if title in seen_titles:
+                fail(f"--sku-target 的属性名重复：{title!r}")
+            seen_titles.add(title)
+            args.sku_target_values.append({"attrTitle": title, "attrValue": value})
+        if not {9, 10} <= args.step_set:
+            fail("--sku-target 只用于第 9、10 步，需要同时选择这两步")
+    if args.sku_order == SKU_ORDER_DELETE_FIRST:
+        if not {9, 10} <= args.step_set:
+            fail("--sku-order delete-first 需要同时选择第 9、10 步，避免删了不加回")
+        if not args.sku_target:
+            fail("--sku-order delete-first 需要 --sku-target 指定要删除的现有型号（属性名=值）")
     if not args.dry_run:
         if not args.token and not (args.username and args.password):
             fail("真实运行需要 --token 或 --username 与 --password")

@@ -28,7 +28,9 @@ python3 scripts/verify/weidian_sync_verify.py \
   [--new-image-url https://.../main.jpg] \
   [--copy-of-no-sku <itemId> ...] \
   [--username admin --password ... | --token <jwt>] \
-  [--steps 1,2,4] [--dry-run] [--report /tmp/165-report.md] \
+  [--steps 1,2,4] [--sku-order add-first|delete-first] \
+  [--sku-target '颜色分类=紫色,尺码=XXL'] \
+  [--dry-run] [--report /tmp/165-report.md] \
   [--backend-log /tmp/crm-admin.log] [--wait-seconds 180] \
   [--import-token-file /tmp/weidian-token.txt] [--import-token-expires-at 2026-12-17T00:00:00Z]
 ```
@@ -53,6 +55,18 @@ python3 scripts/verify/weidian_sync_verify.py \
 
 先跑一次 `--dry-run` 核对每一步的 HTTP 方法、路径、请求体摘要和 SQL。`--dry-run` 不联网、不连库，可以在本机跑。
 
+### 第 9/10 步的顺序
+
+默认 `--sku-order add-first`：先加一个未被占用的组合，再删掉它。属性组合已全部被型号占用的商品（例如真实测试商品 `7933077648` 的 25 个组合）没有空组合可加，改用：
+
+```bash
+--steps 9,10 --sku-order delete-first --sku-target '颜色分类=紫色,尺码=XXL'
+```
+
+`--sku-target` 每项 `属性名=值`，逗号分隔，参数顺序不限；脚本用基线型号的 `attrValues` 顺序发送，属性和值都必须与现有型号完全一致。`delete-first` 必须同时选择第 9、10 步，避免删了不加回。第 9 步删除前先做一次 `remote-refreshes`，用 `vdian.item.get` 日志取旧 `sku_id`；第 10 步加回后记录新 `sku_id`。缺 `--backend-log` 时两步仍执行，但记 `UNVERIFIED`。`--sku-target` 也可以用于 `add-first`：该组合必须未被占用，脚本把它作为新增行。
+
+删除后基线快照必须保留 `attrList`（后端沿用规则），快照型号必须带属性名；否则第 9 步判失败，不继续加回。快照一律通过 `product_row` 的字典读取（`db.one` 返回字典），不把查询结果当文本处理。
+
 ### 步骤与 ADR-041 第 9 行的对应
 
 | 步骤 | 类型 | ADR-041 §9 行 | 做什么 |
@@ -65,8 +79,8 @@ python3 scripts/verify/weidian_sync_verify.py \
 | 6 | 只读 | 第 5～7 行 | 按店铺与商品 id 查 `crm_weidian_push_inbox`，列出 `seq/msg_type/change_type/status/result_reason/received_at`；断言「连续三次保存产生恰好 3 条编辑消息：done 恰好 1 条、其余 SUPERSEDED」与「写入时段没有新的 `trigger_type='WEIDIAN_CHANGE'` 任务」；证据不足 → 未确认。带 `--push-not-subscribed` 时固定未确认，不查收件箱 |
 | 7 | 只读 | 第 8 行 | 写调用（明细 `attempts`）、回查调用（刷新次数 + 已处理推送）、脚本自身管理端请求分开计数；估算口径写在证据里；扫任务明细与收件箱 `error_message` 里的 `10004/10005`，命中记为上限证据，没有就写「未确认」 |
 | 8 | 写 | 收尾 | 用第 1 步记录的原值恢复第 2/4/5 步改过的系统字段（name/images/price/category/rate/status/skus），并逐项校验；微店侧新增或删除的型号按当前结构保留，结构恢复需人工 |
-| 9 | 写 | 任务 180 补验 | 经 `PUT /admin-api/product/products/{id}` 在有多级型号的 `--item-with-sku` 源商品上新增一个「现有属性值组合」的型号（价格取现有最低价、库存 0），等同步任务终态，再经 `remote-refreshes`（复用 `vdian.item.get` 日志通道）核对微店型号数 +1、属性/价格/库存与系统一致并记录新 `sku_id` |
-| 10 | 写 | 任务 180 补验 | 把第 9 步新增的型号经同一接口删掉，等同步任务终态，再经 `remote-refreshes` 核对型号数回到原值、原有型号属性/价格/库存一致。第 10 步只删第 9 步新增型号，不删原有型号，原有 `sku_id` 不变；若原型号被删后加回，微店会分配新 `sku_id` |
+| 9 | 写 | 任务 180 补验 | `add-first`（默认）：经 `PUT /admin-api/product/products/{id}` 在有多级型号的 `--item-with-sku` 源商品上新增一个「现有属性值组合」的型号（价格取现有最低价、库存 0），等同步任务终态，再经 `remote-refreshes`（复用 `vdian.item.get` 日志通道）核对微店型号数 +1、属性/价格/库存与系统一致并记录新 `sku_id`。`delete-first`：先刷新取基线，删除 `--sku-target` 指定的现有型号，等任务终态并核对型号数 -1、目标组合不存在、其余型号一致，快照 `attrList` 保留且型号带属性名，记录旧 `sku_id` |
+| 10 | 写 | 任务 180 补验 | `add-first`：把第 9 步新增的型号经同一接口删掉，等同步任务终态，再经 `remote-refreshes` 核对型号数回到原值、原有型号属性/价格/库存一致；原有 `sku_id` 不变。`delete-first`：按第 9 步记录的基线属性顺序、价格、库存把该组合加回，等任务终态，核对型号数回到原值、其余型号 `sku_id` 不变，并记录新旧 `sku_id`（微店删后加回会分配新 id） |
 
 第 2、4、5、8、9、10 步是写操作：每次请求前打印 `WRITE item=<id> op=<...>`。写请求发出前先把这次写入标记为「已尝试」：超时或 5xx 也按可能已经落库处理，照样走第 8 步恢复。任何写步骤执行前都会先确保该商品的原值快照存在，缺则只读补记，读不到就拒绝写入。某步失败后停止，已尝试写入时自动执行第 8 步（无论 `--steps` 是否包含 8）。
 
@@ -78,7 +92,7 @@ python3 scripts/verify/weidian_sync_verify.py \
 - `--copy-of-no-sku` 必须同时提供 `--item-no-sku`；只给有型号商品时副本参数不适用，脚本报错。
 - 不打印、不写报告：token、口令、数据库密码。
 - 数据库默认只读。唯一写库路径是显式提供 `--import-token-file` 时：从 0600 文件读取明文 `access_token`，用环境变量 `TCRM_SECRET_KEY` 按 `SecretCipher` v1（AES-256-GCM）加密后更新预览库 `crm_weidian_shop_auth` 的 `access_token_cipher`/`status`（及可选 `access_expires_at`）；不打印 token 或密钥，`--dry-run` 不读取该文件。
-- 第 9/10 步只写 `--item-with-sku` 指定的商品；记录微店 `sku_id` 需要 `--backend-log` 读取 `vdian.item.get`（缺日志记未确认）。第 10 步必须与第 9 步同轮执行。
+- 第 9/10 步只写 `--item-with-sku` 指定的商品；记录微店 `sku_id` 需要 `--backend-log` 读取 `vdian.item.get`（缺日志记未确认）。第 10 步必须与第 9 步同轮执行。 `--sku-order delete-first` 需要 `--sku-target`，且必须与第 9 步同轮选择。
 - 失败即停，没有放大型开关；已完成的步骤与证据照常写进报告，已尝试写入的字段自动恢复。
 
 ### 输出
