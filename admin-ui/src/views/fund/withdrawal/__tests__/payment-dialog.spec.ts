@@ -1,19 +1,18 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { describe, expect, it, vi } from "vitest";
+import { getWithdrawalRecipient } from "@/api/commission/finance";
 import type { Withdrawal } from "@/api/commission/finance-types";
 import { i18n } from "@/locales";
 import PaymentDialog from "../PaymentDialog.vue";
 
 vi.mock("@/api/commission/finance", () => ({
-  getWithdrawalRecipient: vi
-    .fn()
-    .mockResolvedValue({
-      type: "PAYPAL",
-      account: "alex@example.test",
-      holder: "Test Alex",
-      currency: "USD"
-    })
+  getWithdrawalRecipient: vi.fn().mockResolvedValue({
+    type: "PAYPAL",
+    account: "alex@example.test",
+    holder: "Test Alex",
+    currency: "USD"
+  })
 }));
 const withdrawal = (paused: boolean) =>
   ({
@@ -54,7 +53,16 @@ const mountDialog = async (paused: boolean) => {
   return wrapper;
 };
 
+vi.mock("@/utils/notify", () => ({ notifyError: vi.fn() }));
 describe("payment dialog", () => {
+  it("blocks payment when the recipient cannot be read", async () => {
+    vi.mocked(getWithdrawalRecipient).mockRejectedValueOnce(new Error("Forbidden"));
+    const wrapper = await mountDialog(false);
+    expect(getWithdrawalRecipient).toHaveBeenCalledWith("12");
+    expect(wrapper.text()).not.toContain("a***");
+    expect(wrapper.find('[data-test="pay-submit"]').attributes("disabled")).toBeDefined();
+    wrapper.unmount();
+  });
   it("shows the refund-pause alert and disables the confirm button for a paused task", async () => {
     const wrapper = await mountDialog(true);
     expect(wrapper.find('[data-test="payment-paused"]').exists()).toBe(true);
