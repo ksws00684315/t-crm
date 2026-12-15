@@ -132,9 +132,13 @@ function compareSizes(first: string, second: string): number {
   return skuCollator.compare(first, second);
 }
 
+let draftSequence = 0;
+function nextDraftId() {
+  return "draft-" + Date.now() + "-" + ++draftSequence;
+}
 function emptySingleSku(): EditableSku {
   return {
-    id: crypto.randomUUID(),
+    id: nextDraftId(),
     attrValues: [],
     price: form.price,
     stock: form.stock ?? 0,
@@ -351,7 +355,7 @@ function addPreviewSku(): void {
     return;
   }
   const sku = {
-    id: existing?.id ?? crypto.randomUUID(),
+    id: existing?.id ?? nextDraftId(),
     attrValues,
     price: existing?.price ?? (bulkPrice.value || form.price),
     stock:

@@ -195,6 +195,14 @@ export function editSourceProduct(id: string, data: SourceProductEdit): Promise<
 }
 
 export async function uploadSourceProductImage(id: string, file: File): Promise<string> {
+  if (id === previewProductId) {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
   const data = new FormData();
   data.append("file", file);
   const url = await http.request<string>({
@@ -202,5 +210,5 @@ export async function uploadSourceProductImage(id: string, file: File): Promise<
     url: `/product/products/${id}/images`,
     data
   });
-  return id === previewProductId ? new URL(url).pathname : url;
+  return url;
 }
