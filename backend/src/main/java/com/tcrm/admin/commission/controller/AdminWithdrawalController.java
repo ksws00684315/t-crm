@@ -474,6 +474,7 @@ public class AdminWithdrawalController {
       List<ProductVO> products,
       String orderAmount,
       List<String> rates,
+      String orderCommission,
       String occupied,
       String remainingSnapshot) {
     static WithdrawalOrderVO from(OrderView order) {
@@ -483,15 +484,20 @@ public class AdminWithdrawalController {
           order.products().stream().map(ProductVO::from).toList(),
           order.orderAmount(),
           List.copyOf(order.rates()),
+          order.orderCommission(),
           order.occupied(),
           order.remainingSnapshot());
     }
   }
 
-  record ProductVO(String id, String image, String product, String sku) {
+  record ProductVO(String id, String image, String product, String sku, String weidianItemId) {
     static ProductVO from(ProductView product) {
       return new ProductVO(
-          Long.toString(product.id()), product.image(), product.product(), product.sku());
+          Long.toString(product.id()),
+          product.image(),
+          product.product(),
+          product.sku(),
+          product.weidianItemId());
     }
   }
 

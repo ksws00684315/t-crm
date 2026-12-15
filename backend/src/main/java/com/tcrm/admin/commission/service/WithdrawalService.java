@@ -51,6 +51,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -1055,18 +1056,52 @@ public class WithdrawalService {
           for (OrderAmountDTO amount : orderItems.listOrderAmounts(orderIds)) {
             amountsByOrder.put(amount.orderId(), amount);
           }
-          Map<Long, List<String>> ratesByOrder = orderRates(orderIds, row.kolId());
+          List<CommissionItemStateDO> states =
+              orderIds.isEmpty()
+                  ? List.of()
+                  : itemStates.listByOrderIds(orderIds).stream()
+                      .filter(state -> Objects.equals(state.getKolId(), row.kolId()))
+                      .toList();
+          Map<Long, List<String>> ratesByOrder = orderRates(states);
+          // The commission engine already applied each line's net basis, rate and rounding.
+          Map<Long, BigDecimal> commissions = new HashMap<>();
+          Set<Long> incomplete = new HashSet<>();
+          for (var state : states) {
+            if (state.getAccruedCommissionCny() == null
+                || Boolean.FALSE.equals(state.getVerified())) {
+              incomplete.add(state.getOrderId());
+            } else {
+              commissions.merge(
+                  state.getOrderId(), state.getAccruedCommissionCny(), BigDecimal::add);
+            }
+          }
+          incomplete.forEach(commissions::remove);
+          Map<Long, List<WithdrawalRows.AllocationRow>> allocations = new HashMap<>();
+          for (var snapshot : snapshots) {
+            allocations.put(snapshot.id(), withdrawals.allocationsOfOrder(id, snapshot.orderNo()));
+          }
+          List<Long> lineIds =
+              allocations.values().stream()
+                  .flatMap(List::stream)
+                  .map(WithdrawalRows.AllocationRow::orderItemId)
+                  .distinct()
+                  .toList();
+          Map<Long, String> itemIds = new HashMap<>();
+          for (var item : orderItems.listByIds(lineIds)) {
+            itemIds.put(item.id(), item.weidianItemId());
+          }
           List<OrderView> items = new ArrayList<>();
           for (WithdrawalMapper.OrderSnapshotRow snapshot : snapshots) {
             List<ProductView> products =
-                withdrawals.allocationsOfOrder(id, snapshot.orderNo()).stream()
+                allocations.get(snapshot.id()).stream()
                     .map(
                         item ->
                             new ProductView(
                                 item.orderItemId(),
                                 item.imageUrl(),
                                 item.itemName(),
-                                item.skuName()))
+                                item.skuName(),
+                                itemIds.get(item.orderItemId())))
                     .toList();
             OrderAmountDTO amount = amountsByOrder.get(snapshot.orderId());
             String orderAmount =
@@ -1083,6 +1118,9 @@ public class WithdrawalService {
                     products,
                     orderAmount,
                     ratesByOrder.getOrDefault(snapshot.orderId(), List.of()),
+                    commissions.containsKey(snapshot.orderId())
+                        ? money(commissions.get(snapshot.orderId()))
+                        : null,
                     money(snapshot.occupiedCny()),
                     snapshot.remainingSnapshotCny() == null
                         ? null
@@ -1097,14 +1135,7 @@ public class WithdrawalService {
    * commission lines, ascending; the portal formats and joins them, so mixed-rate orders show every
    * snapshot instead of failing to parse one joined string.
    */
-  private Map<Long, List<String>> orderRates(List<Long> orderIds, long kolId) {
-    if (orderIds.isEmpty()) {
-      return Map.of();
-    }
-    List<CommissionItemStateDO> states =
-        itemStates.listByOrderIds(orderIds).stream()
-            .filter(state -> Objects.equals(state.getKolId(), kolId))
-            .toList();
+  private Map<Long, List<String>> orderRates(List<CommissionItemStateDO> states) {
     if (states.isEmpty()) {
       return Map.of();
     }
@@ -1132,11 +1163,13 @@ public class WithdrawalService {
       List<ProductView> products,
       String orderAmount,
       List<String> rates,
+      String orderCommission,
       String occupied,
       String remainingSnapshot) {}
 
   /** One product line inside an order row. */
-  public record ProductView(long id, String image, String product, String sku) {}
+  public record ProductView(
+      long id, String image, String product, String sku, String weidianItemId) {}
 
   /**
    * Upload of the payment voucher before registration (contract §6.2 POST /admin-api/files):

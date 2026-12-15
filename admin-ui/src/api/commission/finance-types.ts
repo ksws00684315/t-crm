@@ -109,7 +109,11 @@ export interface Allocation {
 export interface WithdrawalOrder {
   id: string;
   orderNo: string;
-  products: Pick<Allocation, "id" | "image" | "product" | "sku">[];
+  products: (Pick<Allocation, "id" | "image" | "product" | "sku"> & {
+    weidianItemId?: string | null;
+  })[];
+  /** Net commission calculated by the order-item commission engine, before previous withdrawals. */
+  orderCommission?: string | null;
   /** Order amount = goods total + freight; null when a line misses its price (task 115, B9). */
   orderAmount: string | null;
   /** Distinct rate snapshots of the order's commission lines, ascending (task 115, B9). */
