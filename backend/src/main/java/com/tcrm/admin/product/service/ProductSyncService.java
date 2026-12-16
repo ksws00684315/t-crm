@@ -520,6 +520,7 @@ public class ProductSyncService {
       state = new ProductSyncStateDO();
       state.setTenantId(product.getTenantId());
       state.setProductId(product.getId());
+      state.setCopySyncedRevision(0L);
       state.setCreateTime(now);
     }
     long revision = created ? 1 : state.getRevision() + 1;

@@ -400,6 +400,35 @@ class ProductSyncServiceTest {
   }
 
   @Test
+  void shouldStartCopySyncedRevisionAtZero_whenTheFirstRefreshHasCopiesAndChanges() {
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_新名称",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            7,
+            List.of(),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(1);
+    var copy = new KolItemDO();
+    copy.setId(77L);
+    when(kolItems.selectList(any())).thenReturn(List.of(copy));
+
+    sync.refresh(PRODUCT_ID);
+
+    ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(state.capture());
+    assertThat(state.getValue().getCopySyncedRevision()).isZero();
+    assertThat(state.getValue().getSyncStatus()).isEqualTo(ProductSyncTasks.PENDING);
+    verify(tasks).insert(any(ProductSyncTaskDO.class));
+  }
+
+  @Test
   void shouldIncrementRevision_whenRefreshedAgain() {
     ProductSyncStateDO state = new ProductSyncStateDO();
     state.setId(31L);

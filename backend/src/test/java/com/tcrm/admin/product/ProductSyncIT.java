@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tcrm.admin.CompanySessions;
 import com.tcrm.admin.FakeWeidian;
 import com.tcrm.admin.WeidianTestProperties;
+import com.tcrm.admin.order.service.OrderSyncCoordinator;
 import com.tcrm.admin.product.service.ProductSyncWorker;
 import java.util.ArrayList;
 import java.util.List;
@@ -88,13 +89,20 @@ class ProductSyncIT {
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
   private final ProductSyncWorker worker;
+  private final OrderSyncCoordinator orderSync;
 
   @Autowired
-  ProductSyncIT(MockMvc mvc, JdbcTemplate jdbc, ObjectMapper json, ProductSyncWorker worker) {
+  ProductSyncIT(
+      MockMvc mvc,
+      JdbcTemplate jdbc,
+      ObjectMapper json,
+      ProductSyncWorker worker,
+      OrderSyncCoordinator orderSync) {
     this.mvc = mvc;
     this.jdbc = jdbc;
     this.json = json;
     this.worker = worker;
+    this.orderSync = orderSync;
   }
 
   private String adminToken;
@@ -103,6 +111,8 @@ class ProductSyncIT {
   void resetData() throws Exception {
     // The worker runs synchronously in these tests; the scheduled poll would race the assertions.
     worker.setScheduled(false);
+    orderSync.setScheduled(false);
+    jdbc.update("DELETE FROM crm_product_update_log");
     jdbc.update("DELETE FROM crm_product_sync_task_item");
     jdbc.update("DELETE FROM crm_product_sync_task");
     jdbc.update("DELETE FROM crm_product_sync_state");
