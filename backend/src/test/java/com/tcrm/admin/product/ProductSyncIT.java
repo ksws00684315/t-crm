@@ -93,12 +93,7 @@ class ProductSyncIT {
   private final ProductSyncWorker worker;
 
   @Autowired
-  ProductSyncIT(
-      MockMvc mvc,
-      JdbcTemplate jdbc,
-      ObjectMapper json,
-      ProductSyncWorker worker,
-      OrderSyncCoordinator orderSync) {
+  ProductSyncIT(MockMvc mvc, JdbcTemplate jdbc, ObjectMapper json, ProductSyncWorker worker) {
     this.mvc = mvc;
     this.jdbc = jdbc;
     this.json = json;
