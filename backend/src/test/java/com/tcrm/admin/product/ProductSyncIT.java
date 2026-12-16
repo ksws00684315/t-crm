@@ -918,13 +918,14 @@ class ProductSyncIT {
     long blueId = refreshed.path("skus").get(1).path("id").asLong();
     long plainRevision = refresh(plainId).path("revision").asLong();
 
+    // Omitting a model now deletes it (task 180), but deleting every model stays invalid.
     editSkuRequest(
             productId,
             revision,
             "t170_校验型号",
             List.of("https://wd-test.geilicdn.com/176001-a.jpg"),
             "20.00",
-            List.of(skuEdit(redId, "18.00", 5)))
+            List.of())
         .andExpect(status().isBadRequest());
 
     editSkuRequest(
