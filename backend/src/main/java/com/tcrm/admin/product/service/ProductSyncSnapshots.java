@@ -47,7 +47,12 @@ final class ProductSyncSnapshots {
   }
 
   static boolean detailChanged(String previous, List<DetailContent> blocks) {
-    return blocks != null && !blocks.equals(detail(previous));
+    if (blocks == null) {
+      return false;
+    }
+    List<DetailContent> before = detail(previous);
+    // No stored snapshot means no known detail yet; only a non-empty detail is a change then.
+    return !blocks.equals(before == null ? List.of() : before);
   }
 
   /** One synchronised model inside the baseline; {@code attrKey} is the matching key (§5.2). */

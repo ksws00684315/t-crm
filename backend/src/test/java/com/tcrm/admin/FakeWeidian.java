@@ -333,6 +333,18 @@ public final class FakeWeidian {
     if (body == null) {
       body = sticky.get(method);
     }
+    if (body == null && "vdian.item.getItemDetail".equals(method)) {
+      // Detail is a separate read from item.get; items without a registered detail return an
+      // empty block list, like Weidian does for a product with no rich-text detail.
+      ObjectNode result = json.createObjectNode();
+      ObjectNode item = items.get(param.path("item_id").asText());
+      ArrayNode detail =
+          item != null && item.path("detail_content").isArray()
+              ? (ArrayNode) item.get("detail_content")
+              : json.createArrayNode();
+      result.set("detail_content", detail);
+      return ok(result.toString());
+    }
     if (body == null && allowedWrites.contains(method)) {
       return simulateWrite(method, param);
     }

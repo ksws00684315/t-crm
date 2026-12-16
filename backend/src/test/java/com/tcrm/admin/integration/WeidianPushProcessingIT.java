@@ -13,6 +13,7 @@ import com.tcrm.admin.integration.mapper.WeidianPushInboxMapper;
 import com.tcrm.admin.integration.model.WeidianPushInboxDO;
 import com.tcrm.admin.integration.service.WeidianPushInboxRetentionJob;
 import com.tcrm.admin.integration.service.WeidianPushWorker;
+import com.tcrm.admin.order.service.OrderSyncCoordinator;
 import com.tcrm.admin.product.service.ProductSyncRetentionJob;
 import com.tcrm.admin.product.service.ProductSyncWorker;
 import com.tcrm.admin.shared.TenantScope;
@@ -92,6 +93,7 @@ class WeidianPushProcessingIT {
   private final ObjectMapper json;
   private final WeidianPushWorker worker;
   private final ProductSyncWorker productSyncWorker;
+  private final OrderSyncCoordinator orderSync;
   private final ProductSyncRetentionJob taskRetention;
   private final WeidianPushInboxRetentionJob inboxRetention;
   private final WeidianPushInboxMapper inboxes;
@@ -103,6 +105,7 @@ class WeidianPushProcessingIT {
       ObjectMapper json,
       WeidianPushWorker worker,
       ProductSyncWorker productSyncWorker,
+      OrderSyncCoordinator orderSync,
       ProductSyncRetentionJob taskRetention,
       WeidianPushInboxRetentionJob inboxRetention,
       WeidianPushInboxMapper inboxes) {
@@ -111,6 +114,7 @@ class WeidianPushProcessingIT {
     this.json = json;
     this.worker = worker;
     this.productSyncWorker = productSyncWorker;
+    this.orderSync = orderSync;
     this.taskRetention = taskRetention;
     this.inboxRetention = inboxRetention;
     this.inboxes = inboxes;
@@ -122,7 +126,9 @@ class WeidianPushProcessingIT {
   void setUp() throws Exception {
     worker.setScheduled(false);
     productSyncWorker.setScheduled(false);
+    orderSync.setScheduled(false);
     jdbc.update("DELETE FROM crm_weidian_push_inbox");
+    jdbc.update("DELETE FROM crm_product_update_log");
     jdbc.update("DELETE FROM crm_product_sync_task_item");
     jdbc.update("DELETE FROM crm_product_sync_task");
     jdbc.update("DELETE FROM crm_product_sync_state");
@@ -146,6 +152,7 @@ class WeidianPushProcessingIT {
     jdbc.update("DELETE FROM crm_product_sync_task");
     worker.setScheduled(true);
     productSyncWorker.setScheduled(true);
+    orderSync.setScheduled(true);
     WEIDIAN.assertProtocol();
   }
 

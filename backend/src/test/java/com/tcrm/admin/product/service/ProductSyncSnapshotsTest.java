@@ -2,6 +2,7 @@ package com.tcrm.admin.product.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tcrm.admin.product.api.WeidianItemSyncApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
@@ -187,6 +188,15 @@ class ProductSyncSnapshotsTest {
     assertThat(ProductSyncSnapshots.knownAttrList(baseline))
         .contains("\"attrId\":101")
         .contains("\"attrValue\":\"红色\"");
+  }
+
+  @Test
+  void shouldNotTreatAnEmptyDetailAsAChange_whenThereWasNoDetailSnapshot() {
+    assertThat(ProductSyncSnapshots.detailChanged(null, List.of())).isFalse();
+    assertThat(
+            ProductSyncSnapshots.detailChanged(
+                null, List.of(new WeidianItemSyncApi.DetailContent(1, null, null, "t", null, 1))))
+        .isTrue();
   }
 
   @Test
