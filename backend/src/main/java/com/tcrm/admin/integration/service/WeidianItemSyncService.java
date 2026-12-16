@@ -405,7 +405,9 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
       List<ItemAttribute> combination = new ArrayList<>();
       if (sku.attributeIds() != null) {
         for (Long id : sku.attributeIds()) {
-          if (image == null) image = imagesByAttribute.get(id);
+          if (image == null) {
+            image = imagesByAttribute.get(id);
+          }
           ItemAttribute attribute = byId.get(id);
           if (attribute != null) {
             combination.add(attribute);

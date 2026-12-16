@@ -673,7 +673,9 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
-        if (sku.imageUrl() != null) row.setImageUrl(sku.imageUrl());
+        if (sku.imageUrl() != null) {
+          row.setImageUrl(sku.imageUrl());
+        }
         row.setSort(sort);
         row.setUpdateTime(now);
         skus.insert(row);
@@ -681,7 +683,9 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
-        if (sku.imageUrl() != null) row.setImageUrl(sku.imageUrl());
+        if (sku.imageUrl() != null) {
+          row.setImageUrl(sku.imageUrl());
+        }
         row.setSort(sort);
         row.setUpdateTime(now);
         skus.updateById(row);
