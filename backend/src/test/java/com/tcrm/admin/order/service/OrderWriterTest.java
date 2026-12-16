@@ -452,6 +452,9 @@ class OrderWriterTest {
     verify(refunds).updateById(existing);
     assertThat(existing.getOrderItemId()).isNull();
     assertThat(existing.getRawStatus()).isEqualTo("9");
+    assertThat(existing.getRefundStatus()).isEqualTo("CLOSED");
+    assertThat(OrderCommissionSync.isUnconcludedRefund(existing)).isFalse();
+    assertThat(OrderRefundStatuses.of(List.of(existing), null)).isEqualTo("NONE");
     assertThat(first.getRefundAmount()).isEqualByComparingTo("0");
     assertThat(second.getRefundAmount()).isEqualByComparingTo("0");
   }
