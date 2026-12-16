@@ -19,6 +19,7 @@ import com.tcrm.admin.CompanySessions;
 import com.tcrm.admin.TestWait;
 import com.tcrm.admin.WeidianTestProperties;
 import com.tcrm.admin.link.service.LinkIndexSyncJob;
+import com.tcrm.admin.product.api.ProductInventoryApi;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemCopyApi.CopyResult;
 import com.tcrm.admin.product.api.WeidianItemCopyApi.ProbedItem;
@@ -99,7 +100,10 @@ class ProductLinkIT {
     WeidianTestProperties.register(r);
   }
 
-  @MockitoBean WeidianItemCopyApi copies;
+  // The concrete WeidianItemCopyService also provides ProductInventoryApi, which ProductService
+  // injects; make the replacement mock carry both types.
+  @MockitoBean(extraInterfaces = ProductInventoryApi.class)
+  WeidianItemCopyApi copies;
 
   private final MockMvc mvc;
   private final JdbcTemplate jdbc;

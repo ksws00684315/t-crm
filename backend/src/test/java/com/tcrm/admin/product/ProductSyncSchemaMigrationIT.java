@@ -128,7 +128,8 @@ class ProductSyncSchemaMigrationIT {
         "create_time",
         "update_by",
         "update_time",
-        "is_deleted");
+        "is_deleted",
+        "detail_snapshot");
     assertColumn("crm_product_sync_state", "revision", "bigint", "NO", null);
     assertColumn("crm_product_sync_state", "source_synced_revision", "bigint", "NO", null);
     assertColumn("crm_product_sync_state", "copy_synced_revision", "bigint", "NO", null);
@@ -137,6 +138,7 @@ class ProductSyncSchemaMigrationIT {
     assertColumn("crm_product_sync_state", "copy_total", "integer", "NO", "0");
     assertColumn("crm_product_sync_state", "copy_failed", "integer", "NO", "0");
     assertColumn("crm_product_sync_state", "is_deleted", "boolean", "NO", "false");
+    assertColumn("crm_product_sync_state", "detail_snapshot", "jsonb", "YES", null);
     assertLength("crm_product_sync_state", "last_error", 500);
 
     insertState(17521, 17501, "SYNCED");
