@@ -144,6 +144,56 @@ export const routes: RouteRecordRaw[] = [
             }
           },
           {
+            path: "links",
+            name: "ProductLinks",
+            component: () => import("@/views/product/links/index.vue"),
+            meta: {
+              title: "route.productLinks",
+              permission: "product:view",
+              componentName: "ProductLinksPage"
+            }
+          },
+          {
+            path: "links/:id",
+            name: "ProductLinkDetail",
+            component: () => import("@/views/product/links/SourceProductPage.vue"),
+            props: route => ({
+              productId: String(route.params.id),
+              startInEdit: false
+            }),
+            meta: {
+              title: "productLinks.detailTitle",
+              permission: "product:view",
+              hideInMenu: true,
+              noTab: true,
+              componentName: "SourceProductPage"
+            }
+          },
+          {
+            path: "links/:id/edit",
+            name: "ProductLinkEdit",
+            component: () => import("@/views/product/links/SourceProductPage.vue"),
+            props: route => ({ productId: String(route.params.id), startInEdit: true }),
+            meta: {
+              title: "productLinks.editTitle",
+              permission: "product:edit",
+              hideInMenu: true,
+              componentName: "SourceProductPage"
+            }
+          },
+          {
+            path: "links/:id/update-log",
+            name: "ProductLinkUpdateLog",
+            component: () => import("@/views/product/links/ProductUpdateLogPage.vue"),
+            props: route => ({ productId: String(route.params.id) }),
+            meta: {
+              title: "productLinks.updateLog",
+              permission: "product:view",
+              hideInMenu: true,
+              componentName: "ProductUpdateLogPage"
+            }
+          },
+          {
             path: "copy-tokens",
             name: "CopyTokenList",
             component: () => import("@/views/product/copy-token/index.vue"),

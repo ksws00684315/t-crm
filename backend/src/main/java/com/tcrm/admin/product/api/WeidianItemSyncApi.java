@@ -10,8 +10,10 @@ import java.util.Optional;
  *
  * <p>Implemented in the {@code integration} module so {@code product} never sees Weidian's raw
  * JSON: {@link RemoteItem} carries typed values, and the data needed to echo the item's other
- * fields back to Weidian stays inside {@code integration} behind {@link WeidianItemCarryOver}. Each
- * method makes exactly one Weidian call.
+ * fields back to Weidian stays inside {@code integration} behind {@link WeidianItemCarryOver}. The
+ * one exception is the raw {@code attrList} array needed in the baseline (task 180); it is returned
+ * as a self-contained JSON string so a later read can reuse the attribute ids. Each method makes
+ * exactly one Weidian call.
  *
  * <p>Weidian's own failures are not swallowed: item-specific errors keep their status code and
  * retryable flag, a frequency-limit error is marked retryable on the read as well as on the writes,
@@ -27,7 +29,19 @@ public interface WeidianItemSyncApi {
    * task 137); such a snapshot must not be written back. Weidian API and transport failures are
    * rethrown unchanged.
    */
-  Optional<RemoteItem> probe(long shopId, String weidianItemId);
+  default Optional<RemoteItem> probe(long shopId, String weidianItemId) {
+    return probe(shopId, weidianItemId, null);
+  }
+
+  /**
+   * Same read, carrying the last known raw {@code attrList} array (JSON) for this item. When
+   * Weidian omits {@code attrList} (observed after a successful {@code sku.delete}), the
+   * integration parser inserts the known array into the raw result before parsing, so SKU attribute
+   * ids still resolve and {@link #addSku} can reuse them. A response that returns {@code attrList}
+   * always wins; a null or blank known value leaves the response unchanged (first read without
+   * attrList still fails as before).
+   */
+  Optional<RemoteItem> probe(long shopId, String weidianItemId, String knownAttrListJson);
 
   /**
    * Calls {@code vdian.item.update} 1.5 once, using {@code current} as the base and replacing only
@@ -49,6 +63,15 @@ public interface WeidianItemSyncApi {
    *     does not have, or when {@code current} did not come from {@link #probe}
    */
   void update(RemoteItem current, ItemValues values);
+
+  /** Returns the ordered detail, or empty if Weidian did not return a usable list. */
+  Optional<List<DetailContent>> readDetail(RemoteItem current);
+
+  /** Saves the supplied detail and attaches it to this specific target item. */
+  void updateWithDetail(RemoteItem current, ItemValues values, List<DetailContent> detail);
+
+  record DetailContent(
+      Integer type, String url, String videoType, String text, String faceUrl, Integer position) {}
 
   /**
    * Calls {@code vdian.item.stock.update} 1.0 once with {@code type=set} for one item. Use it for
@@ -118,7 +141,34 @@ public interface WeidianItemSyncApi {
       Integer stock,
       List<RemoteSku> skus,
       boolean sellerConfirmed,
-      WeidianItemCarryOver carryOver) {}
+      WeidianItemCarryOver carryOver,
+      String attrListJson) {
+    /** Compatibility constructor for callers/tests that do not carry an attrList. */
+    public RemoteItem(
+        long shopId,
+        String itemId,
+        String name,
+        BigDecimal price,
+        List<String> images,
+        Boolean onSale,
+        Integer stock,
+        List<RemoteSku> skus,
+        boolean sellerConfirmed,
+        WeidianItemCarryOver carryOver) {
+      this(
+          shopId,
+          itemId,
+          name,
+          price,
+          images,
+          onSale,
+          stock,
+          skus,
+          sellerConfirmed,
+          carryOver,
+          null);
+    }
+  }
 
   /**
    * One SKU of the read item.

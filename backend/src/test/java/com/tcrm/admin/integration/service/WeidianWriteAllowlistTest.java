@@ -380,6 +380,6 @@ class WeidianWriteAllowlistTest {
   private static UpdateItemRequest updateRequest(Long itemId, String itemName, String price) {
     return new UpdateItemRequest(
         itemId, itemName, price, null, null, null, null, null, null, null, null, null, null, null,
-        null, null, null, null, null, null, null, null, null);
+        null, null, null, null, null, null, null, null, null, null);
   }
 }

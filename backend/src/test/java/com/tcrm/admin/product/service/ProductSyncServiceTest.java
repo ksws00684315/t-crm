@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -27,10 +28,12 @@ import com.tcrm.admin.product.mapper.ProductSkuMapper;
 import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
 import com.tcrm.admin.product.mapper.ProductSyncTaskItemMapper;
 import com.tcrm.admin.product.mapper.ProductSyncTaskMapper;
+import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ProductSyncTaskDO;
+import com.tcrm.admin.product.model.ProductSyncTaskItemDO;
 import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
@@ -110,6 +113,39 @@ class ProductSyncServiceTest {
             });
     when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(0);
     when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remoteItem(null, List.of())));
+  }
+
+  @Test
+  void retriesOnlyFailedCurrentCopiesEvenAfterRevisionChanges() {
+    var state = new ProductSyncStateDO();
+    state.setRemoteSnapshot("{}");
+    state.setRevision(5L);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(state);
+    var task = new ProductSyncTaskDO();
+    task.setProductId(PRODUCT_ID);
+    task.setBasedOnRevision(4L);
+    task.setStatus("partial_failed");
+    when(tasks.selectById(9L)).thenReturn(task);
+    var rows = new java.util.ArrayList<ProductSyncTaskItemDO>();
+    var targets = new java.util.ArrayList<KolItemDO>();
+    for (String status : List.of("success", "failed", "skipped", "failed")) {
+      var row = new ProductSyncTaskItemDO();
+      row.setTargetType(ProductSyncTasks.COPY);
+      row.setStatus(status);
+      row.setKolItemId(rows.size() + 1L);
+      rows.add(row);
+      var copy = new KolItemDO();
+      copy.setId(row.getKolItemId());
+      targets.add(copy);
+    }
+    when(taskItems.listByTask(9L)).thenReturn(rows);
+    when(kolItems.selectList(any())).thenReturn(targets.subList(0, 3));
+
+    sync.retryFailedCopies(9L);
+
+    var inserted = ArgumentCaptor.forClass(ProductSyncTaskItemDO.class);
+    verify(taskItems).insert(inserted.capture());
+    assertThat(inserted.getValue().getKolItemId()).isEqualTo(2L);
   }
 
   @Test
@@ -387,6 +423,53 @@ class ProductSyncServiceTest {
   }
 
   @Test
+  void shouldReuseTheBaselineAttrList_whenTheRefreshReadOmitsIt() {
+    String attrList =
+        "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":101,\"attrValue\":\"红色\"}]}]";
+    RemoteSku red =
+        new RemoteSku(
+            9001L,
+            List.of(101L),
+            List.of(new ItemAttribute("颜色", "红色")),
+            new BigDecimal("20.00"),
+            3);
+    RemoteItem read =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t168_带属性列表",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(red),
+            true,
+            null,
+            attrList);
+    ProductSyncStateDO state = new ProductSyncStateDO();
+    state.setId(31L);
+    state.setRevision(4L);
+    state.setSourceSyncedRevision(4L);
+    state.setCopySyncedRevision(4L);
+    state.setSyncStatus(ProductSyncTasks.SYNCED);
+    state.setRemoteSnapshot(ProductSyncSnapshots.of(read, List.of()));
+    when(states.selectOne(any())).thenReturn(state);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(state);
+    ArgumentCaptor<String> known = ArgumentCaptor.forClass(String.class);
+    when(weidian.probe(eq(SHOP_ID), eq("9001"), known.capture())).thenReturn(Optional.of(read));
+
+    sync.refresh(PRODUCT_ID);
+
+    assertThat(known.getValue()).contains("\"attrId\":101");
+    ArgumentCaptor<ProductSkuDO> inserted = ArgumentCaptor.forClass(ProductSkuDO.class);
+    verify(skus).insert(inserted.capture());
+    assertThat(inserted.getValue().getAttrKey()).isEqualTo("颜色:红色");
+    ArgumentCaptor<ProductSyncStateDO> updated = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).updateById(updated.capture());
+    assertThat(updated.getValue().getRemoteSnapshot()).contains("\"attrList\"");
+  }
+
+  @Test
   void shouldKeepFields_whenReadResultIsIncomplete() {
     RemoteItem remote =
         new RemoteItem(SHOP_ID, "9001", null, null, List.of(), null, null, List.of(), true, null);
@@ -559,8 +642,8 @@ class ProductSyncServiceTest {
             "1.00",
             null,
             List.of(
-                new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), 2),
-                new EditProductCommand.EditSku(12L, new BigDecimal("7.50"), 0)),
+                new EditProductCommand.EditSku(11L, null, new BigDecimal("9.00"), 2),
+                new EditProductCommand.EditSku(12L, null, new BigDecimal("7.50"), 0)),
             null,
             3L));
 
@@ -592,7 +675,7 @@ class ProductSyncServiceTest {
             List.of("https://img.test/old.jpg"),
             "1.00",
             null,
-            List.of(new EditProductCommand.EditSku(11L, new BigDecimal("10.00"), 1)),
+            List.of(new EditProductCommand.EditSku(11L, null, new BigDecimal("10.00"), 1)),
             null,
             3L));
 
@@ -602,11 +685,232 @@ class ProductSyncServiceTest {
   }
 
   @Test
-  void shouldRejectModelEdits_whenAModelIsMissing() {
+  void shouldLogicallyDeleteTheModel_whenAnExistingIdIsOmitted() {
     when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
     when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
     when(skus.selectList(any()))
         .thenReturn(List.of(existingSku(11L, "颜色:红色"), existingSku(12L, "颜色:蓝色")));
+
+    sync.edit(
+        PRODUCT_ID,
+        command(
+            "t168_旧名称",
+            List.of("https://img.test/old.jpg"),
+            "1.00",
+            null,
+            List.of(new EditProductCommand.EditSku(11L, null, new BigDecimal("9.00"), 2)),
+            null,
+            3L));
+
+    verify(skus).deleteById(12L);
+    ArgumentCaptor<ProductSkuDO> updated = ArgumentCaptor.forClass(ProductSkuDO.class);
+    verify(skus).updateById(updated.capture());
+    assertThat(updated.getValue().getId()).isEqualTo(11L);
+    verify(tasks).insert(any(ProductSyncTaskDO.class));
+  }
+
+  @Test
+  void shouldInsertANewModel_andKeepTheSubmittedAttributeOrder() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "颜色:红色")));
+
+    sync.edit(
+        PRODUCT_ID,
+        command(
+            "t168_旧名称",
+            List.of("https://img.test/old.jpg"),
+            "1.00",
+            null,
+            List.of(
+                new EditProductCommand.EditSku(11L, null, new BigDecimal("9.00"), 2),
+                new EditProductCommand.EditSku(
+                    null,
+                    List.of(new EditProductCommand.EditAttribute(" 颜色 ", " 蓝色 ")),
+                    new BigDecimal("7.50"),
+                    4)),
+            null,
+            3L));
+
+    ArgumentCaptor<ProductSkuDO> inserted = ArgumentCaptor.forClass(ProductSkuDO.class);
+    verify(skus).insert(inserted.capture());
+    ProductSkuDO row = inserted.getValue();
+    assertThat(row.getAttrKey()).isEqualTo("颜色:蓝色");
+    assertThat(row.getAttrValues()).isEqualTo("[{\"attrTitle\":\"颜色\",\"attrValue\":\"蓝色\"}]");
+    assertThat(row.getPrice()).isEqualByComparingTo("7.50");
+    assertThat(row.getStock()).isEqualTo(4);
+    assertThat(row.getSort()).isEqualTo(1);
+    assertThat(row.getImageUrl()).isNull();
+    assertThat(capturedProductUpdate().getParamNameValuePairs().values())
+        .contains(new BigDecimal("7.50"));
+  }
+
+  @Test
+  void shouldRecordSkusInChangedFields_whenModelsAreAddedOrDeleted() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(states.update(isNull(), any())).thenReturn(1);
+    when(skus.selectList(any()))
+        .thenReturn(List.of(existingSku(11L, "颜色:红色"), existingSku(12L, "颜色:蓝色")));
+
+    sync.edit(
+        PRODUCT_ID,
+        command(
+            "t168_旧名称",
+            List.of("https://img.test/old.jpg"),
+            "1.00",
+            null,
+            List.of(
+                new EditProductCommand.EditSku(11L, null, new BigDecimal("10.00"), 1),
+                new EditProductCommand.EditSku(
+                    null,
+                    List.of(new EditProductCommand.EditAttribute("颜色", "绿色")),
+                    new BigDecimal("7.50"),
+                    4)),
+            null,
+            3L));
+
+    verify(tasks)
+        .recordUpdate(
+            org.mockito.ArgumentMatchers.eq(TENANT_ID),
+            org.mockito.ArgumentMatchers.eq(PRODUCT_ID),
+            org.mockito.ArgumentMatchers.eq(4L),
+            org.mockito.ArgumentMatchers.eq(ProductSyncTasks.SYSTEM_EDIT),
+            org.mockito.ArgumentMatchers.eq("skus"),
+            org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyString());
+    verify(tasks).insert(any(ProductSyncTaskDO.class));
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenARowHasBothIdAndAttrValues() {
+    assertValidationRejects(
+        List.of(
+            new EditProductCommand.EditSku(
+                11L,
+                List.of(new EditProductCommand.EditAttribute("颜色", "蓝色")),
+                new BigDecimal("9.00"),
+                2)),
+        ProductSyncService.SKU_SHAPE_INVALID);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenARowHasNeitherIdNorAttrValues() {
+    assertValidationRejects(
+        List.of(new EditProductCommand.EditSku(null, null, new BigDecimal("9.00"), 2)),
+        ProductSyncService.SKU_SHAPE_INVALID);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenAnExistingIdIsRepeated() {
+    assertValidationRejects(
+        List.of(
+            new EditProductCommand.EditSku(11L, null, new BigDecimal("9.00"), 2),
+            new EditProductCommand.EditSku(11L, null, new BigDecimal("9.00"), 2)),
+        ProductSyncService.SKU_DUPLICATE);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenANewRowHasABlankAttributeValue() {
+    assertValidationRejects(
+        List.of(
+            new EditProductCommand.EditSku(
+                null,
+                List.of(new EditProductCommand.EditAttribute("颜色", "  ")),
+                new BigDecimal("9.00"),
+                2)),
+        ProductSyncService.SKU_ATTR_MISSING);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenANewRowUsesADifferentAttributeCount() {
+    assertValidationRejects(
+        List.of(
+            new EditProductCommand.EditSku(
+                null,
+                List.of(
+                    new EditProductCommand.EditAttribute("颜色", "红色"),
+                    new EditProductCommand.EditAttribute("尺码", "M")),
+                new BigDecimal("9.00"),
+                2)),
+        ProductSyncService.SKU_ATTR_COUNT);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenNewRowsUseDifferentAttributeNames() {
+    assertValidationRejects(
+        List.of(
+            new EditProductCommand.EditSku(
+                null,
+                List.of(new EditProductCommand.EditAttribute("颜色", "黑色")),
+                new BigDecimal("9.00"),
+                2),
+            new EditProductCommand.EditSku(
+                null,
+                List.of(new EditProductCommand.EditAttribute("尺码", "XL")),
+                new BigDecimal("9.00"),
+                2)),
+        ProductSyncService.SKU_ATTR_NAMES);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenANewRowDuplicatesAnExistingOrAnotherNewCombination() {
+    assertValidationRejects(
+        List.of(
+            new EditProductCommand.EditSku(
+                null,
+                List.of(new EditProductCommand.EditAttribute("颜色", "红色")),
+                new BigDecimal("9.00"),
+                2)),
+        ProductSyncService.SKU_DUPLICATE);
+    assertValidationRejects(
+        List.of(
+            new EditProductCommand.EditSku(
+                null,
+                List.of(new EditProductCommand.EditAttribute("颜色", "绿色")),
+                new BigDecimal("9.00"),
+                2),
+            new EditProductCommand.EditSku(
+                null,
+                List.of(new EditProductCommand.EditAttribute("颜色", "绿色")),
+                new BigDecimal("9.00"),
+                2)),
+        ProductSyncService.SKU_DUPLICATE);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenTheAttributeKeyIsTooLong() {
+    assertValidationRejects(
+        List.of(
+            new EditProductCommand.EditSku(
+                null,
+                List.of(new EditProductCommand.EditAttribute("颜色", "x".repeat(200))),
+                new BigDecimal("9.00"),
+                2)),
+        ProductSyncService.SKU_KEY_TOO_LONG);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenItWouldExceedFiveHundredModels() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    java.util.ArrayList<ProductSkuDO> rows = new java.util.ArrayList<>();
+    for (int i = 0; i < 500; i++) {
+      rows.add(existingSku(1000L + i, "颜色:颜色" + i));
+    }
+    when(skus.selectList(any())).thenReturn(rows);
+    List<EditProductCommand.EditSku> edits = new java.util.ArrayList<>();
+    for (ProductSkuDO row : rows) {
+      edits.add(new EditProductCommand.EditSku(row.getId(), null, new BigDecimal("9.00"), 2));
+    }
+    edits.add(
+        new EditProductCommand.EditSku(
+            null,
+            List.of(new EditProductCommand.EditAttribute("颜色", "新增")),
+            new BigDecimal("9.00"),
+            2));
 
     assertThatThrownBy(
             () ->
@@ -615,15 +919,39 @@ class ProductSyncServiceTest {
                     command(
                         "t168_旧名称",
                         List.of("https://img.test/old.jpg"),
-                        "10.00",
+                        "1.00",
                         null,
-                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), 2)),
+                        edits,
                         null,
                         3L)))
         .isInstanceOf(BusinessException.class)
-        .hasMessageContaining(ProductSyncService.SKU_MISSING);
+        .hasMessageContaining(ProductSyncService.SKU_TOO_MANY);
+  }
+
+  @Test
+  void shouldRejectAnEdit_whenItDeletesEveryModel() {
+    assertValidationRejects(List.of(), ProductSyncService.SKUS_REQUIRED);
+  }
+
+  private void assertValidationRejects(List<EditProductCommand.EditSku> edits, String reason) {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableSkuProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(syncState(3));
+    when(skus.selectList(any())).thenReturn(List.of(existingSku(11L, "颜色:红色")));
+    assertThatThrownBy(
+            () ->
+                sync.edit(
+                    PRODUCT_ID,
+                    command(
+                        "t168_旧名称",
+                        List.of("https://img.test/old.jpg"),
+                        "1.00",
+                        null,
+                        edits,
+                        null,
+                        3L)))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining(reason);
     verify(products, never()).update(isNull(), any());
-    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
   }
 
   @Test
@@ -641,7 +969,8 @@ class ProductSyncServiceTest {
                         List.of("https://img.test/old.jpg"),
                         "10.00",
                         null,
-                        List.of(new EditProductCommand.EditSku(99L, new BigDecimal("9.00"), 2)),
+                        List.of(
+                            new EditProductCommand.EditSku(99L, null, new BigDecimal("9.00"), 2)),
                         null,
                         3L)))
         .isInstanceOf(BusinessException.class)
@@ -664,7 +993,8 @@ class ProductSyncServiceTest {
                         List.of("https://img.test/old.jpg"),
                         "10.00",
                         null,
-                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("-1.00"), 2)),
+                        List.of(
+                            new EditProductCommand.EditSku(11L, null, new BigDecimal("-1.00"), 2)),
                         null,
                         3L)))
         .isInstanceOf(BusinessException.class)
@@ -686,7 +1016,8 @@ class ProductSyncServiceTest {
                         List.of("https://img.test/old.jpg"),
                         "10.00",
                         null,
-                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), -1)),
+                        List.of(
+                            new EditProductCommand.EditSku(11L, null, new BigDecimal("9.00"), -1)),
                         null,
                         3L)))
         .isInstanceOf(BusinessException.class)
@@ -707,7 +1038,8 @@ class ProductSyncServiceTest {
                         List.of("https://img.test/old.jpg"),
                         "10.00",
                         1,
-                        List.of(new EditProductCommand.EditSku(11L, new BigDecimal("9.00"), 2)),
+                        List.of(
+                            new EditProductCommand.EditSku(11L, null, new BigDecimal("9.00"), 2)),
                         null,
                         3L)))
         .isInstanceOf(BusinessException.class)
@@ -914,11 +1246,27 @@ class ProductSyncServiceTest {
     row.setId(id);
     row.setProductId(PRODUCT_ID);
     row.setAttrKey(attrKey);
-    row.setAttrValues("[]");
+    row.setAttrValues(attrValuesJson(attrKey));
     row.setPrice(new BigDecimal("10.00"));
     row.setStock(1);
     row.setSort(0);
     return row;
+  }
+
+  private static String attrValuesJson(String attrKey) {
+    StringBuilder out = new StringBuilder("[");
+    for (String pair : attrKey.split(";")) {
+      String[] parts = pair.split(":", 2);
+      if (out.length() > 1) {
+        out.append(',');
+      }
+      out.append("{\"attrTitle\":\"")
+          .append(parts[0])
+          .append("\",\"attrValue\":\"")
+          .append(parts[1])
+          .append("\"}");
+    }
+    return out.append(']').toString();
   }
 
   private static ItemAttribute attr(String name, String value) {

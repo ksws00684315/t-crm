@@ -1,5 +1,6 @@
 package com.tcrm.admin.integration.service;
 
+import static com.tcrm.admin.integration.service.WeidianItemFields.attributeIds;
 import static com.tcrm.admin.integration.service.WeidianItemFields.attributes;
 import static com.tcrm.admin.integration.service.WeidianItemFields.decimal;
 import static com.tcrm.admin.integration.service.WeidianItemFields.httpsUrl;
@@ -14,6 +15,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemResponse;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AttributeGroup;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.AttributeValue;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemDetailRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemDetailResponse;
@@ -27,6 +29,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi.SaveItemDetailRequest;
 import com.tcrm.admin.integration.mapper.WeidianShopAuthMapper;
 import com.tcrm.admin.integration.model.WeidianShopAuthDO;
 import com.tcrm.admin.product.api.CopyDailyQuotaApi;
+import com.tcrm.admin.product.api.ProductInventoryApi;
 import com.tcrm.admin.product.api.ShopAccessApi;
 import com.tcrm.admin.product.api.ShopAccessDTO;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
@@ -34,9 +37,12 @@ import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -44,7 +50,7 @@ import tools.jackson.databind.JsonNode;
 
 /** Weidian-backed {@link WeidianItemCopyApi} (task 17b / ADR-019). No markup; no business retry. */
 @Service
-public class WeidianItemCopyService implements WeidianItemCopyApi {
+public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInventoryApi {
   private static final Logger LOG = LoggerFactory.getLogger(WeidianItemCopyService.class);
 
   /** Operator-facing warning when addItem succeeded but saveItemDetail failed. */
@@ -143,6 +149,152 @@ public class WeidianItemCopyService implements WeidianItemCopyApi {
     }
     ShopAccessDTO shop = shops.findShop(shopId);
     return shop != null && sellerId.equals(shop.weidianShopId());
+  }
+
+  @Override
+  public Inventory read(long shopId, String itemId) {
+    if (!isShopAuthorized(shopId)) {
+      return null;
+    }
+    ItemResponse item = weidian.item(shopId, new ItemRequest(itemId, null, null));
+    if (item == null
+        || !itemId.equals(item.itemId())
+        || !sellerConfirmed(shopId, item.sellerId())) {
+      return null;
+    }
+    var groups = attributes(item.raw());
+    var names = new HashMap<Long, String>();
+    var optionImages = new HashMap<Long, String>();
+    for (AttributeGroup group : groups) {
+      for (AttributeValue attribute : group.values()) {
+        if (attribute.id() != null && attribute.value() != null) {
+          names.put(attribute.id(), attribute.value());
+          if (attribute.image() != null) {
+            String url = httpsUrl(attribute.image());
+            if (url.startsWith("https://")) {
+              optionImages.put(attribute.id(), url);
+            }
+          }
+        }
+      }
+    }
+    List<Variant> variants = new ArrayList<>();
+    JsonNode skuNodes = item.raw() == null ? null : item.raw().get("skus");
+    if (skuNodes != null && skuNodes.isArray()) {
+      for (JsonNode sku : skuNodes) {
+        List<Long> ids = attributeIds(sku);
+        String title =
+            ids == null
+                ? text(sku, "sku_name")
+                : ids.stream()
+                    .map(id -> names.getOrDefault(id, id.toString()))
+                    .collect(Collectors.joining(" / "));
+        BigDecimal price = decimal(sku, "price");
+        String code = text(sku, "merchantCode");
+        if (code == null) {
+          code = text(sku, "merchant_code");
+        }
+        List<Long> selectedIds = ids == null ? List.of() : ids;
+        var options =
+            groups.stream()
+                .filter(group -> group.title() != null && !group.title().isBlank())
+                .map(
+                    group ->
+                        group.values().stream()
+                            .filter(value -> value.id() != null && selectedIds.contains(value.id()))
+                            .map(AttributeValue::value)
+                            .filter(Objects::nonNull)
+                            .findFirst()
+                            .orElse(""))
+                .toList();
+        String imageUrl =
+            selectedIds.stream()
+                .map(optionImages::get)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+        variants.add(
+            new Variant(
+                title,
+                price == null ? null : price.toPlainString(),
+                intVal(sku, "stock"),
+                code,
+                options,
+                imageUrl));
+      }
+    }
+    Long stock = item.stock() == null ? null : item.stock().longValue();
+    if (stock == null
+        && !variants.isEmpty()
+        && variants.stream().allMatch(v -> v.stock() != null)) {
+      stock = variants.stream().mapToLong(Variant::stock).sum();
+    }
+    var categories =
+        groups.stream()
+            .map(AttributeGroup::title)
+            .filter(title -> title != null && !title.isBlank())
+            .toList();
+    JsonNode raw = item.raw();
+    var gallery =
+        images(raw).stream()
+            .map(image -> httpsUrl(image.url()))
+            .filter(url -> url.startsWith("https://"))
+            .toList();
+    return new Inventory(stock, List.copyOf(variants), categories, gallery, categoryPath(raw));
+  }
+
+  private static String categoryPath(JsonNode raw) {
+    if (raw == null) {
+      return null;
+    }
+    for (String field : List.of("category_path", "categoryPath", "cate_path")) {
+      JsonNode path = raw.get(field);
+      if (path != null && path.isArray()) {
+        List<String> names = new ArrayList<>();
+        for (JsonNode entry : path) {
+          String name =
+              entry.isTextual()
+                  ? entry.asText()
+                  : firstNonBlank(
+                      text(entry, "name"), text(entry, "category_name"), text(entry, "cate_name"));
+          if (name != null && !name.isBlank()) {
+            names.add(name);
+          }
+        }
+        if (!names.isEmpty()) {
+          return String.join(" > ", names);
+        }
+      }
+      if (path != null && path.isTextual() && !path.asText().isBlank()) {
+        return path.asText();
+      }
+    }
+    return firstNonBlank(
+        text(raw, "category_name"),
+        text(raw, "categoryName"),
+        text(raw, "itemCateName"),
+        text(raw.get("category"), "name"));
+  }
+
+  @Override
+  public List<DetailBlock> detail(long shopId, String itemId) {
+    Long id = parseLong(itemId);
+    if (id == null
+        || !isShopAuthorized(shopId)
+        || probe(shopId, itemId).filter(ProbedItem::sellerConfirmed).isEmpty()) {
+      return null;
+    }
+    ItemDetailResponse detail = weidian.itemDetail(shopId, new ItemDetailRequest(id));
+    return toSaveBlocks(detail).stream()
+        .filter(
+            block ->
+                Integer.valueOf(1).equals(block.type()) || Integer.valueOf(2).equals(block.type()))
+        .map(
+            block ->
+                Integer.valueOf(2).equals(block.type())
+                    ? new DetailBlock(null, block.url() == null ? null : httpsUrl(block.url()))
+                    : new DetailBlock(block.text(), null))
+        .toList();
   }
 
   @Override
@@ -299,7 +451,7 @@ public class WeidianItemCopyService implements WeidianItemCopyApi {
     return msg.length() > 120 ? msg.substring(0, 120) : msg;
   }
 
-  private static List<SaveItemDetailBlock> toSaveBlocks(ItemDetailResponse detail) {
+  static List<SaveItemDetailBlock> toSaveBlocks(ItemDetailResponse detail) {
     if (detail == null || detail.detailContent() == null || detail.detailContent().isEmpty()) {
       return List.of();
     }

@@ -1,0 +1,552 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import ElementPlus, { ElMessageBox } from "element-plus";
+import { createPinia, setActivePinia } from "pinia";
+import { KeepAlive, h, type VNode } from "vue";
+import { RouterView, createMemoryHistory, createRouter } from "vue-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  listSyncHistory,
+  listProductSyncTargets,
+  getChangeValues,
+  manuallySyncProduct
+} from "@/api/product/product-update-log";
+import {
+  editSourceProduct,
+  getSourceDetailBlocks,
+  getSourceInventory,
+  getSourceProduct,
+  listSourceProducts,
+  refreshSourceProduct,
+  takeSourceProductOffSale,
+  uploadSourceProductImage
+} from "@/api/product/source-product";
+import { i18n } from "@/locales";
+import { useUserStore } from "@/stores/user";
+import LinksPage from "../index.vue";
+import SourceProductPage from "../SourceProductPage.vue";
+import ProductUpdateLogPage from "../ProductUpdateLogPage.vue";
+
+vi.mock("@/api/product/product-update-log");
+vi.mock("@/api/product/source-product");
+
+const product = {
+  id: "31",
+  productCode: "P000031",
+  shopId: "3",
+  shopName: "来源店",
+  weidianShopId: "321",
+  weidianItemId: "123456",
+  name: "测试母链接",
+  category: null,
+  imageUrl: "https://example.com/original.png",
+  price: "12.00",
+  priceCurrency: "CNY",
+  status: 1 as const,
+  createTime: "2026-12-12T00:00:00Z",
+  salesQuantity: "12",
+  updateTime: null
+};
+
+async function openPage(permissions: string[]) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useUserStore().user = {
+    id: "1",
+    username: "operator",
+    nickname: "运营",
+    email: null,
+    role: "STAFF",
+    postTemplate: "OPERATOR",
+    permissions,
+    dataScope: "ALL",
+    tenantId: "1",
+    tenantName: "默认公司",
+    status: 1,
+    lastLoginTime: null,
+    createTime: "2026-12-12T00:00:00Z"
+  };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/product/links", name: "ProductLinks", component: LinksPage },
+      {
+        path: "/product/links/:id/update-log",
+        name: "ProductLinkUpdateLog",
+        component: ProductUpdateLogPage,
+        props: route => ({ productId: String(route.params.id) })
+      },
+      {
+        path: "/product/links/:id/edit",
+        name: "ProductLinkEdit",
+        component: SourceProductPage,
+        props: route => ({ productId: String(route.params.id), startInEdit: true })
+      },
+      {
+        path: "/product/links/:id",
+        name: "ProductLinkDetail",
+        component: SourceProductPage,
+        props: route => ({
+          productId: String(route.params.id),
+          startInEdit: route.query.edit === "1"
+        })
+      }
+    ]
+  });
+  await router.push("/product/links");
+  const root = {
+    render: () =>
+      h(RouterView, null, {
+        default: ({ Component }: { Component?: VNode }) => h(KeepAlive, null, () => Component)
+      })
+  };
+  const wrapper = mount(root, {
+    attachTo: document.body,
+    global: { plugins: [pinia, ElementPlus, i18n, router] }
+  });
+  await flushPromises();
+  return wrapper;
+}
+
+describe("Link management", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    i18n.global.locale.value = "zh-CN";
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [product],
+      page: 1,
+      size: 20,
+      total: "1"
+    });
+    vi.mocked(getSourceInventory).mockResolvedValue({
+      stock: "5",
+      images: ["https://example.com/source.png"],
+      categoryPath: "服装鞋包 > 服装 > 男装",
+      variants: [{ name: "白色 / M", price: "12.00", stock: 5, code: "SKU-1" }]
+    });
+    vi.mocked(getSourceDetailBlocks).mockResolvedValue([{ text: "测试详情", imageUrl: null }]);
+    vi.mocked(getSourceProduct).mockResolvedValue(product);
+
+    vi.mocked(editSourceProduct).mockResolvedValue(null);
+    vi.mocked(uploadSourceProductImage).mockResolvedValue("https://example.com/new.png");
+    vi.mocked(takeSourceProductOffSale).mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  it("shows a reduced read-only product record", async () => {
+    const page = await openPage(["product:view"]);
+    expect(page.find('[data-test="source-product-edit"]').exists()).toBe(false);
+    await page.get('[data-test="source-product-detail"]').trigger("click");
+    await flushPromises();
+    expect(getSourceProduct).toHaveBeenCalledWith("31");
+    expect(page.text()).toContain("来源店铺");
+    expect(page.text()).toContain("母商品ID");
+    expect(page.text()).not.toContain("关联的有效子链接");
+    page.unmount();
+  });
+
+  it("opens update history and requests a manual pull and sync", async () => {
+    const pageInfo = { total: "1", page: 1, size: 10 };
+    vi.mocked(listSyncHistory).mockResolvedValue({
+      ...pageInfo,
+      items: [
+        {
+          productId: "31",
+          itemId: "123456",
+          title: "测试母链接",
+          revision: "4",
+          source: "WEIDIAN",
+          changedFields: "detail",
+          updateTime: "2026-12-13T06:30:00Z",
+          taskId: "42",
+          taskTime: "2026-12-13T06:30:00Z",
+          triggerType: "DETAIL_CHANGE",
+          status: "completed",
+          failure: null,
+          successCount: 1,
+          failCount: 0,
+          skipCount: 0,
+          totalCount: 1
+        }
+      ]
+    });
+    vi.mocked(getChangeValues).mockResolvedValue(null);
+    vi.mocked(listProductSyncTargets).mockResolvedValue({
+      ...pageInfo,
+      items: [
+        {
+          id: "77",
+          targetType: "COPY",
+          kolName: "测试达人",
+          kolId: "9",
+          kolCode: "K009",
+          shopName: "子店铺",
+          weidianItemId: "5566",
+          status: "success",
+          errorMessage: null,
+          remark: null,
+          finishedAt: "2026-12-13T06:30:01Z"
+        }
+      ]
+    });
+    vi.mocked(refreshSourceProduct).mockResolvedValue(product);
+    vi.mocked(manuallySyncProduct).mockResolvedValue(null);
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-update-log"]').trigger("click");
+    await flushPromises();
+    expect(page.text()).toContain("母链接更新");
+    expect(page.text()).toContain("图文");
+    await page
+      .findAll("button")
+      .find(button => button.text() === "查看明细")
+      ?.trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("测试达人"));
+    expect(listProductSyncTargets).toHaveBeenCalledWith("42", 1, 50, "", "");
+    await page
+      .findAll("button")
+      .find(button => button.text() === "手动拉取更新")
+      ?.trigger("click");
+    await flushPromises();
+    expect(refreshSourceProduct).toHaveBeenCalledWith("31");
+    await page
+      .findAll("button")
+      .find(button => button.text() === "手动同步")
+      ?.trigger("click");
+    await flushPromises();
+    expect(manuallySyncProduct).toHaveBeenCalledWith("31");
+    page.unmount();
+  });
+
+  it("saves the edited title, ordered gallery and SKU price and stock with the current revision", async () => {
+    const originalImages = [
+      "https://example.com/source.png",
+      ...Array.from({ length: 12 }, (_, i) => `https://example.com/image-${i}.png`)
+    ];
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: originalImages,
+      skus: [
+        {
+          id: "5",
+          attrValues: [{ attrTitle: "Color", attrValue: "White" }],
+          price: "12.00",
+          stock: 5,
+          imageUrl: null
+        }
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.text()).toContain("商品编辑");
+    expect(page.text()).toContain("型号/价格");
+    expect(page.text()).toContain("测试详情");
+    expect(page.text()).toContain("服装鞋包 > 服装 > 男装");
+    expect(page.get(".source-gallery img").attributes("src")).toBe(
+      "https://example.com/source.png"
+    );
+    expect(page.get("textarea").attributes("maxlength")).toBe("100");
+    await page.get("textarea").setValue(" 新标题 ");
+    const picker = page.get<HTMLInputElement>('input[type="file"]');
+    const openPicker = vi.spyOn(picker.element, "click");
+    await page.get(".source-gallery__add").trigger("click");
+    expect(openPicker).toHaveBeenCalledOnce();
+    expect(picker.element.multiple).toBe(true);
+    const files = [
+      new File(["image"], "new.png", { type: "image/png" }),
+      new File(["image"], "second.jpg", { type: "image/jpeg" })
+    ];
+    Object.defineProperty(picker.element, "files", {
+      configurable: true,
+      value: [...files, files[0]]
+    });
+    await picker.trigger("change");
+    expect(uploadSourceProductImage).not.toHaveBeenCalled();
+    Object.defineProperty(picker.element, "files", { value: files });
+    await picker.trigger("change");
+    await flushPromises();
+    expect(uploadSourceProductImage).toHaveBeenNthCalledWith(1, "31", files[0]);
+    expect(uploadSourceProductImage).toHaveBeenNthCalledWith(2, "31", files[1]);
+    expect(page.find(".source-gallery .source-gallery__add").exists()).toBe(false);
+    await page.findAll(".source-gallery__remove")[12].trigger("click");
+    expect(page.find(".source-gallery .source-gallery__add").exists()).toBe(true);
+    expect(page.get(".sku-actions").text()).toContain("新增 SKU");
+    const skuTable = page.get(".el-table");
+    await skuTable.get(".el-switch").trigger("click");
+    await page.get(".edit-actions .el-button--primary").trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).not.toHaveBeenCalled();
+    await page.get(".sku-actions button").trigger("click");
+    await skuTable.get('thead input[inputmode="decimal"]').setValue("79.50");
+    await skuTable.get('thead input[inputmode="decimal"]').trigger("change");
+    await skuTable.get('thead input[role="spinbutton"]').setValue("100");
+    await skuTable.get('thead input[role="spinbutton"]').trigger("change");
+    const save = page.findAll("button").find(button => button.text() === "保存");
+    expect(save).toBeDefined();
+    await save?.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).toHaveBeenCalledWith("31", {
+      name: "新标题",
+      category: null,
+      rate: null,
+      images: [
+        ...originalImages.slice(0, -1),
+        "https://example.com/new.png",
+        "https://example.com/new.png"
+      ],
+      price: "79.50",
+      stock: null,
+      skus: [{ id: "5", price: "79.50", stock: 100 }],
+      expectedRevision: "9"
+    });
+    expect(listSourceProducts).toHaveBeenCalledTimes(2);
+    page.unmount();
+  });
+
+  it("groups the model table by colour and orders each group by apparel size", async () => {
+    const variant = (id: string, attributes: Array<[string, string]>) => ({
+      id,
+      attrValues: attributes.map(([attrTitle, attrValue]) => ({ attrTitle, attrValue })),
+      price: "12.00",
+      stock: 5,
+      imageUrl: null
+    });
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      skus: [
+        variant("1", [
+          ["尺码", "L"],
+          ["颜色", "红"]
+        ]),
+        variant("2", [
+          ["尺码", "S"],
+          ["颜色", "红"]
+        ]),
+        variant("3", [
+          ["尺码", "XL"],
+          ["颜色", "蓝"]
+        ]),
+        variant("4", [
+          ["尺码", "XL"],
+          ["颜色", "红"]
+        ]),
+        variant("5", [
+          ["尺码", "M"],
+          ["颜色", "红"]
+        ]),
+        variant("6", [
+          ["尺码", "S"],
+          ["颜色", "蓝"]
+        ]),
+        variant("7", [["尺码", "M"]]),
+        variant("8", [["颜色", "红"]])
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const rows = page
+      .get(".sku-table")
+      .findAll(".el-table__body-wrapper tbody tr")
+      .map(row =>
+        row
+          .findAll(".el-table__cell")
+          .slice(0, 2)
+          .map(cell => cell.text())
+      );
+    expect(rows).toEqual([
+      ["红", "S"],
+      ["红", "M"],
+      ["红", "L"],
+      ["红", "XL"],
+      ["红", "—"],
+      ["蓝", "S"],
+      ["蓝", "XL"],
+      ["—", "M"]
+    ]);
+    page.unmount();
+  });
+
+  it("sends independent product name and item ID and loads the model summary", async () => {
+    const page = await openPage(["product:view"]);
+    const inputs = page.findAll(".link-filters input");
+    await inputs[0].setValue("测试母链接");
+    await inputs[1].setValue("123456");
+    await page.get('[data-test="search"]').trigger("click");
+    await flushPromises();
+    expect(listSourceProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "测试母链接", itemId: "123456", page: 1 })
+    );
+    expect(page.get('[data-test="source-product-variants"]').text()).toContain("共 1 个型号");
+    page.unmount();
+  });
+
+  it("adds a model from existing attribute values and submits attrValues without id", async () => {
+    const sku = (id: string, color: string, size: string) => ({
+      id,
+      attrValues: [
+        { attrTitle: "颜色", attrValue: color },
+        { attrTitle: "尺码", attrValue: size }
+      ],
+      price: "12.00",
+      stock: 5,
+      imageUrl: null
+    });
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [sku("5", "红", "S"), sku("6", "蓝", "M")]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const addButton = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "新增 SKU");
+    await addButton?.trigger("click");
+    await flushPromises();
+    const selects = page.findAllComponents({ name: "ElSelect" });
+    expect(selects).toHaveLength(2);
+    expect(
+      selects[0].findAllComponents({ name: "ElOption" }).map(option => option.props("label"))
+    ).toEqual(["红", "蓝"]);
+    expect(
+      selects[1].findAllComponents({ name: "ElOption" }).map(option => option.props("value"))
+    ).toEqual(["S", "M"]);
+    selects[0].vm.$emit("update:modelValue", "蓝");
+    selects[1].vm.$emit("update:modelValue", "S");
+    await flushPromises();
+    const confirm = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "确定");
+    await confirm?.trigger("click");
+    await flushPromises();
+    const save = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "保存");
+    await save?.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).toHaveBeenCalledWith(
+      "31",
+      expect.objectContaining({
+        skus: [
+          { id: "5", price: "12.00", stock: 5 },
+          { id: "6", price: "12.00", stock: 5 },
+          {
+            attrValues: [
+              { attrTitle: "颜色", attrValue: "蓝" },
+              { attrTitle: "尺码", attrValue: "S" }
+            ],
+            price: "12.00",
+            stock: 0
+          }
+        ]
+      })
+    );
+    page.unmount();
+  });
+
+  it("deletes a model and omits it from the payload and disables deleting the last row", async () => {
+    vi.spyOn(ElMessageBox, "confirm").mockResolvedValue("confirm" as never);
+    const sku = (id: string, color: string, size: string) => ({
+      id,
+      attrValues: [
+        { attrTitle: "颜色", attrValue: color },
+        { attrTitle: "尺码", attrValue: size }
+      ],
+      price: "12.00",
+      stock: 5,
+      imageUrl: null
+    });
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [sku("5", "红", "S"), sku("6", "蓝", "M")]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const deleteButtons = () =>
+      page.findAllComponents({ name: "ElButton" }).filter(button => button.text() === "删除型号");
+    expect(deleteButtons()).toHaveLength(2);
+    await deleteButtons()[0].trigger("click");
+    await flushPromises();
+    expect(deleteButtons()).toHaveLength(1);
+    expect(deleteButtons()[0].attributes("disabled")).toBeDefined();
+    const save = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "保存");
+    await save?.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).toHaveBeenCalledWith(
+      "31",
+      expect.objectContaining({ skus: [{ id: "6", price: "12.00", stock: 5 }] })
+    );
+    page.unmount();
+  });
+
+  it("still blocks saving when a model image is changed", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [
+        {
+          id: "5",
+          attrValues: [{ attrTitle: "颜色", attrValue: "红" }],
+          price: "12.00",
+          stock: 5,
+          imageUrl: null
+        }
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    await page.get(".sku-image-add").trigger("click");
+    const picker = page.findAll('input[type="file"]')[1];
+    Object.defineProperty(picker.element, "files", {
+      configurable: true,
+      value: [new File(["image"], "sku.png", { type: "image/png" })]
+    });
+    await picker.trigger("change");
+    await vi.waitFor(() => expect(page.find(".sku-image-tile img").exists()).toBe(true));
+    const save = page
+      .findAllComponents({ name: "ElButton" })
+      .find(button => button.text() === "保存");
+    await save?.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
+  it("confirms off-sale and hides manual deletion", async () => {
+    const confirm = vi
+      .spyOn(ElMessageBox, "confirm")
+      .mockRejectedValueOnce("cancel")
+      .mockResolvedValue("confirm" as never);
+    const page = await openPage(["product:view", "product:edit", "product:status"]);
+    await page.get('[data-test="source-product-off-sale"]').trigger("click");
+    await flushPromises();
+    expect(takeSourceProductOffSale).not.toHaveBeenCalled();
+    await page.get('[data-test="source-product-off-sale"]').trigger("click");
+    await flushPromises();
+    expect(takeSourceProductOffSale).toHaveBeenCalledWith("31");
+    expect(page.find('[data-test="source-product-delete"]').exists()).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    page.unmount();
+  });
+});

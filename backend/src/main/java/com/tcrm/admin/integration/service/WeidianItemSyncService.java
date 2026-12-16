@@ -48,7 +48,10 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Weidian-backed {@link WeidianItemSyncApi} (task 166 / ADR-041 §4). One Weidian call per public
@@ -78,10 +81,15 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   static final String ATTR_LIST_MISSING = "微店商品缺少 attrList，无法更新型号";
 
   /** The attribute value of a new SKU is not defined on the target item, so no id exists. */
-  static final String ATTRIBUTE_MISSING = "目标商品没有该型号属性：";
+  static final String ATTRIBUTE_MISSING = "微店商品缺少属性值 ";
+
+  /** Weidian reports this when a delete names a SKU that is already gone. */
+  static final int SKU_ALREADY_DELETED = 20070;
 
   private static final int STATUS_ON_SALE = 1;
   private static final int STATUS_OFF_SALE = 2;
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final WeidianBusinessApi weidian;
   private final ShopAccessApi shops;
@@ -92,7 +100,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   @Override
-  public Optional<RemoteItem> probe(long shopId, String weidianItemId) {
+  public Optional<RemoteItem> probe(long shopId, String weidianItemId, String knownAttrListJson) {
     ItemResponse item;
     try {
       item = weidian.itemForSync(shopId, new ItemRequest(weidianItemId, null, null));
@@ -107,23 +115,85 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     }
     JsonNode raw = item.raw();
     boolean sellerConfirmed = sellerConfirmed(shopId, item.sellerId());
+    // Log the fields actually returned by Weidian, before a known attrList is merged in.
     logRead(shopId, item.itemId(), sellerConfirmed, raw);
+    JsonNode effectiveRaw = withKnownAttrList(raw, knownAttrListJson);
     return Optional.of(
         new RemoteItem(
             shopId,
             item.itemId(),
             item.itemName(),
             item.price(),
-            imageUrls(raw),
-            onSale(raw),
+            imageUrls(effectiveRaw),
+            onSale(effectiveRaw),
             item.stock(),
-            remoteSkus(raw),
+            remoteSkus(effectiveRaw),
             sellerConfirmed,
-            new CarryOver(raw)));
+            new CarryOver(effectiveRaw),
+            attrListJson(effectiveRaw)));
   }
 
   @Override
   public void update(RemoteItem current, ItemValues values) {
+    update(current, values, null);
+  }
+
+  @Override
+  public Optional<List<DetailContent>> readDetail(RemoteItem current) {
+    requireOwned(current);
+    var response =
+        weidian.itemDetail(
+            current.shopId(),
+            new WeidianBusinessApi.ItemDetailRequest(itemIdNumber(current.itemId())));
+    if (response == null
+        || response.detailContent() == null
+        || response.detailContent().stream()
+            .anyMatch(block -> block == null || block.type() == null)) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        WeidianItemCopyService.toSaveBlocks(response).stream()
+            .map(
+                block ->
+                    new DetailContent(
+                        block.type(),
+                        block.url(),
+                        block.videoType(),
+                        block.text(),
+                        block.faceUrl(),
+                        block.position()))
+            .sorted(java.util.Comparator.comparing(DetailContent::position))
+            .toList());
+  }
+
+  @Override
+  public void updateWithDetail(RemoteItem current, ItemValues values, List<DetailContent> detail) {
+    requireOwned(current);
+    var blocks =
+        detail.stream()
+            .map(
+                block ->
+                    new WeidianBusinessApi.SaveItemDetailBlock(
+                        block.type(),
+                        block.url(),
+                        block.videoType(),
+                        block.text(),
+                        block.faceUrl(),
+                        block.position()))
+            .toList();
+    var result =
+        weidian.saveItemDetail(
+            current.shopId(), new WeidianBusinessApi.SaveItemDetailRequest(blocks));
+    if (result == null
+        || result.temporaryDetailId() == null
+        || result.temporaryDetailId().isBlank()) {
+      throw new BusinessException(
+          ErrorCode.WEIDIAN_API_FAILED, "Weidian did not return a temporary detail ID", null);
+    }
+    update(current, values, result.temporaryDetailId());
+  }
+
+  private void update(RemoteItem current, ItemValues values, String detailId) {
     Objects.requireNonNull(values, "values");
     if (values.name() == null || values.name().isBlank()) {
       throw new IllegalArgumentException("item name is required");
@@ -163,7 +233,8 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
             flag(raw, "tempAttr", "changeTempAttr"),
             nullable(attributes(raw)),
             skus.isEmpty() ? null : skus,
-            shopProperties(raw)));
+            shopProperties(raw),
+            detailId));
   }
 
   @Override
@@ -250,9 +321,15 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     if (skuId == null) {
       throw new IllegalArgumentException("skuId is required");
     }
-    weidian.deleteItemSku(
-        shopId,
-        new DeleteItemSkuRequest(requireItemId(weidianItemId), List.of(Long.toString(skuId))));
+    try {
+      weidian.deleteItemSku(
+          shopId,
+          new DeleteItemSkuRequest(requireItemId(weidianItemId), List.of(Long.toString(skuId))));
+    } catch (WeidianApiException e) {
+      if (e.statusCode() != SKU_ALREADY_DELETED) {
+        throw e;
+      }
+    }
   }
 
   /** True only when both ids are known and equal (task 137), same rule as the copy probe. */
@@ -639,6 +716,55 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
         sellerConfirmed,
         fields,
         skus);
+  }
+
+  /**
+   * Weidian can omit {@code attrList} from {@code item.get} after a successful {@code sku.delete}
+   * (observed 2026-12-15; it returns again after the next {@code sku.add}). When the response lacks
+   * a usable attrList, inject the previously known array into a copy of the raw JSON before
+   * parsing, so SKU attribute ids and {@code addSku} keep using the same ids. A real attrList in
+   * the response always wins.
+   */
+  private static JsonNode withKnownAttrList(JsonNode raw, String knownAttrListJson) {
+    // Only a response that still lists models needs the ids named. An item without a model list is
+    // not "attributes disappeared": injecting there could send attributes back on an update.
+    if (raw == null
+        || !raw.isObject()
+        || hasAttrList(raw)
+        || !hasModels(raw)
+        || knownAttrListJson == null
+        || knownAttrListJson.isBlank()) {
+      return raw;
+    }
+    try {
+      JsonNode known = JSON.readTree(knownAttrListJson);
+      if (known == null || !known.isArray() || known.size() == 0) {
+        return raw;
+      }
+      ObjectNode copy = ((ObjectNode) raw).deepCopy();
+      copy.set("attrList", known);
+      return copy;
+    } catch (JacksonException e) {
+      return raw;
+    }
+  }
+
+  private static boolean hasModels(JsonNode raw) {
+    JsonNode skus = raw == null ? null : raw.get("skus");
+    return skus != null && skus.isArray() && skus.size() > 0;
+  }
+
+  private static boolean hasAttrList(JsonNode raw) {
+    JsonNode attrList = raw == null ? null : raw.get("attrList");
+    return attrList != null && attrList.isArray() && attrList.size() > 0;
+  }
+
+  private static String attrListJson(JsonNode raw) {
+    JsonNode attrList = raw == null ? null : raw.get("attrList");
+    if (attrList == null || !attrList.isArray() || attrList.size() == 0) {
+      return null;
+    }
+    return JSON.writeValueAsString(attrList);
   }
 
   /** Hides the raw Weidian result from {@code product}; see {@link WeidianItemCarryOver}. */

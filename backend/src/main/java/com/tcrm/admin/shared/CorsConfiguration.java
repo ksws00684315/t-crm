@@ -43,7 +43,7 @@ public class CorsConfiguration implements WebMvcConfigurer {
       registry
           .addMapping("/admin-api/**")
           .allowedOrigins(origins)
-          .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+          .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
           .allowedHeaders("Content-Type", "X-Admin-Token", "X-Company-Id")
           .exposedHeaders("X-Trace-Id");
     }

@@ -7,6 +7,8 @@ package com.tcrm.admin.product.api;
  * vdian.item.update}, so the raw JSON stays inside the {@code integration} module. Callers pass the
  * instance received in {@link WeidianItemSyncApi.RemoteItem#carryOver()} back to {@link
  * WeidianItemSyncApi#update} or {@link WeidianItemSyncApi#addSku}; it has no readable members and
- * must never be constructed or inspected outside {@code integration}.
+ * must never be constructed or inspected outside {@code integration}. The separately exposed {@code
+ * attrList} JSON on {@link WeidianItemSyncApi.RemoteItem} is the task-180 baseline carry-over and
+ * contains only that array.
  */
 public interface WeidianItemCarryOver {}

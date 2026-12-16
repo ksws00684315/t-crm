@@ -158,19 +158,20 @@ public class WeidianBusinessApiParser {
     JsonNode result = innerResult(raw, "detail_content");
     JsonNode blocks = result.get("detail_content");
     List<WeidianBusinessApi.ItemDetailResponseBlock> details = new ArrayList<>();
-    if (blocks != null && blocks.isArray()) {
-      blocks.forEach(
-          block ->
-              details.add(
-                  new WeidianBusinessApi.ItemDetailResponseBlock(
-                      integer(block, "type"),
-                      text(block, "url"),
-                      text(block, "text"),
-                      integer(block, "pos"),
-                      text(block, "faceurl"),
-                      text(block, "video_type"),
-                      block)));
+    if (blocks == null || !blocks.isArray()) {
+      return new WeidianBusinessApi.ItemDetailResponse(null, raw);
     }
+    blocks.forEach(
+        block ->
+            details.add(
+                new WeidianBusinessApi.ItemDetailResponseBlock(
+                    integer(block, "type"),
+                    text(block, "url"),
+                    text(block, "text"),
+                    integer(block, "pos"),
+                    text(block, "faceurl"),
+                    text(block, "video_type"),
+                    block)));
     return new WeidianBusinessApi.ItemDetailResponse(details, raw);
   }
 

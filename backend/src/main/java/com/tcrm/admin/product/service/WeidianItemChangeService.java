@@ -3,6 +3,7 @@ package com.tcrm.admin.product.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.tcrm.admin.product.api.WeidianItemChangeApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
@@ -14,6 +15,7 @@ import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.product.model.WeidianChangeInboxRow;
 import com.tcrm.admin.shared.TenantScope;
+import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,6 +47,7 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
   private final WeidianItemSyncApi weidian;
   private final ProductSyncTasks book;
   private final ProductSyncService sync;
+  private final ProductService productService;
 
   public WeidianItemChangeService(
       WeidianChangeInboxMapper inboxes,
@@ -54,7 +57,8 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
       ShopService shops,
       WeidianItemSyncApi weidian,
       ProductSyncService sync,
-      ProductSyncTasks book) {
+      ProductSyncTasks book,
+      ProductService productService) {
     this.inboxes = inboxes;
     this.products = products;
     this.kolItems = kolItems;
@@ -63,6 +67,7 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
     this.weidian = weidian;
     this.sync = sync;
     this.book = book;
+    this.productService = productService;
   }
 
   @Override
@@ -76,8 +81,8 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
       // The row was cleaned up or belongs to another company; nothing to write back.
       return ChangeResult.ignored(UNKNOWN_ITEM);
     }
-    if (!Integer.valueOf(CHANGE_EDIT).equals(row.getChangeType())) {
-      // Addition and deletion are not synchronised (ADR-041 §5 step 2); neither is any other type.
+    boolean deletion = Integer.valueOf(CHANGE_DELETE).equals(row.getChangeType());
+    if (!deletion && !Integer.valueOf(CHANGE_EDIT).equals(row.getChangeType())) {
       return ChangeResult.ignored(NOT_SUPPORTED_TYPE);
     }
     if (row.getItemId() == null || row.getItemId().isBlank()) {
@@ -98,6 +103,18 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
       KolItemDO copy = kolItems.findCurrentByShopItem(shop.getId(), row.getItemId());
       return ChangeResult.ignored(copy == null ? UNKNOWN_ITEM : COPY_EDITED);
     }
+    if (deletion) {
+      try {
+        // A push alone does not establish that the remote item was deleted.
+        if (weidian.probe(product.getShopId(), product.getWeidianItemId()).isPresent()) {
+          return ChangeResult.ignored(NO_RELEVANT_CHANGE);
+        }
+        productService.deleteFromWeidian(product);
+        return ChangeResult.done(null);
+      } catch (RuntimeException e) {
+        return ChangeResult.failed(ProductSyncWorker.message(e));
+      }
+    }
     ProductSyncStateDO state =
         states.selectOne(
             new LambdaQueryWrapper<ProductSyncStateDO>()
@@ -115,21 +132,26 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
       return ChangeResult.ignored(NO_RELEVANT_CHANGE);
     }
     RemoteItem remote;
+    List<DetailContent> detail;
     try {
+      String knownAttrList = ProductSyncSnapshots.knownAttrList(state.getRemoteSnapshot());
       remote =
-          weidian
-              .probe(product.getShopId(), product.getWeidianItemId())
+          (knownAttrList == null
+                  ? weidian.probe(product.getShopId(), product.getWeidianItemId())
+                  : weidian.probe(product.getShopId(), product.getWeidianItemId(), knownAttrList))
               .filter(RemoteItem::sellerConfirmed)
               .orElseThrow(() -> new IllegalStateException("微店中找不到该商品"));
+      detail = weidian.readDetail(remote).orElse(null);
     } catch (RuntimeException e) {
       return ChangeResult.failed(ProductSyncWorker.message(e));
     }
-    if (ProductSyncSnapshots.matchesBaselineIgnoringStock(state.getRemoteSnapshot(), remote)) {
+    if (ProductSyncSnapshots.matchesBaselineIgnoringStock(state.getRemoteSnapshot(), remote)
+        && !ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail)) {
       return ChangeResult.ignored(NO_RELEVANT_CHANGE);
     }
     ProductSyncService.ApplyChangeResult applied;
     try {
-      applied = sync.applyRemoteChange(product, remote);
+      applied = sync.applyRemoteChange(product, remote, detail);
     } catch (RuntimeException e) {
       LOG.warn(
           "Weidian change for product {} failed: {}",

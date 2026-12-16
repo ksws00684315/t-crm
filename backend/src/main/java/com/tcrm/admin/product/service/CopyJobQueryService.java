@@ -103,16 +103,18 @@ public class CopyJobQueryService {
   }
 
   public PageResult<CopyJobItemDTO> items(long jobId, int page, int size) {
-    return items(jobId, page, size, null);
+    return items(jobId, page, size, null, null);
   }
 
-  public PageResult<CopyJobItemDTO> items(long jobId, int page, int size, Boolean statusAscending) {
+  public PageResult<CopyJobItemDTO> items(
+      long jobId, int page, int size, String status, Boolean statusAscending) {
     CopyJobDO job = requireVisible(jobId);
     var result =
         items.selectPage(
             new Page<>(page, size),
             new LambdaQueryWrapper<CopyJobItemDO>()
                 .eq(CopyJobItemDO::getJobId, job.getId())
+                .eq(status != null, CopyJobItemDO::getStatus, status)
                 .orderBy(
                     statusAscending != null,
                     Boolean.TRUE.equals(statusAscending),

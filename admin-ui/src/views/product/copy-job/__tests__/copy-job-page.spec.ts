@@ -254,6 +254,31 @@ describe("Copy job page", () => {
       size: 20,
       statusOrder: "ASCENDING"
     });
+    const buttons = document.body.querySelectorAll<HTMLElement>(
+      ".copy-job__filters .el-radio-button"
+    );
+    expect(Array.from(buttons, button => button.textContent?.trim())).toEqual([
+      "全部",
+      "仅看失败",
+      "仅看成功",
+      "仅看跳过"
+    ]);
+    for (const [index, status] of [
+      [1, "failed"],
+      [2, "success"],
+      [3, "skipped"],
+      [0, ""],
+      [1, "failed"]
+    ] as const) {
+      buttons[index].click();
+      await flushPromises();
+      expect(copyJobApi.listCopyJobItems).toHaveBeenLastCalledWith("11", {
+        page: 1,
+        size: 20,
+        statusOrder: "ASCENDING",
+        ...(status ? { status } : {})
+      });
+    }
     (document.body.querySelector(".el-dialog__headerbtn") as HTMLElement).click();
     await nextTick();
     await wrapper.get(".el-table__body [data-test='view-items']").trigger("click");

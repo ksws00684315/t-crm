@@ -90,7 +90,8 @@ class WeidianItemSyncHttpTest {
                 List.of(
                     new UpdateItemSku(
                         9001L, new BigDecimal("77.00"), 9, List.of(101L), null, null, null)),
-                List.of(new ShopProperty(7L, List.of(new ShopPropertyValue(70L, 1))))));
+                List.of(new ShopProperty(7L, List.of(new ShopPropertyValue(70L, 1)))),
+                null));
 
     FakeWeidian.Call call = fake.calls().getFirst();
     assertThat(call.method()).isEqualTo("vdian.item.update");
@@ -220,6 +221,7 @@ class WeidianItemSyncHttpTest {
                         null,
                         List.of(new ItemImage("", "https://img.example/c.jpg")),
                         List.of(4),
+                        null,
                         null,
                         null,
                         null,

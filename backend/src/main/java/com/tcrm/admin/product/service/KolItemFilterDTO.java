@@ -10,9 +10,10 @@ public record KolItemFilterDTO(
     int size,
     String sourceItemId,
     String targetItemId,
-    String productKeyword) {
+    String productKeyword,
+    Long sourceProductId) {
   public KolItemFilterDTO(
       String linkCode, String kolKeyword, Long shopId, String status, int page, int size) {
-    this(linkCode, kolKeyword, shopId, status, page, size, null, null, null);
+    this(linkCode, kolKeyword, shopId, status, page, size, null, null, null, null);
   }
 }

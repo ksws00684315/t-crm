@@ -14,9 +14,11 @@ import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncTaskDO;
 import com.tcrm.admin.product.model.ProductSyncTaskItemDO;
 import com.tcrm.admin.product.model.ShopDO;
+import com.tcrm.admin.product.model.SyncHistoryRow;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -61,6 +63,14 @@ public class ProductSyncQueryService {
     this.kols = kols;
   }
 
+  public PageResult<SyncHistoryRow> history(
+      int page, int size, String parent, String child, String source, String field) {
+    var paging = new Page<SyncHistoryRow>(page, size);
+    paging.setOptimizeCountSql(false);
+    var result = tasks.history(paging, parent, child, source, field);
+    return new PageResult<>(result.getRecords(), result.getTotal(), page, size);
+  }
+
   /** Task history of one source product, newest first. */
   public PageResult<SyncTaskView> tasks(Long productId, int page, int size) {
     if (products.selectById(productId) == null) {
@@ -80,6 +90,70 @@ public class ProductSyncQueryService {
         size);
   }
 
+  public PageResult<SyncTaskView> childTasks(Long productId, int page, int size) {
+    var history = tasks(productId, page, size);
+    if (history.items().isEmpty()) {
+      return history;
+    }
+    var counts =
+        items.countCopies(history.items().stream().map(SyncTaskView::id).toList()).stream()
+            .collect(
+                java.util.stream.Collectors.toMap(
+                    ProductSyncTaskItemMapper.CopyCounts::taskId, count -> count));
+    return history.map(
+        task -> {
+          var count =
+              counts.getOrDefault(
+                  task.id(), new ProductSyncTaskItemMapper.CopyCounts(task.id(), 0, 0, 0, 0));
+          return new SyncTaskView(
+              task.id(),
+              task.productId(),
+              task.triggerType(),
+              task.basedOnRevision(),
+              task.status(),
+              count.total(),
+              count.success(),
+              count.failed(),
+              count.skipped(),
+              task.createTime(),
+              task.startedAt(),
+              task.finishedAt(),
+              task.errorMessage());
+        });
+  }
+
+  public PageResult<ProductUpdateView> updates(Long productId, int page, int size) {
+    if (products.selectById(productId) == null) {
+      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+    }
+    var result = tasks.updates(new Page<>(page, size), productId);
+    return new PageResult<>(
+        result.getRecords().stream()
+            .map(
+                row ->
+                    new ProductUpdateView(
+                        row.revision(),
+                        row.origin(),
+                        List.of(row.changedFields().split(",")),
+                        row.updateTime()))
+            .toList(),
+        result.getTotal(),
+        page,
+        size);
+  }
+
+  /** One source-product update row without exposing the mapper record to controllers. */
+  public record ProductUpdateView(
+      Long revision, String origin, List<String> changedFields, Instant updateTime) {}
+
+  public JsonNode changeValues(Long productId, Long revision) {
+    if (products.selectById(productId) == null) {
+      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+    }
+    String values = tasks.changeValues(productId, revision);
+    return values == null ? null : JSON.readTree(values);
+  }
+
   /** Task detail; a conflict task carries the system/Weidian comparison. */
   public SyncTaskView.Detail task(Long taskId) {
     ProductSyncTaskDO task = require(taskId);
@@ -88,6 +162,11 @@ public class ProductSyncQueryService {
 
   /** Details of one task, optionally filtered by status, source first. */
   public PageResult<SyncTaskItemView> items(Long taskId, String status, int page, int size) {
+    return items(taskId, status, null, null, page, size);
+  }
+
+  public PageResult<SyncTaskItemView> items(
+      Long taskId, String status, String targetType, String itemId, int page, int size) {
     require(taskId);
     var result =
         items.selectPage(
@@ -95,12 +174,14 @@ public class ProductSyncQueryService {
             new LambdaQueryWrapper<ProductSyncTaskItemDO>()
                 .eq(ProductSyncTaskItemDO::getTaskId, taskId)
                 .eq(status != null, ProductSyncTaskItemDO::getStatus, status)
+                .like(itemId != null, ProductSyncTaskItemDO::getWeidianItemId, itemId)
+                .eq(targetType != null, ProductSyncTaskItemDO::getTargetType, targetType)
                 .orderByAsc(ProductSyncTaskItemDO::getId));
     List<ProductSyncTaskItemDO> rows = result.getRecords();
-    Map<Long, String> kolCodes = kolCodes(rows);
+    Map<Long, KolRefDTO> creators = creators(rows);
     Map<Long, ShopDO> shopRows = shops(rows);
     return new PageResult<>(
-        rows.stream().map(row -> item(row, kolCodes, shopRows)).toList(),
+        rows.stream().map(row -> item(row, creators, shopRows)).toList(),
         result.getTotal(),
         page,
         size);
@@ -219,18 +300,18 @@ public class ProductSyncQueryService {
     return JSON.readValue(node.toString(), ATTR_VALUES);
   }
 
-  private Map<Long, String> kolCodes(List<ProductSyncTaskItemDO> rows) {
+  private Map<Long, KolRefDTO> creators(List<ProductSyncTaskItemDO> rows) {
     Set<Long> wanted = new HashSet<>();
     rows.stream()
         .map(ProductSyncTaskItemDO::getKolId)
         .filter(id -> id != null)
         .forEach(wanted::add);
-    Map<Long, String> codes = new HashMap<>();
+    Map<Long, KolRefDTO> codes = new HashMap<>();
     if (wanted.isEmpty()) {
       return codes;
     }
     for (KolRefDTO kol : kols.listByIds(wanted)) {
-      codes.put(kol.id(), kol.kolCode());
+      codes.put(kol.id(), kol);
     }
     return codes;
   }
@@ -253,13 +334,15 @@ public class ProductSyncQueryService {
   }
 
   private static SyncTaskItemView item(
-      ProductSyncTaskItemDO row, Map<Long, String> kolCodes, Map<Long, ShopDO> shops) {
+      ProductSyncTaskItemDO row, Map<Long, KolRefDTO> creators, Map<Long, ShopDO> shops) {
     ShopDO shop = shops.get(row.getShopId());
+    KolRefDTO creator = creators.get(row.getKolId());
     return new SyncTaskItemView(
         row.getId(),
         row.getTargetType(),
         row.getKolId(),
-        kolCodes.get(row.getKolId()),
+        creator == null ? null : creator.kolCode(),
+        creator == null ? null : creator.name(),
         row.getShopId(),
         shop == null ? null : shop.getShopName(),
         row.getWeidianItemId(),

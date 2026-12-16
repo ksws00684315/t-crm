@@ -1,5 +1,6 @@
 package com.tcrm.admin.product.service;
 
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
@@ -28,11 +29,26 @@ final class ProductSyncSnapshots {
   static final String STOCK = "stock";
   static final String STATUS = "status";
   static final String SKUS = "skus";
+  static final String ATTR_LIST = "attrList";
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final TypeReference<List<String>> IMAGE_LIST = new TypeReference<>() {};
 
   private ProductSyncSnapshots() {}
+
+  private static final TypeReference<List<DetailContent>> DETAIL_LIST = new TypeReference<>() {};
+
+  static List<DetailContent> detail(String value) {
+    return value == null ? null : JSON.readValue(value, DETAIL_LIST);
+  }
+
+  static String detailSnapshot(List<DetailContent> blocks) {
+    return JSON.writeValueAsString(blocks);
+  }
+
+  static boolean detailChanged(String previous, List<DetailContent> blocks) {
+    return blocks != null && !blocks.equals(detail(previous));
+  }
 
   /** One synchronised model inside the baseline; {@code attrKey} is the matching key (§5.2). */
   record SkuSnapshot(
@@ -172,7 +188,40 @@ final class ProductSyncSnapshots {
     if (skus != null) {
       snapshot.put(SKUS, skus);
     }
+    JsonNode attrList = attrList(remote.attrListJson());
+    if (attrList != null) {
+      snapshot.put(ATTR_LIST, attrList);
+    }
     return JSON.writeValueAsString(snapshot);
+  }
+
+  /** Raw {@code attrList} array of the last read, or null when unavailable/invalid. */
+  private static JsonNode attrList(String attrListJson) {
+    if (attrListJson == null || attrListJson.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode node = JSON.readTree(attrListJson);
+      return node != null && node.isArray() && node.size() > 0 ? node : null;
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  /** Known {@code attrList} JSON from a stored baseline, or null for old/empty snapshots. */
+  static String knownAttrList(String baselineJson) {
+    if (baselineJson == null || baselineJson.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode baseline = JSON.readTree(baselineJson);
+      JsonNode node = baseline == null ? null : baseline.get(ATTR_LIST);
+      return node != null && node.isArray() && node.size() > 0
+          ? JSON.writeValueAsString(node)
+          : null;
+    } catch (RuntimeException e) {
+      return null;
+    }
   }
 
   /**
@@ -248,6 +297,31 @@ final class ProductSyncSnapshots {
       }
     }
     return true;
+  }
+
+  static List<String> changedFields(String previousJson, RemoteItem remote, boolean ignoreStock) {
+    if (previousJson == null) {
+      return List.of();
+    }
+    JsonNode previous = JSON.readTree(previousJson);
+    JsonNode current = JSON.readTree(of(remote, List.of()));
+    List<String> fields = new ArrayList<>();
+    for (String key : List.of(NAME, IMAGES, PRICE, STOCK, STATUS, SKUS)) {
+      if ((ignoreStock && STOCK.equals(key))
+          || !previous.hasNonNull(key)
+          || !current.hasNonNull(key)) {
+        continue;
+      }
+      if (SKUS.equals(key)) {
+        if (complete(remote.skus())
+            && !sameSkus(previous.get(SKUS), skuSnapshots(remote.skus(), List.of()), ignoreStock)) {
+          fields.add(key);
+        }
+      } else if (!previous.get(key).equals(current.get(key))) {
+        fields.add(key);
+      }
+    }
+    return fields;
   }
 
   /**

@@ -35,4 +35,5 @@ public record ProductDTO(
     String lastError,
     List<ProductSkuDTO> skus,
     Instant createTime,
-    Instant updateTime) {}
+    Instant updateTime,
+    Long salesQuantity) {}

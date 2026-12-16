@@ -19,8 +19,10 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.tcrm.admin.integration.service.WeidianApiException;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi;
+import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
@@ -164,6 +166,34 @@ class ProductSyncWorkerTest {
     verify(tasks, never()).listDueIds(any(), anyInt());
     verify(tasks, never()).listUnfinishedIds(anyInt());
     verify(tenants, never()).enabledTenantIds();
+  }
+
+  @Test
+  void pushesOnlyDetailAndKeepsTargetProductFields() {
+    var task = task(false);
+    task.setTriggerType(ProductSyncTasks.DETAIL_CHANGE);
+    when(tasks.selectById(TASK_ID)).thenReturn(task);
+    var state = state();
+    var detail = List.of(new DetailContent(1, null, null, "new detail", null, 1));
+    state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
+    when(states.selectOne(any())).thenReturn(state);
+    RemoteItem target = remote("Target name");
+    when(weidian.probe(eq(4L), eq("7001"))).thenReturn(Optional.of(target));
+    when(weidian.readDetail(target)).thenReturn(Optional.of(List.of()));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian)
+        .updateWithDetail(
+            target,
+            new ItemValues(
+                target.name(), target.images(), target.price(), target.onSale(), List.of()),
+            detail);
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+    verify(weidian, never()).update(any(), any());
   }
 
   @Test
@@ -528,7 +558,7 @@ class ProductSyncWorkerTest {
                     List.of(remoteSku(8001L, List.of(101L), List.of(attr("颜色", "红色")))))));
     org.mockito.Mockito.doThrow(
             new com.tcrm.admin.shared.BusinessException(
-                com.tcrm.admin.shared.ErrorCode.WEIDIAN_API_FAILED, "目标商品没有该型号属性：颜色=蓝色"))
+                com.tcrm.admin.shared.ErrorCode.WEIDIAN_API_FAILED, "微店商品缺少属性值 颜色=蓝色", null))
         .when(weidian)
         .addSku(any(RemoteItem.class), any(SkuAddition.class));
     when(items.listByTask(TASK_ID))
@@ -543,7 +573,7 @@ class ProductSyncWorkerTest {
                 .filter(String.class::isInstance)
                 .map(String.class::cast)
                 .toList())
-        .anySatisfy(text -> assertThat(text).contains(ProductSyncWorker.SKU_STRUCTURE_UNSUPPORTED));
+        .anySatisfy(text -> assertThat(text).contains("微店商品缺少属性值 颜色=蓝色"));
     assertThat(taskUpdateValues())
         .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_PARTIAL_FAILED));
   }
@@ -565,6 +595,369 @@ class ProductSyncWorkerTest {
     verify(weidian, never()).update(any(RemoteItem.class), any());
     assertThat(taskUpdateValues())
         .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_CONFLICT));
+  }
+
+  @Test
+  void shouldAddAndDeleteSourceModels_usingTheSourceAttributeIds() {
+    when(skus.selectList(any()))
+        .thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2), skuRow(12L, "颜色:蓝色", "7.50", 0)));
+    RemoteItem before =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            List.of(
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
+                remoteSku(9002L, List.of(103L), List.of(attr("颜色", "绿色")))));
+    RemoteItem after =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            List.of(
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
+                remoteSku(9002L, List.of(103L), List.of(attr("颜色", "绿色"))),
+                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")))));
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(before), Optional.of(after));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<SkuAddition> addition = ArgumentCaptor.forClass(SkuAddition.class);
+    verify(weidian).addSku(any(RemoteItem.class), addition.capture());
+    assertThat(addition.getValue().attributes()).containsExactly(new ItemAttribute("颜色", "蓝色"));
+    assertThat(addition.getValue().price()).isEqualByComparingTo("7.50");
+    assertThat(addition.getValue().stock()).isZero();
+    verify(weidian).deleteSku(SHOP_ID, "9001", 9002L);
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus())
+        .containsExactly(new SkuValue(9001L, new BigDecimal("9.00"), 2));
+  }
+
+  @Test
+  void shouldFailTheSourceDetail_whenTheTargetLacksAnAttributeValue() {
+    when(skus.selectList(any()))
+        .thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2), skuRow(12L, "颜色:蓝色", "7.50", 0)));
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(
+            Optional.of(
+                remoteWithSkus(
+                    SHOP_ID,
+                    "9001",
+                    List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")))))));
+    org.mockito.Mockito.doThrow(
+            new com.tcrm.admin.shared.BusinessException(
+                com.tcrm.admin.shared.ErrorCode.WEIDIAN_API_FAILED, "微店商品缺少属性值 颜色=蓝色", null))
+        .when(weidian)
+        .addSku(any(RemoteItem.class), any(SkuAddition.class));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(
+                                    text ->
+                                        assertThat((String) text).contains("微店商品缺少属性值 颜色=蓝色"))));
+    verify(weidian, never()).deleteSku(anyLong(), anyString(), any());
+  }
+
+  @Test
+  void shouldRefreshTheSourceBaselineBeforeARetry_andNotAddTheSameModelTwice() {
+    when(skus.selectList(any()))
+        .thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2), skuRow(12L, "颜色:蓝色", "7.50", 0)));
+    RemoteItem before =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            List.of(
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
+                remoteSku(9002L, List.of(103L), List.of(attr("颜色", "绿色")))));
+    RemoteItem after =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            List.of(
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
+                remoteSku(9002L, List.of(103L), List.of(attr("颜色", "绿色"))),
+                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")))));
+    ProductSyncStateDO stateBefore = state();
+    stateBefore.setRemoteSnapshot(ProductSyncSnapshots.of(before, List.of()));
+    ProductSyncStateDO stateAfter = state();
+    stateAfter.setRemoteSnapshot(ProductSyncSnapshots.of(after, List.of()));
+    when(states.selectOne(any())).thenReturn(stateBefore, stateAfter);
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(
+            Optional.of(before), Optional.of(after), Optional.of(after), Optional.of(after));
+    when(weidian.retryable(any())).thenReturn(true);
+    org.mockito.Mockito.doThrow(new WeidianApiException(10004, "busy", true))
+        .doNothing()
+        .when(weidian)
+        .deleteSku(eq(SHOP_ID), eq("9001"), eq(9002L));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, times(1)).addSku(any(RemoteItem.class), any(SkuAddition.class));
+    verify(weidian, times(2)).deleteSku(SHOP_ID, "9001", 9002L);
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_PENDING))
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SUCCESS));
+    assertThat(taskUpdateValues())
+        .noneSatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_CONFLICT));
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> stateUpdates =
+        ArgumentCaptor.forClass(Wrapper.class);
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), stateUpdates.capture());
+    assertThat(
+            stateUpdates.getAllValues().stream()
+                .map(wrapper -> ((LambdaUpdateWrapper<?>) wrapper).getSqlSet())
+                .filter(sql -> sql != null && sql.contains("remote_snapshot"))
+                .count())
+        .isEqualTo(2);
+  }
+
+  @Test
+  void shouldSucceedAndKeepTheAttrList_whenTheRereadOmitsItAfterADelete() {
+    String attrList =
+        "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":101,\"attrValue\":\"红色\"},"
+            + "{\"attrId\":102,\"attrValue\":\"蓝色\"}]}]";
+    RemoteItem before =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
+                remoteSku(9002L, List.of(102L), List.of(attr("颜色", "蓝色")))),
+            true,
+            null,
+            attrList);
+    // After the delete Weidian omits attrList; the carried copy still names the remaining model.
+    RemoteItem afterDelete =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")))),
+            true,
+            null,
+            attrList);
+    ProductSyncStateDO baseline = state();
+    baseline.setRemoteSnapshot(ProductSyncSnapshots.of(before, List.of()));
+    when(states.selectOne(any())).thenReturn(baseline);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(baseline);
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "10.00", 1)));
+    when(weidian.probe(eq(SHOP_ID), eq("9001"), anyString()))
+        .thenReturn(Optional.of(before), Optional.of(afterDelete));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    // The re-read carried the pre-push attrList, so the 24 remaining models stay named.
+    verify(weidian, org.mockito.Mockito.atLeastOnce())
+        .probe(eq(SHOP_ID), eq("9001"), org.mockito.ArgumentMatchers.contains("attrId"));
+    verify(weidian).deleteSku(SHOP_ID, "9001", 9002L);
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SUCCESS));
+    String written =
+        stateUpdateValues().stream()
+            .filter(text -> text.contains("\"skus\""))
+            .findFirst()
+            .orElseThrow();
+    assertThat(written).contains("\"attrKey\":\"颜色:红色\"");
+    assertThat(written).contains("\"attrList\"");
+    assertThat(written).doesNotContain("颜色:蓝色");
+  }
+
+  @Test
+  void shouldAddTheNextModelUsingTheAttrListCarriedFromTheBaseline() {
+    String attrList =
+        "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":101,\"attrValue\":\"红色\"},"
+            + "{\"attrId\":102,\"attrValue\":\"蓝色\"}]}]";
+    RemoteItem readWithoutAttrList =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")))),
+            true,
+            null,
+            attrList);
+    RemoteItem afterAdd =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
+                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")))),
+            true,
+            null,
+            attrList);
+    ProductSyncStateDO baseline = state();
+    baseline.setRemoteSnapshot(ProductSyncSnapshots.of(readWithoutAttrList, List.of()));
+    when(states.selectOne(any())).thenReturn(baseline);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(baseline);
+    when(skus.selectList(any()))
+        .thenReturn(List.of(skuRow(11L, "颜色:红色", "10.00", 1), skuRow(12L, "颜色:蓝色", "7.50", 0)));
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(readWithoutAttrList));
+    when(weidian.probe(eq(SHOP_ID), eq("9001"), anyString()))
+        .thenReturn(Optional.of(readWithoutAttrList), Optional.of(afterAdd));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, org.mockito.Mockito.atLeastOnce())
+        .probe(eq(SHOP_ID), eq("9001"), org.mockito.ArgumentMatchers.contains("attrId"));
+    ArgumentCaptor<SkuAddition> addition = ArgumentCaptor.forClass(SkuAddition.class);
+    verify(weidian).addSku(any(RemoteItem.class), addition.capture());
+    assertThat(addition.getValue().attributes()).containsExactly(new ItemAttribute("颜色", "蓝色"));
+    assertThat(addition.getValue().price()).isEqualByComparingTo("7.50");
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SUCCESS));
+  }
+
+  @Test
+  void shouldFailTheSourceDetail_whenAttrListStaysUnreadableAfterOneReread() {
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    RemoteItem readable =
+        remoteWithSkus(
+            SHOP_ID, "9001", List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")))));
+    RemoteItem unreadable =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            List.of(new RemoteSku(9001L, List.of(101L), List.of(), new BigDecimal("9.00"), 2)));
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(readable), Optional.of(unreadable), Optional.of(unreadable));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, times(3)).probe(anyLong(), anyString());
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(
+                                    text ->
+                                        assertThat((String) text)
+                                            .contains(ProductSyncWorker.ATTRIBUTE_READ_ANOMALY))));
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> stateUpdates =
+        ArgumentCaptor.forClass(Wrapper.class);
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), stateUpdates.capture());
+    assertThat(
+            stateUpdates.getAllValues().stream()
+                .map(wrapper -> ((LambdaUpdateWrapper<?>) wrapper).getSqlSet())
+                .filter(sql -> sql != null && sql.contains("remote_snapshot")))
+        .isEmpty();
+  }
+
+  @Test
+  void shouldFailWithoutWritingTheBaseline_whenTheKnownAttrListDoesNotNameTheModels() {
+    String attrList =
+        "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":101,\"attrValue\":\"红色\"}]}]";
+    RemoteItem readable =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")))),
+            true,
+            null,
+            attrList);
+    RemoteItem unreadable =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(new RemoteSku(9001L, List.of(999L), List.of(), new BigDecimal("20.00"), 1)),
+            true,
+            null,
+            null);
+    ProductSyncStateDO baseline = state();
+    baseline.setRemoteSnapshot(ProductSyncSnapshots.of(readable, List.of()));
+    when(states.selectOne(any())).thenReturn(baseline);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(baseline);
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "10.00", 1)));
+    when(weidian.probe(eq(SHOP_ID), eq("9001"), anyString()))
+        .thenReturn(Optional.of(readable), Optional.of(unreadable), Optional.of(unreadable));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(
+                                    text ->
+                                        assertThat((String) text)
+                                            .contains(ProductSyncWorker.ATTRIBUTE_READ_ANOMALY))));
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> stateUpdates =
+        ArgumentCaptor.forClass(Wrapper.class);
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), stateUpdates.capture());
+    assertThat(
+            stateUpdates.getAllValues().stream()
+                .map(wrapper -> ((LambdaUpdateWrapper<?>) wrapper).getSqlSet())
+                .filter(sql -> sql != null && sql.contains("remote_snapshot")))
+        .isEmpty();
   }
 
   @Test
@@ -689,6 +1082,17 @@ class ProductSyncWorkerTest {
 
   private static ProductSyncStateDO state() {
     return state("[]");
+  }
+
+  private java.util.List<String> stateUpdateValues() {
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> updates = ArgumentCaptor.forClass(Wrapper.class);
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), updates.capture());
+    return updates.getAllValues().stream()
+        .map(wrapper -> ((LambdaUpdateWrapper<?>) wrapper).getParamNameValuePairs().values())
+        .flatMap(java.util.Collection::stream)
+        .filter(String.class::isInstance)
+        .map(String.class::cast)
+        .toList();
   }
 
   private static ProductSyncStateDO state(String skusJson) {

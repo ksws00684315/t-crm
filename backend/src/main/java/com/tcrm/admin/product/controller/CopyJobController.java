@@ -90,6 +90,7 @@ public class CopyJobController {
                 id,
                 query.pageOrDefault(),
                 query.sizeOrDefault(),
+                query.status(),
                 query.statusOrder() == null
                     ? null
                     : query.statusOrder() == CopyJobItemPageQuery.StatusOrder.ASCENDING)

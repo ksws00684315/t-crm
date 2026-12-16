@@ -1,7 +1,10 @@
 package com.tcrm.admin.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.tcrm.admin.product.api.ProductInventoryApi;
+import com.tcrm.admin.product.api.ProductStatusChangedEvent;
 import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
@@ -12,9 +15,14 @@ import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ShopDO;
+import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
+import com.tcrm.admin.shared.TransactionalEvents;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -22,8 +30,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,6 +44,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Service
 public class ProductService {
+  private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
+
   /** Interface value of a product without a sync state row (ADR-041 §3). */
   public static final String NOT_TRACKED = "NOT_TRACKED";
 
@@ -47,6 +60,9 @@ public class ProductService {
   private final ProductSkuMapper skus;
   private final ProductSyncStateMapper syncStates;
   private final ProductCodeGenerator codes;
+  private final CurrentUserContext current;
+  private final ApplicationEventPublisher events;
+  private final ProductInventoryApi inventory;
 
   public ProductService(
       ProductMapper products,
@@ -54,13 +70,19 @@ public class ProductService {
       KolItemMapper kolItems,
       ProductSkuMapper skus,
       ProductSyncStateMapper syncStates,
-      ProductCodeGenerator codes) {
+      ProductCodeGenerator codes,
+      CurrentUserContext current,
+      ApplicationEventPublisher events,
+      ProductInventoryApi inventory) {
     this.products = products;
     this.shops = shops;
     this.kolItems = kolItems;
     this.skus = skus;
     this.syncStates = syncStates;
     this.codes = codes;
+    this.current = current;
+    this.events = events;
+    this.inventory = inventory;
   }
 
   public PageResult<ProductDTO> page(ProductFilterDTO filter) {
@@ -68,18 +90,68 @@ public class ProductService {
     String pattern = keyword.isEmpty() ? null : "%" + ProductRules.escapeLike(keyword) + "%";
     String category =
         filter.category() == null || filter.category().isBlank() ? null : filter.category().strip();
-    var result =
-        products.pageFiltered(
-            new Page<>(filter.page(), filter.size()),
-            pattern,
-            filter.shopId(),
-            filter.status(),
-            category,
-            filter.syncStatus());
-    List<Long> ids = result.getRecords().stream().map(ProductDO::getId).toList();
+    String name = ProductRules.blankToNull(filter.name());
+    String itemId = ProductRules.blankToNull(filter.itemId());
+    Long ownerId = current.user().ownScope() ? current.id() : null;
+    var query =
+        new LambdaQueryWrapper<ProductDO>()
+            .apply(
+                !keyword.isEmpty(),
+                "(product_code ILIKE {0} OR name ILIKE {1} OR weidian_item_id ILIKE {2})",
+                pattern,
+                pattern,
+                pattern)
+            .eq(filter.shopId() != null, ProductDO::getShopId, filter.shopId())
+            .eq(filter.status() != null, ProductDO::getStatus, filter.status())
+            .eq(category != null, ProductDO::getCategory, category)
+            .apply(
+                name != null,
+                "name ILIKE {0}",
+                name == null ? null : "%" + ProductRules.escapeLike(name) + "%")
+            .eq(itemId != null, ProductDO::getWeidianItemId, itemId)
+            .ge(
+                filter.createdFrom() != null,
+                ProductDO::getCreateTime,
+                startOfDay(filter.createdFrom()))
+            .lt(
+                filter.createdTo() != null,
+                ProductDO::getCreateTime,
+                filter.createdTo() == null ? null : startOfDay(filter.createdTo().plusDays(1)))
+            .ge(filter.minPrice() != null, ProductDO::getPrice, filter.minPrice())
+            .le(filter.maxPrice() != null, ProductDO::getPrice, filter.maxPrice())
+            .orderByDesc(ProductDO::getCreateTime, ProductDO::getId);
+    if (filter.minSales() != null || filter.maxSales() != null) {
+      String sales =
+          "COALESCE((SELECT SUM(oi.quantity) "
+              + ProductMapper.PAID_SALES_FROM
+              + " AND oi.product_id = crm_product.id AND oi.tenant_id = crm_product.tenant_id"
+              + (ownerId == null ? "" : " AND o.bd_user_id = {2}")
+              + "), 0) BETWEEN {0} AND {1}";
+      long from = filter.minSales() == null ? 0 : filter.minSales();
+      long to = filter.maxSales() == null ? Long.MAX_VALUE : filter.maxSales();
+      if (ownerId == null) {
+        query.apply(sales, from, to);
+      } else {
+        query.apply(sales, from, to, ownerId);
+      }
+    }
+    query.apply(
+        filter.syncStatus() != null,
+        "COALESCE((SELECT s.sync_status FROM crm_product_sync_state s WHERE s.product_id = crm_product.id AND s.tenant_id = crm_product.tenant_id), 'NOT_TRACKED') = {0}",
+        filter.syncStatus());
+    var result = products.selectPage(new Page<>(filter.page(), filter.size()), query);
     Map<Long, ShopDO> shopMap = shopMap(result.getRecords().stream().map(ProductDO::getShopId));
-    Map<Long, ProductSyncStateDO> states = stateMap(ids);
-    Map<Long, Integer> copyTotals = copyTotals(ids);
+    var ids = result.getRecords().stream().map(ProductDO::getId).toList();
+    Map<Long, Long> sales =
+        ids.isEmpty()
+            ? Map.of()
+            : products.paidSales(ids, ownerId).stream()
+                .collect(
+                    Collectors.toMap(
+                        ProductMapper.ProductSales::productId,
+                        ProductMapper.ProductSales::quantity));
+    var states = stateMap(ids);
+    var totals = copyTotals(ids);
     return new PageResult<>(
         result.getRecords().stream()
             .map(
@@ -88,12 +160,17 @@ public class ProductService {
                         p,
                         shopMap,
                         states.get(p.getId()),
-                        copyTotals.getOrDefault(p.getId(), 0),
-                        List.of()))
+                        totals.getOrDefault(p.getId(), 0),
+                        List.of(),
+                        sales.getOrDefault(p.getId(), 0L)))
             .toList(),
         result.getTotal(),
         filter.page(),
         filter.size());
+  }
+
+  private static Instant startOfDay(LocalDate date) {
+    return date == null ? null : date.atStartOfDay(BUSINESS_ZONE).toInstant();
   }
 
   public ProductDTO get(Long id) {
@@ -103,7 +180,80 @@ public class ProductService {
         shopMap(Stream.of(product.getShopId())),
         syncState(id),
         kolItems.countCurrentByProduct(id),
-        skus(id));
+        skus(id),
+        null);
+  }
+
+  public ProductInventoryApi.Inventory inventory(Long id) {
+    ProductDO product = require(id);
+    return inventory.read(product.getShopId(), product.getWeidianItemId());
+  }
+
+  public java.util.List<ProductInventoryApi.DetailBlock> detailBlocks(Long id) {
+    ProductDO product = require(id);
+    return inventory.detail(product.getShopId(), product.getWeidianItemId());
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public void deleteFromWeidian(ProductDO product) {
+    products.lockShopItem(
+        ProductRules.shopItemLockKey(product.getShopId(), product.getWeidianItemId()));
+    int updated =
+        products.update(
+            null,
+            new LambdaUpdateWrapper<ProductDO>()
+                .eq(ProductDO::getId, product.getId())
+                .set(ProductDO::getStatus, 0)
+                .set(ProductDO::getDeleted, true)
+                .set(ProductDO::getUpdateBy, null)
+                .set(ProductDO::getUpdateTime, Instant.now()));
+    if (updated == 1) {
+      TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
+    }
+  }
+
+  /**
+   * Updates editable product fields only (name, category, image, price, rate). Uses a column
+   * whitelist so concurrent status changes cannot be overwritten.
+   */
+  public void update(Long id, EditProductCommand c) {
+    require(id);
+    Instant now = Instant.now();
+    products.update(
+        null,
+        new LambdaUpdateWrapper<ProductDO>()
+            .eq(ProductDO::getId, id)
+            .set(ProductDO::getName, c.name().strip())
+            .set(ProductDO::getCategory, ProductRules.blankToNull(c.category()))
+            .set(ProductDO::getImageUrl, ProductRules.blankToNull(c.imageUrl()))
+            .set(ProductDO::getPrice, c.price())
+            .set(ProductDO::getRate, c.rate())
+            .set(ProductDO::getUpdateBy, current.id())
+            .set(ProductDO::getUpdateTime, now));
+  }
+
+  /** Updates CRM title and main image without rewriting other catalogue fields. */
+  public void updatePresentation(Long id, String name, String imageUrl) {
+    updatePresentation(id, name, imageUrl, true);
+  }
+
+  public void updateTitle(Long id, String name) {
+    updatePresentation(id, name, null, false);
+  }
+
+  private void updatePresentation(Long id, String name, String imageUrl, boolean includeImage) {
+    int updated =
+        products.update(
+            null,
+            new LambdaUpdateWrapper<ProductDO>()
+                .eq(ProductDO::getId, id)
+                .set(ProductDO::getName, name.strip())
+                .set(includeImage, ProductDO::getImageUrl, ProductRules.blankToNull(imageUrl))
+                .set(ProductDO::getUpdateBy, current.id())
+                .set(ProductDO::getUpdateTime, Instant.now()));
+    if (updated == 0) {
+      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+    }
   }
 
   ProductDO require(Long id) {
@@ -216,7 +366,8 @@ public class ProductService {
       Map<Long, ShopDO> shops,
       ProductSyncStateDO state,
       int copyTotal,
-      List<ProductSkuDTO> skus) {
+      List<ProductSkuDTO> skus,
+      Long salesQuantity) {
     ShopDO shop = shops.get(p.getShopId());
     return new ProductDTO(
         p.getId(),
@@ -244,7 +395,8 @@ public class ProductService {
         state == null ? null : state.getLastError(),
         skus,
         p.getCreateTime(),
-        p.getUpdateTime());
+        p.getUpdateTime(),
+        salesQuantity);
   }
 
   /** Lookup by code (case-insensitive input, stored upper case). */

@@ -1,18 +1,23 @@
 package com.tcrm.admin.product.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.tcrm.admin.AdminMvcSupport;
+import com.tcrm.admin.product.service.EditProductCommand;
 import com.tcrm.admin.product.service.ProductDTO;
 import com.tcrm.admin.product.service.ProductService;
 import com.tcrm.admin.product.service.ProductSkuDTO;
@@ -20,6 +25,8 @@ import com.tcrm.admin.product.service.ProductSyncService;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.security.api.DataScope;
 import com.tcrm.admin.security.api.Role;
+import com.tcrm.admin.shared.BusinessException;
+import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -28,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -76,7 +84,8 @@ class ProductControllerTest {
             new ProductSkuDTO(
                 11L, List.of(new ProductSkuDTO.AttrValue("颜色", "黑色")), "12.50", 5, null, null)),
         Instant.parse("2026-01-01T00:00:00Z"),
-        Instant.parse("2026-01-01T00:00:00Z"));
+        Instant.parse("2026-01-01T00:00:00Z"),
+        0L);
   }
 
   @ParameterizedTest
@@ -136,6 +145,99 @@ class ProductControllerTest {
                         + "\"price\":\"12.50\",\"rate\":null,\"expectedRevision\":3}"))
         .andExpect(status().isOk());
     verify(sync).edit(eq(1L), any());
+  }
+
+  @Test
+  void shouldDeserializeCompleteSkuTargetSet() throws Exception {
+    mvc.perform(
+            put(BASE + "/1")
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"name\":\"鞋\",\"category\":null,\"images\":[\"https://a.com/x.png\"],"
+                        + "\"price\":\"12.50\",\"rate\":null,\"expectedRevision\":3,\"skus\":["
+                        + "{\"id\":\"11\",\"price\":\"12.50\",\"stock\":2},"
+                        + "{\"attrValues\":[{\"attrTitle\":\"颜色\",\"attrValue\":\"蓝色\"}],"
+                        + "\"price\":\"13.50\",\"stock\":4}]}"))
+        .andExpect(status().isOk());
+    ArgumentCaptor<EditProductCommand> command = ArgumentCaptor.forClass(EditProductCommand.class);
+    verify(sync).edit(eq(1L), command.capture());
+    assertThat(command.getValue().skus()).hasSize(2);
+    assertThat(command.getValue().skus().get(0).id()).isEqualTo(11L);
+    assertThat(command.getValue().skus().get(0).attrValues()).isNull();
+    assertThat(command.getValue().skus().get(1).id()).isNull();
+    assertThat(command.getValue().skus().get(1).attrValues())
+        .containsExactly(new EditProductCommand.EditAttribute("颜色", "蓝色"));
+  }
+
+  @Test
+  void shouldMapSkuShapeValidationToBadRequest() throws Exception {
+    doThrow(
+            new BusinessException(
+                ErrorCode.COMMON_VALIDATION_FAILED, "型号行必须且只能包含 id 或 attrValues 之一", null))
+        .when(sync)
+        .edit(eq(1L), any());
+    mvc.perform(
+            put(BASE + "/1")
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"name\":\"鞋\",\"category\":null,\"images\":[\"https://a.com/x.png\"],"
+                        + "\"price\":\"12.50\",\"rate\":null,\"expectedRevision\":3,\"skus\":["
+                        + "{\"id\":\"11\",\"attrValues\":[{\"attrTitle\":\"颜色\",\"attrValue\":\"蓝\"}],"
+                        + "\"price\":\"12.50\",\"stock\":2},"
+                        + "{\"price\":\"13.50\",\"stock\":4}]}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void shouldRejectInvertedSalesRangeBeforeQuerying() throws Exception {
+    mvc.perform(
+            get(BASE)
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
+                .param("minSales", "10")
+                .param("maxSales", "2"))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(products);
+  }
+
+  @Test
+  void shouldRejectManualProductDeletion() throws Exception {
+    String manager =
+        AdminMvcSupport.actAs(
+            current,
+            1L,
+            Role.STAFF,
+            DataScope.ALL,
+            java.util.Set.of("product:edit", "product:status"));
+    mvc.perform(delete(BASE + "/1").header(AdminMvcSupport.TOKEN_HEADER, manager))
+        .andExpect(status().isMethodNotAllowed());
+    verifyNoInteractions(products);
+  }
+
+  @Test
+  void shouldEditPresentationWithoutRequiringPrice() throws Exception {
+    mvc.perform(
+            patch(BASE + "/1")
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"新标题\",\"imageUrl\":null}"))
+        .andExpect(status().isOk());
+    verify(products).updatePresentation(1L, "新标题", null);
+  }
+
+  @Test
+  void shouldRejectPresentationEditWithoutProductEditPermission() throws Exception {
+    String token =
+        AdminMvcSupport.actAs(
+            current, 1L, Role.STAFF, DataScope.ALL, java.util.Set.of("product:view"));
+    mvc.perform(
+            patch(BASE + "/1")
+                .header(AdminMvcSupport.TOKEN_HEADER, token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"新标题\",\"imageUrl\":null}"))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(products);
   }
 
   @Test
