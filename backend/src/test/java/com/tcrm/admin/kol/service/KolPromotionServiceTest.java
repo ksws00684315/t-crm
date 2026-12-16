@@ -146,7 +146,8 @@ class KolPromotionServiceTest {
                 service.review(
                     1L,
                     new ReviewCommand(
-                        "Alice", null, null, null, null, null, null, null, null, null)))
+                        "Alice", null, null, null, null, null, null, null, null, null, null, null,
+                        null)))
         .isInstanceOf(BusinessException.class)
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.KOL_REVIEW_ALREADY_DONE);
@@ -167,7 +168,19 @@ class KolPromotionServiceTest {
     service.review(
         1L,
         new ReviewCommand(
-            "Alice", null, null, null, null, null, null, null, "bd6#0002", "+8613800000000"));
+            "Alice",
+            null,
+            null,
+            "TikTok",
+            "alice",
+            null,
+            null,
+            null,
+            "bd6#0002",
+            "+8613800000000",
+            null,
+            null,
+            "https://example.test/alice"));
 
     org.mockito.ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<KolDO>> update =
         org.mockito.ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
@@ -183,6 +196,7 @@ class KolPromotionServiceTest {
     var namedParams =
         ((com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?>) update.getValue())
             .getParamNameValuePairs();
+    assertThat(namedParams.values().toString()).contains("https://example.test/alice");
     var discord =
         java.util.regex.Pattern.compile("bd_discord=#\\{ew\\.paramNameValuePairs\\.(\\w+)}")
             .matcher(sqlSet);

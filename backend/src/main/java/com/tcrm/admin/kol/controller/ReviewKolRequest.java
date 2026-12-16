@@ -20,7 +20,10 @@ public record ReviewKolRequest(
     @Size(max = KolRules.MAX_REMARK) String remark,
     @Size(max = KolRules.MAX_BD_ACCOUNT) String discord,
     @Size(max = KolRules.MAX_BD_ACCOUNT) String bdDiscord,
-    @Size(max = KolRules.MAX_BD_ACCOUNT) String bdWhatsapp) {
+    @Size(max = KolRules.MAX_BD_ACCOUNT) String bdWhatsapp,
+    @Size(max = 64) String referrer,
+    @Size(max = 64) String referrerCommission,
+    @Size(max = KolRules.MAX_URL) @Pattern(regexp = KolRules.HTTPS_URL_PATTERN) String primaryUrl) {
   KolPromotionService.ReviewCommand toCommand() {
     return new KolPromotionService.ReviewCommand(
         name,
@@ -32,6 +35,9 @@ public record ReviewKolRequest(
         remark,
         KolRequests.text(discord),
         KolRequests.text(bdDiscord),
-        KolRequests.text(bdWhatsapp));
+        KolRequests.text(bdWhatsapp),
+        KolRequests.text(referrer),
+        KolRequests.text(referrerCommission),
+        KolRequests.text(primaryUrl));
   }
 }

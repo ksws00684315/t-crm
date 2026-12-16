@@ -74,6 +74,8 @@ class KolControllerTest {
         "bd5",
         "bd5#0001",
         "+447700900123",
+        "Alex",
+        "5%",
         new BigDecimal("0.155"),
         1,
         null,
@@ -117,6 +119,8 @@ class KolControllerTest {
         .andExpect(jsonPath("$.data.items[0].bdUserId").value("5"))
         .andExpect(jsonPath("$.data.items[0].bdUserName").value("bd5"))
         .andExpect(jsonPath("$.data.items[0].bdDiscord").value("bd5#0001"))
+        .andExpect(jsonPath("$.data.items[0].referrer").value("Alex"))
+        .andExpect(jsonPath("$.data.items[0].referrerCommission").value("5%"))
         .andExpect(jsonPath("$.data.items[0].bdWhatsapp").value("+447700900123"))
         .andExpect(jsonPath("$.data.items[0].defaultRate").value("0.1550"))
         .andExpect(
@@ -345,7 +349,10 @@ class KolControllerTest {
                 .header(AdminMvcSupport.TOKEN_HEADER, as(Role.SUPER_ADMIN, DataScope.ALL)))
         .andExpect(status().isOk());
     verify(kols)
-        .update(11L, new EditKolCommand("A", null, null, List.of(), null, null, null, null, null));
+        .update(
+            11L,
+            new EditKolCommand(
+                "A", null, null, List.of(), null, null, null, null, null, null, null));
   }
 
   void shouldReportPathParameterName_whenIdIsBelowMinimum() throws Exception {
@@ -400,7 +407,17 @@ class KolControllerTest {
         .update(
             11L,
             new EditKolCommand(
-                "A", null, "gb", List.of(), null, null, "bd5#0001", "+447700900123", null));
+                "A",
+                null,
+                "gb",
+                List.of(),
+                null,
+                null,
+                "bd5#0001",
+                "+447700900123",
+                null,
+                null,
+                null));
     mvc.perform(
             json(put(BASE + "/11/status"), "{\"status\":0}")
                 .header(AdminMvcSupport.TOKEN_HEADER, token))

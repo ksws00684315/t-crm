@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import type { FormInstance, FormRules } from "element-plus";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -170,11 +170,35 @@ async function submit(): Promise<void> {
   try {
     const email = form.email.trim() === "" ? null : form.email.trim();
     if (props.user) {
-      await editUser(props.user.id, {
+      const current = props.user;
+      const nextPost = form.role === "STAFF" ? form.postTemplate || null : null;
+      if (current.role !== form.role || (current.postTemplate ?? null) !== nextPost) {
+        const from =
+          current.role === "STAFF" && current.postTemplate
+            ? postLabel(current.postTemplate)
+            : roleLabel(current.role);
+        const to = nextPost ? postLabel(nextPost) : roleLabel(form.role);
+        const warning =
+          current.postTemplate === "BD" && nextPost !== "BD" ? t("user.unassignWarning") : "";
+        const confirmed = await ElMessageBox.confirm(
+          [t("user.identityPrompt", { from, to }), warning].filter(Boolean).join(" "),
+          t("user.changeIdentity"),
+          {
+            type: "warning",
+            confirmButtonText: t("common.confirm"),
+            cancelButtonText: t("common.cancel")
+          }
+        ).then(
+          () => true,
+          () => false
+        );
+        if (!confirmed) return;
+      }
+      await editUser(current.id, {
         nickname: form.nickname,
         email,
         role: form.role,
-        postTemplate: form.role === "STAFF" ? form.postTemplate || null : null
+        postTemplate: nextPost
       });
     } else if (form.role === "SUPER_ADMIN") {
       await createUser({

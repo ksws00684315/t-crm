@@ -12,6 +12,12 @@ import IncomeDrawer from "@/views/kol/income/IncomeDrawer.vue";
 vi.mock("@/api/commission/finance", () => ({
   getIncome: vi.fn(),
   getWithdrawal: vi.fn(),
+  getWithdrawalRecipient: vi.fn().mockResolvedValue({
+    type: "PAYPAL",
+    account: "alex@example.test",
+    holder: "Test Alex",
+    currency: "USD"
+  }),
   getWithdrawalOrders: vi.fn(),
   payWithdrawal: vi.fn(),
   uploadWithdrawalVoucher: vi.fn(),

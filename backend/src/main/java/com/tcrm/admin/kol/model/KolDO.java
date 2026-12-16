@@ -38,6 +38,12 @@ public class KolDO extends BaseEntity {
   @TableField(updateStrategy = FieldStrategy.ALWAYS)
   private String bdWhatsapp;
 
+  @TableField(updateStrategy = FieldStrategy.NEVER)
+  private String referrer;
+
+  @TableField(updateStrategy = FieldStrategy.NEVER)
+  private String referrerCommission;
+
   @TableField(updateStrategy = FieldStrategy.ALWAYS)
   private BigDecimal defaultRate;
 
@@ -172,6 +178,22 @@ public class KolDO extends BaseEntity {
 
   public void setBdDiscord(String value) {
     this.bdDiscord = value;
+  }
+
+  public String getReferrer() {
+    return referrer;
+  }
+
+  public void setReferrer(String value) {
+    referrer = value;
+  }
+
+  public String getReferrerCommission() {
+    return referrerCommission;
+  }
+
+  public void setReferrerCommission(String value) {
+    referrerCommission = value;
   }
 
   public String getBdWhatsapp() {

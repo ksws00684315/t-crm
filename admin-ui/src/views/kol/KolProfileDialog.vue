@@ -54,6 +54,8 @@ const form = ref({
   handle: "",
   socialUrl: "",
   bdDiscord: "",
+  referrer: "",
+  referrerCommission: "",
   bdWhatsapp: ""
 });
 
@@ -80,10 +82,10 @@ const canResetPassword = computed(
 
 const reviewPlatforms = ["TikTok", "Instagram", "YouTube", "X", "Facebook", "Other"];
 const needsPlatform = computed(() =>
-  Boolean(form.value.handle.trim() || (!props.review && form.value.socialUrl.trim()))
+  Boolean(form.value.handle.trim() || form.value.socialUrl.trim())
 );
 const needsHandle = computed(() =>
-  Boolean(form.value.platform.trim() || (!props.review && form.value.socialUrl.trim()))
+  Boolean(form.value.platform.trim() || form.value.socialUrl.trim())
 );
 const rules = computed<FormRules>(() => ({
   name: [{ required: profileEditable.value, ...rule(validateKolName) }],
@@ -144,6 +146,8 @@ watch(
     form.value.handle = primary?.handle ?? "";
     form.value.socialUrl = primary?.url ?? "";
     form.value.bdDiscord = kol?.bdDiscord ?? "";
+    form.value.referrer = kol?.referrer ?? "";
+    form.value.referrerCommission = kol?.referrerCommission ?? "";
     form.value.bdWhatsapp = kol?.bdWhatsapp ?? "";
     editing.value = Boolean(props.review);
     resetResult.value = null;
@@ -231,9 +235,12 @@ async function submit() {
         discord: form.value.discord.trim() || null,
         primaryPlatform: form.value.platform.trim() || null,
         primaryHandle: form.value.handle.trim() || null,
+        primaryUrl: form.value.socialUrl.trim() || null,
         country: kol.country,
         remark: kol.remark,
         bdDiscord: form.value.bdDiscord.trim() || null,
+        referrer: form.value.referrer.trim() || null,
+        referrerCommission: form.value.referrerCommission.trim() || null,
         bdWhatsapp: form.value.bdWhatsapp.trim() || null
       });
       ElMessage.success(t("kol.reviewApproved"));
@@ -247,6 +254,8 @@ async function submit() {
         discord: form.value.discord.trim() || null,
         phone: form.value.phone.trim() || null,
         bdDiscord: form.value.bdDiscord.trim() || null,
+        referrer: form.value.referrer.trim() || null,
+        referrerCommission: form.value.referrerCommission.trim() || null,
         bdWhatsapp: form.value.bdWhatsapp.trim() || null
       });
       ElMessage.success(t("kol.saved"));
@@ -322,11 +331,33 @@ async function submit() {
               text(form.name)
             }}</span>
           </el-form-item>
+          <el-form-item :label="t('kol.referrer')">
+            <el-input
+              v-if="profileEditable"
+              v-model="form.referrer"
+              maxlength="64"
+              data-test="profile-referrer"
+            />
+            <span v-else class="profile-value" data-test="profile-view-referrer">{{
+              text(form.referrer)
+            }}</span>
+          </el-form-item>
           <el-form-item :label="t('order.kolCode')">
             <div class="profile-value creator-config-code" data-test="profile-code">
               <CopyText v-if="kol?.kolCode" :value="kol.kolCode" hide-tooltip />
               <span v-else>—</span>
             </div>
+          </el-form-item>
+          <el-form-item :label="t('kol.referrerCommission')">
+            <el-input
+              v-if="profileEditable"
+              v-model="form.referrerCommission"
+              maxlength="64"
+              data-test="profile-referrerCommission"
+            />
+            <span v-else class="profile-value" data-test="profile-view-referrerCommission">{{
+              text(form.referrerCommission)
+            }}</span>
           </el-form-item>
           <div class="profile-social-panel">
             <el-form-item :label="t('kol.platformLabel')" prop="platform">
@@ -371,7 +402,7 @@ async function submit() {
             </el-form-item>
             <el-form-item :label="t('kol.socialHomepage')" prop="socialUrl">
               <el-input
-                v-if="profileEditable && !review"
+                v-if="profileEditable"
                 v-model="form.socialUrl"
                 maxlength="512"
                 data-test="profile-social-url"
@@ -578,8 +609,22 @@ async function submit() {
   gap: var(--tcrm-space-4);
 }
 .profile-identity-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--tcrm-space-4);
   flex: 1;
   min-width: 0;
+}
+.profile-social-panel {
+  grid-column: 1/-1;
+}
+.profile-identity-fields .profile-value {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .profile-identity-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .profile-section--identity .profile-identity-fields .profile-social-panel :deep(.el-form-item) {
   margin-bottom: var(--tcrm-space-2);
