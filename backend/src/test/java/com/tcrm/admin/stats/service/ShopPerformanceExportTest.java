@@ -76,7 +76,11 @@ class ShopPerformanceExportTest {
             3L,
             4L,
             new AnalyticsRankingService.CreatorMoney(
-                new BigDecimal("12.34"), new BigDecimal("5.00"), new BigDecimal("50.98"), null));
+                new BigDecimal("12.34"),
+                new BigDecimal("5.00"),
+                new BigDecimal("50.98"),
+                null,
+                null));
     var result =
         new AnalyticsRankingService.Result(
             meta,

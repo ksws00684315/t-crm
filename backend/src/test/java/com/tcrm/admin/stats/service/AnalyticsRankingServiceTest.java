@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.tcrm.admin.commission.api.CreatorBalanceApi;
 import com.tcrm.admin.commission.api.CreatorPrepayApi;
 import com.tcrm.admin.kol.api.KolApi;
 import com.tcrm.admin.kol.api.KolOwnershipApi;
@@ -48,6 +51,7 @@ class AnalyticsRankingServiceTest {
   private final KolApi creators = mock(KolApi.class);
   private final KolOwnershipApi ownership = mock(KolOwnershipApi.class);
   private final CreatorPrepayApi prepays = mock(CreatorPrepayApi.class);
+  private final CreatorBalanceApi balances = mock(CreatorBalanceApi.class);
   private final BdUserApi inviters = mock(BdUserApi.class);
   private final ShopAccessApi shops = mock(ShopAccessApi.class);
   private final ProductAccessApi catalog = mock(ProductAccessApi.class);
@@ -62,7 +66,8 @@ class AnalyticsRankingServiceTest {
           creators,
           inviters,
           ownership,
-          prepays);
+          prepays,
+          balances);
 
   @BeforeEach
   void setup() {
@@ -471,6 +476,143 @@ class AnalyticsRankingServiceTest {
         .satisfies(
             row ->
                 assertThat(row.creatorMoney().estimatedCommission()).isEqualByComparingTo("1200"));
+  }
+
+  @Test
+  void creatorIncomeReturnsCurrentWithdrawableBalanceWithZeroDefault() {
+    incomeFixture();
+    when(balances.withdrawableByCreator(any())).thenReturn(Map.of(11L, new BigDecimal("1280.5")));
+
+    var result = service.income(FILTER, null, 1, 20, null, null);
+
+    assertThat(result.ranking().items())
+        .filteredOn(row -> row.id().equals("11"))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.creatorMoney()).isNotNull();
+              assertThat(row.creatorMoney().withdrawableAmount()).isEqualByComparingTo("1280.50");
+              assertThat(row.creatorMoney().withdrawableAmount().scale()).isEqualTo(2);
+            });
+    assertThat(result.ranking().items())
+        .filteredOn(row -> row.id().equals("12"))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.creatorMoney()).isNotNull();
+              assertThat(row.creatorMoney().withdrawableAmount()).isEqualByComparingTo("0.00");
+              assertThat(row.creatorMoney().withdrawableAmount().scale()).isEqualTo(2);
+            });
+    verify(balances)
+        .withdrawableByCreator(
+            org.mockito.ArgumentMatchers.argThat(
+                ids -> ids.size() == 2 && ids.containsAll(List.of(11L, 12L))));
+  }
+
+  @Test
+  void creatorIncomeWithdrawableBalanceIgnoresSelectedDateRange() {
+    incomeFixture();
+    when(balances.withdrawableByCreator(any())).thenReturn(Map.of(11L, new BigDecimal("1280.50")));
+
+    var day = service.income(FILTER, null, 1, 20, null, null);
+    var month =
+        service.income(
+            new FilterDTO(DAY.minusDays(29), DAY, null, null, null, null), null, 1, 20, null, null);
+
+    assertThat(day.ranking().items())
+        .filteredOn(row -> row.id().equals("11"))
+        .singleElement()
+        .satisfies(
+            row ->
+                assertThat(row.creatorMoney().withdrawableAmount())
+                    .isEqualByComparingTo("1280.50"));
+    assertThat(month.ranking().items())
+        .filteredOn(row -> row.id().equals("11"))
+        .singleElement()
+        .satisfies(
+            row ->
+                assertThat(row.creatorMoney().withdrawableAmount())
+                    .isEqualByComparingTo("1280.50"));
+    verify(balances, org.mockito.Mockito.times(2)).withdrawableByCreator(any());
+  }
+
+  @Test
+  void creatorIncomeWithdrawableBalanceIgnoresShopFilterWhilePaidPrepayStaysNull() {
+    incomeFixture();
+    when(balances.withdrawableByCreator(any())).thenReturn(Map.of(11L, new BigDecimal("1280.50")));
+
+    var result =
+        service.income(new FilterDTO(DAY, DAY, 1L, null, null, null), null, 1, 20, null, null);
+
+    assertThat(result.ranking().items())
+        .filteredOn(row -> row.id().equals("11"))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.creatorMoney().paidPrepay()).isNull();
+              assertThat(row.creatorMoney().withdrawableAmount()).isEqualByComparingTo("1280.50");
+              assertThat(row.creatorMoney().withdrawableAmount().scale()).isEqualTo(2);
+            });
+  }
+
+  @Test
+  void creatorIncomeHidesWithdrawableBalanceWithoutCommissionPermission() {
+    when(current.effectivePermissions(account)).thenReturn(List.of());
+    when(ownership.createdBetween(any(), any())).thenReturn(List.of());
+    when(orders.rankFacts(any(), any(), any(), any())).thenReturn(List.of(person(11, 1)));
+
+    var result = service.income(FILTER, null, 1, 20, null, null);
+
+    assertThat(result.ranking().items())
+        .singleElement()
+        .satisfies(row -> assertThat(row.creatorMoney()).isNull());
+    assertThat(result.unavailable())
+        .contains(
+            new StatsOverviewService.UnavailableDTO("withdrawableAmount", "COMMISSION_FORBIDDEN"));
+    verifyNoInteractions(balances);
+  }
+
+  @Test
+  void kolRankingDoesNotQueryOrExposeWithdrawableBalance() {
+    when(current.effectivePermissions(account)).thenReturn(List.of("commission:view"));
+    when(orders.rankFacts(any(), any(), any(), any())).thenReturn(List.of(person(11, 1)));
+
+    var result = service.query(Board.CREATOR, FILTER, null, 1, 20, null, null);
+
+    assertThat(result.ranking().items())
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.creatorMoney()).isNotNull();
+              assertThat(row.creatorMoney().withdrawableAmount()).isNull();
+            });
+    verifyNoInteractions(balances);
+  }
+
+  private void incomeFixture() {
+    when(current.effectivePermissions(account)).thenReturn(List.of("commission:view"));
+    when(creators.listAll())
+        .thenReturn(
+            List.of(
+                new KolRefDTO(11L, "K1", "Alice", true, 9L),
+                new KolRefDTO(12L, "K2", "Bettina", true, 9L)));
+    when(creators.analyticsProfiles(any(), any()))
+        .thenReturn(
+            Map.of(
+                11L,
+                new KolApi.AnalyticsProfileDTO(List.of(), "TikTok", "PROMOTING"),
+                12L,
+                new KolApi.AnalyticsProfileDTO(List.of(), "TikTok", "PROMOTING")));
+    when(ownership.createdBetween(any(), any())).thenReturn(List.of());
+    when(orders.rankFacts(any(), any(), any(), any()))
+        .thenReturn(List.of(person(11, 2), person(12, 1)));
+    when(orders.creatorRankingCommissions(any(), any(), any()))
+        .thenReturn(
+            List.of(
+                new OrderStatsApi.CreatorRankingCommission(
+                    11L, new BigDecimal("12"), new BigDecimal("60"))));
+    when(orders.creatorCommissionExpenses(any(), any(), any())).thenReturn(List.of());
+    when(prepays.paidByCreator(any(), any(), any())).thenReturn(Map.of());
   }
 
   @Test
