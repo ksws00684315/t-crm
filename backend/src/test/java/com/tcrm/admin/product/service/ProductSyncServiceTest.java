@@ -84,6 +84,7 @@ class ProductSyncServiceTest {
     ProductSyncTasks book = new ProductSyncTasks(tasks, taskItems, states, kolItems);
     sync =
         new ProductSyncService(
+            mock(ProductCodeGenerator.class),
             products,
             skus,
             states,
@@ -146,6 +147,44 @@ class ProductSyncServiceTest {
     var inserted = ArgumentCaptor.forClass(ProductSyncTaskItemDO.class);
     verify(taskItems).insert(inserted.capture());
     assertThat(inserted.getValue().getKolItemId()).isEqualTo(2L);
+  }
+
+  @Test
+  void addsSellerItemWithBaseline() {
+    when(products.findDeletedShopItemId(SHOP_ID, "9001")).thenReturn(null);
+    var remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t1217_hat",
+            BigDecimal.TEN,
+            List.of(),
+            false,
+            7,
+            List.of(),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(products.insert(any(ProductDO.class)))
+        .thenAnswer(
+            call -> {
+              ProductDO added = call.getArgument(0);
+              added.setId(PRODUCT_ID);
+              assertThat(added.getStatus()).isZero();
+              return 1;
+            });
+    assertThat(sync.addSource(SHOP_ID, "9001")).isEqualTo(PRODUCT_ID);
+    verify(states).insert(any(ProductSyncStateDO.class));
+  }
+
+  @Test
+  void refusesDuplicateAndExclusiveItems() {
+    when(products.findDeletedShopItemId(SHOP_ID, "9002")).thenReturn(null);
+    when(products.existsAliveShopItem(SHOP_ID, "9001")).thenReturn(true);
+    when(kolItems.existsCurrentShopItem(SHOP_ID, "9002")).thenReturn(true);
+    assertThatThrownBy(() -> sync.addSource(SHOP_ID, "9001")).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> sync.addSource(SHOP_ID, "9002")).isInstanceOf(BusinessException.class);
+    verify(products, never()).insert(any(ProductDO.class));
   }
 
   @Test

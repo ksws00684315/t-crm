@@ -86,6 +86,7 @@ class WeidianItemChangeServiceTest {
     ProductSyncTasks book = new ProductSyncTasks(tasks, taskItems, states, kolItems);
     ProductSyncService sync =
         new ProductSyncService(
+            mock(ProductCodeGenerator.class),
             products,
             skus,
             states,

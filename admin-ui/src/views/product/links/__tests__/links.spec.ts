@@ -17,9 +17,11 @@ import {
   getSourceProduct,
   listSourceProducts,
   refreshSourceProduct,
-  takeSourceProductOffSale,
+  addSourceProduct,
+  setSourceProductStatus,
   uploadSourceProductImage
 } from "@/api/product/source-product";
+import { listShops } from "@/api/product/shop";
 import { i18n } from "@/locales";
 import { useUserStore } from "@/stores/user";
 import LinksPage from "../index.vue";
@@ -28,6 +30,7 @@ import ProductUpdateLogPage from "../ProductUpdateLogPage.vue";
 
 vi.mock("@/api/product/product-update-log");
 vi.mock("@/api/product/source-product");
+vi.mock("@/api/product/shop");
 
 const product = {
   id: "31",
@@ -128,7 +131,7 @@ describe("Link management", () => {
 
     vi.mocked(editSourceProduct).mockResolvedValue(null);
     vi.mocked(uploadSourceProductImage).mockResolvedValue("https://example.com/new.png");
-    vi.mocked(takeSourceProductOffSale).mockResolvedValue(null);
+    vi.mocked(setSourceProductStatus).mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -591,6 +594,45 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("adds one existing item from an enabled shop", async () => {
+    vi.mocked(listShops).mockResolvedValue([
+      { id: "3", shopName: "来源店", shopCode: "A", status: 1, channel: "WEIDIAN" }
+    ]);
+    vi.mocked(addSourceProduct).mockResolvedValue("31");
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-add"]').trigger("click");
+    await flushPromises();
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-test="source-add-id"] input, input[data-test="source-add-id"]'
+    )!;
+    input.value = "123456";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-test="source-add-submit"]')!.click();
+    await flushPromises();
+    expect(addSourceProduct).toHaveBeenCalledWith("3", "123456");
+    expect(listSourceProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ itemId: "123456" })
+    );
+    page.unmount();
+  });
+
+  it("confirms putting an off-sale item back on sale", async () => {
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [{ ...product, status: 0 }],
+      page: 1,
+      size: 20,
+      total: "1"
+    });
+    vi.spyOn(ElMessageBox, "confirm").mockResolvedValue("confirm" as never);
+    const page = await openPage(["product:view", "product:status"]);
+    expect(page.find('[data-test="source-add"]').exists()).toBe(false);
+    await page.get('[data-test="source-product-on-sale"]').trigger("click");
+    await flushPromises();
+    expect(setSourceProductStatus).toHaveBeenCalledWith("31", 1);
+    page.unmount();
+  });
+
   it("confirms off-sale and hides manual deletion", async () => {
     const confirm = vi
       .spyOn(ElMessageBox, "confirm")
@@ -599,10 +641,10 @@ describe("Link management", () => {
     const page = await openPage(["product:view", "product:edit", "product:status"]);
     await page.get('[data-test="source-product-off-sale"]').trigger("click");
     await flushPromises();
-    expect(takeSourceProductOffSale).not.toHaveBeenCalled();
+    expect(setSourceProductStatus).not.toHaveBeenCalled();
     await page.get('[data-test="source-product-off-sale"]').trigger("click");
     await flushPromises();
-    expect(takeSourceProductOffSale).toHaveBeenCalledWith("31");
+    expect(setSourceProductStatus).toHaveBeenCalledWith("31", 0);
     expect(page.find('[data-test="source-product-delete"]').exists()).toBe(false);
     expect(confirm).toHaveBeenCalledTimes(2);
     page.unmount();

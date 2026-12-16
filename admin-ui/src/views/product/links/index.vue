@@ -7,11 +7,14 @@ import { useRouter } from "vue-router";
 import {
   getSourceInventory,
   listSourceProducts,
-  takeSourceProductOffSale,
+  addSourceProduct,
+  setSourceProductStatus,
   type ProductInventory,
   type SourceProduct,
   type SourceProductQuery
 } from "@/api/product/source-product";
+import { listShops } from "@/api/product/shop";
+import type { ShopOptionVO } from "@/api/types";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
@@ -49,6 +52,51 @@ const total = ref(0);
 const loading = ref(false);
 const failed = ref(false);
 const pending = ref<string | null>(null);
+const addVisible = ref(false);
+const adding = ref(false);
+const loadingShops = ref(false);
+const shops = ref<ShopOptionVO[]>([]);
+const shopId = ref("");
+const itemId = ref("");
+const validItemId = computed(() => /^[0-9]{1,32}$/.test(itemId.value));
+
+async function openAdd(): Promise<void> {
+  if (loadingShops.value || adding.value) return;
+  loadingShops.value = true;
+  try {
+    shops.value = (await listShops()).filter(
+      shop => shop.status === 1 && shop.channel === "WEIDIAN"
+    );
+    if (!shops.value.length) {
+      ElMessage.warning(t("productLinks.noShops"));
+      return;
+    }
+    shopId.value = shops.value.length === 1 ? shops.value[0].id : "";
+    itemId.value = "";
+    addVisible.value = true;
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    loadingShops.value = false;
+  }
+}
+
+async function addProduct(): Promise<void> {
+  if (adding.value || !shopId.value || !validItemId.value) return;
+  adding.value = true;
+  try {
+    await addSourceProduct(shopId.value, itemId.value);
+    addVisible.value = false;
+    ElMessage.success(t("productLinks.added"));
+    Object.assign(form, blankFilters(), { itemId: itemId.value });
+    search();
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    adding.value = false;
+  }
+}
+
 let refreshOnReturn = false;
 let request = 0;
 
@@ -91,6 +139,8 @@ function openProduct(id: string, edit = false): void {
 }
 
 function actions(row: SourceProduct): RowAction[] {
+  const publish = row.status === 0;
+  const action = t(publish ? "productLinks.putOnSale" : "productLinks.takeOffSale");
   return [
     {
       key: "edit",
@@ -106,36 +156,37 @@ function actions(row: SourceProduct): RowAction[] {
       onClick: () => void router.push({ name: "ProductLinkUpdateLog", params: { id: row.id } })
     },
     {
-      key: "off-sale",
-      label: t("productLinks.takeOffSale"),
-      testId: "source-product-off-sale",
+      key: publish ? "on-sale" : "off-sale",
+      label: action,
+      testId: publish ? "source-product-on-sale" : "source-product-off-sale",
       hidden: !abilities.value.canChangeStatus,
-      disabled: row.status === 0 || pending.value !== null,
-      onClick: () => void takeOffSale(row)
+      disabled: pending.value !== null,
+      onClick: () => void changeStatus(row, action)
     }
   ];
 }
 
-async function takeOffSale(row: SourceProduct): Promise<void> {
+async function changeStatus(row: SourceProduct, action: string): Promise<void> {
+  const publish = row.status === 0;
   if (pending.value) return;
   pending.value = row.id;
   try {
     const accepted = await ElMessageBox.confirm(
-      t("productLinks.offSaleConfirm", {
+      t(publish ? "productLinks.onSaleConfirm" : "productLinks.offSaleConfirm", {
         name: row.name
       }),
-      t("productLinks.takeOffSale"),
+      action,
       {
         type: "warning",
-        confirmButtonText: t("productLinks.takeOffSale")
+        confirmButtonText: action
       }
     ).then(
       () => true,
       () => false
     );
     if (!accepted) return;
-    await takeSourceProductOffSale(row.id);
-    ElMessage.success(t("productLinks.offSaleSaved"));
+    await setSourceProductStatus(row.id, publish ? 1 : 0);
+    ElMessage.success(t(publish ? "productLinks.onSaleSaved" : "productLinks.offSaleSaved"));
     await load();
   } catch (error) {
     notifyError(error);
@@ -259,6 +310,16 @@ onActivated(() => {
       @search="search"
       @reset="reset"
     >
+      <template #actions>
+        <el-button
+          v-if="abilities.canEditProduct"
+          type="primary"
+          :loading="loadingShops"
+          data-test="source-add"
+          @click="openAdd"
+          >{{ t("productLinks.add") }}</el-button
+        >
+      </template>
       <template #primary>
         <div class="link-filters">
           <el-form-item :label="t('productLinks.productName')">
@@ -341,6 +402,51 @@ onActivated(() => {
         </div>
       </template>
     </ListSearch>
+    <el-dialog
+      v-model="addVisible"
+      :title="t('productLinks.add')"
+      width="min(460px, 94vw)"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!adding"
+      :show-close="!adding"
+      append-to-body
+      destroy-on-close
+    >
+      <el-form label-position="top" :disabled="adding" @submit.prevent="addProduct">
+        <el-form-item :label="t('productLinks.addShop')" required>
+          <el-select v-model="shopId" filterable>
+            <el-option
+              v-for="shop in shops"
+              :key="shop.id"
+              :value="shop.id"
+              :label="shop.shopName + ' · ' + shop.shopCode"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('productLinks.addItemId')" required>
+          <el-input
+            v-model.trim="itemId"
+            data-test="source-add-id"
+            inputmode="numeric"
+            :placeholder="t('productLinks.addIdHint')"
+          />
+        </el-form-item>
+        <el-alert :title="t('productLinks.addHint')" type="info" :closable="false" />
+      </el-form>
+      <template #footer>
+        <el-button :disabled="adding" @click="addVisible = false">{{
+          t("common.cancel")
+        }}</el-button>
+        <el-button
+          type="primary"
+          :loading="adding"
+          :disabled="!shopId || !validItemId"
+          data-test="source-add-submit"
+          @click="addProduct"
+          >{{ t("productLinks.addSubmit") }}</el-button
+        >
+      </template>
+    </el-dialog>
 
     <DataTable
       table-id="source-product-catalogue"

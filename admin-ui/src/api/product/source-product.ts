@@ -93,11 +93,15 @@ export function getSourceInventory(id: string): Promise<ProductInventory | null>
   return http.request({ method: "get", url: `/product/products/${id}/inventory` });
 }
 
-export function takeSourceProductOffSale(id: string): Promise<null> {
+export function addSourceProduct(shopId: string, itemId: string): Promise<string> {
+  return http.request({ method: "post", url: "/product/products", data: { shopId, itemId } });
+}
+
+export function setSourceProductStatus(id: string, status: 0 | 1): Promise<null> {
   return http.request({
     method: "put",
     url: `/product/products/${id}/status`,
-    data: { status: 0 }
+    data: { status }
   });
 }
 

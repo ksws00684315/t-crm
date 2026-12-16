@@ -38,6 +38,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
@@ -73,6 +74,7 @@ public class ProductSyncService {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
+  private final ProductCodeGenerator codes;
   private final ProductMapper products;
   private final ProductSkuMapper skus;
   private final ProductSyncStateMapper states;
@@ -89,6 +91,7 @@ public class ProductSyncService {
   private final TransactionTemplate tx;
 
   public ProductSyncService(
+      ProductCodeGenerator codes,
       ProductMapper products,
       ProductSkuMapper skus,
       ProductSyncStateMapper states,
@@ -103,6 +106,7 @@ public class ProductSyncService {
       CurrentUserContext current,
       ApplicationEventPublisher events,
       TransactionTemplate tx) {
+    this.codes = codes;
     this.products = products;
     this.skus = skus;
     this.states = states;
@@ -117,6 +121,59 @@ public class ProductSyncService {
     this.current = current;
     this.events = events;
     this.tx = tx;
+  }
+
+  /** Import one seller-owned item without publishing or updating an existing listing. */
+  public Long addSource(Long shopId, String itemId) {
+    ProductDO product = new ProductDO();
+    product.setShopId(shopId);
+    product.setWeidianItemId(itemId);
+    requireShop(product);
+    requireNewSource(shopId, itemId);
+    RemoteItem remote = read(product, null);
+    BigDecimal price = ProductSyncSnapshots.effectivePrice(remote);
+    Integer status = ProductSyncSnapshots.status(remote);
+    if (remote.shopId() != shopId
+        || !itemId.equals(remote.itemId())
+        || remote.name() == null
+        || remote.name().isBlank()
+        || price == null
+        || status == null) {
+      throw new BusinessException(
+          ErrorCode.WEIDIAN_API_FAILED, ProductLinkMessages.SOURCE_INCOMPLETE, null);
+    }
+    List<DetailContent> detail = readDetail(remote);
+    Long actor = current.id();
+    return tx.execute(
+        transaction -> {
+          products.lockShopItem(ProductRules.shopItemLockKey(shopId, itemId));
+          requireNewSource(shopId, itemId);
+          product.setProductCode(codes.next());
+          product.setName(remote.name());
+          product.setPrice(price);
+          product.setPriceCurrency("CNY");
+          product.setStatus(status);
+          product.setCreateBy(actor);
+          product.setUpdateBy(actor);
+          product.setDeleted(false);
+          try {
+            products.insert(product);
+          } catch (DuplicateKeyException e) {
+            throw new BusinessException(ErrorCode.PRODUCT_WEIDIAN_ID_EXISTS);
+          }
+          refreshInTx(product.getId(), remote, detail);
+          return product.getId();
+        });
+  }
+
+  private void requireNewSource(Long shopId, String itemId) {
+    if (products.existsAliveShopItem(shopId, itemId)
+        || products.findDeletedShopItemId(shopId, itemId) != null) {
+      throw new BusinessException(ErrorCode.PRODUCT_WEIDIAN_ID_EXISTS);
+    }
+    if (kolItems.existsCurrentShopItem(shopId, itemId)) {
+      throw new BusinessException(ErrorCode.PRODUCT_IS_EXCLUSIVE_ITEM);
+    }
   }
 
   /**
