@@ -131,8 +131,15 @@ describe("WithdrawalDrawer order columns (task 115, B9/B10)", () => {
       products: [{ id: "1", image: "", product: "商品甲", sku: "SKU-A" }],
       orderAmount: "530.00",
       rates: ["0.1500"],
-      occupied: "350.00",
-      remainingSnapshot: "180.00",
+      occupied: "50.00",
+      remainingSnapshot: "29.50",
+      reconciliation: {
+        settlement: "530.00",
+        rate: "0.1500",
+        commission: "79.50",
+        converted: false,
+        mixed: false
+      },
       ...overrides
     };
   }
@@ -162,45 +169,52 @@ describe("WithdrawalDrawer order columns (task 115, B9/B10)", () => {
     wrapper.unmount();
   });
 
-  it("renders the B9 order columns with amount, rate, 待确认 occupation and remaining", async () => {
+  it("shows only the six reconciliation columns and no products", async () => {
     const wrapper = await mountWithOrders([orderFixture()]);
-    const text = document.querySelector('[data-test="withdrawal-detail"]')?.textContent;
-    expect(text).toContain(i18n.global.t("finance.orderAmount"));
-    expect(text).toContain(i18n.global.t("finance.rate"));
-    expect(text).toContain(i18n.global.t("finance.actualCommission"));
-    expect(text).toContain(i18n.global.t("finance.orderOccupied"));
-    expect(text).toContain(i18n.global.t("finance.remainingSnapshot"));
-    // 订单金额 and 佣金比例 render the fetched values; 实际佣金 stays 待确认 (M0 pending).
-    expect(text).toContain("¥530.00");
-    expect(text).toContain("15%");
-    expect(text).toContain(i18n.global.t("finance.pendingConfirm"));
-    expect(text).toContain("¥350.00");
-    expect(text).toContain("¥180.00");
+    const text = document.querySelector('[data-test="withdrawal-detail"]')!.textContent!;
+    for (const key of [
+      "orderNo",
+      "orderAmount",
+      "rate",
+      "actualCommission",
+      "orderOccupied",
+      "remainingSnapshot"
+    ]) {
+      expect(text).toContain(i18n.global.t("finance." + key));
+    }
+    for (const amount of ["¥530.00", "15%", "¥79.50", "¥50.00", "¥29.50"])
+      expect(text).toContain(amount);
+    expect(text).not.toMatch(/待确认|商品甲|SKU-A|商品ID|整单/);
     wrapper.unmount();
   });
 
-  it("joins every distinct rate snapshot with the localized format on mixed-rate orders", async () => {
-    // Task 115 review: rates[] comes per snapshot; the cell formats each instead of parsing.
-    const wrapper = await mountWithOrders([orderFixture({ rates: ["0.1200", "0.1500"] })]);
-    const text = document.querySelector('[data-test="withdrawal-detail"]')?.textContent;
-    expect(text).toContain("12% / 15%");
+  it("labels converted amounts and weighted rates", async () => {
+    const wrapper = await mountWithOrders([
+      orderFixture({
+        reconciliation: {
+          settlement: "318.00",
+          rate: "0.2500",
+          commission: "79.50",
+          converted: true,
+          mixed: true
+        }
+      })
+    ]);
+    const text = document.querySelector('[data-test="withdrawal-detail"]')!.textContent!;
+    expect(text).toContain("¥318.00");
+    expect(text).toContain("25%");
+    expect(text).toContain("折算");
+    expect(text).toContain("综合");
     wrapper.unmount();
   });
 
-  it("blanks 订单金额 when a line misses its historical price and shows the rate dash", async () => {
-    const wrapper = await mountWithOrders([orderFixture({ orderAmount: null, rates: [] })]);
-    const text = document.querySelector('[data-test="withdrawal-detail"]')?.textContent;
-    expect(text).toContain(i18n.global.t("finance.missingHistoricalPrice"));
-    expect(text).toContain("—");
-    wrapper.unmount();
-  });
-
-  it("keeps the product column and the snapshot note about remaining amount", async () => {
-    const wrapper = await mountWithOrders([orderFixture()]);
-    const text = document.querySelector('[data-test="withdrawal-detail"]')?.textContent;
-    expect(text).toContain(i18n.global.t("finance.orderProduct"));
-    expect(text).toContain("商品甲");
-    expect(text).toContain(i18n.global.t("finance.orderSnapshotNote"));
+  it("never substitutes a historical list price for an unavailable settlement", async () => {
+    const wrapper = await mountWithOrders([
+      orderFixture({ reconciliation: null, remainingSnapshot: null })
+    ]);
+    const text = document.querySelector('[data-test="withdrawal-detail"]')!.textContent!;
+    expect(text).not.toContain("¥530.00");
+    expect(text).toContain(i18n.global.t("finance.unverified"));
     wrapper.unmount();
   });
 });

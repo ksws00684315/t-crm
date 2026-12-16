@@ -48,26 +48,22 @@ const financeNote = computed(
     "—"
 );
 const columns = computed<DataColumn[]>(() => [
-  // Task 115 (1105 sheet B9): order no, order amount, rate, actual commission, occupation and
-  // remaining amount; the product column stays (the sheet keeps it) and moves last.
   { key: "orderNo", align: "left" as const, label: t("finance.orderNo"), minWidth: 200 },
   {
     key: "orderAmount",
     label: t("finance.orderAmount"),
-    minWidth: 140,
-    amount: true,
-    tooltip: true
+    minWidth: 168,
+    amount: true
   },
-  { key: "rates", label: t("finance.rate"), minWidth: 110 },
-  { key: "actualCommission", label: t("finance.actualCommission"), minWidth: 150 },
+  { key: "rates", label: t("finance.rate"), minWidth: 140 },
+  { key: "actualCommission", label: t("finance.actualCommission"), minWidth: 140, amount: true },
   { key: "occupied", label: t("finance.orderOccupied"), minWidth: 140, amount: true },
   {
     key: "remainingSnapshot",
     label: t("finance.remainingSnapshot"),
     minWidth: 160,
     amount: true
-  },
-  { key: "product", align: "left" as const, label: t("finance.orderProduct"), minWidth: 380 }
+  }
 ]);
 async function loadDetail() {
   const sequence = ++detailSequence;
@@ -211,7 +207,7 @@ watch(
         </el-result>
         <template v-else>
           <DataTable
-            table-id="withdrawal-associated-orders-v2"
+            table-id="withdrawal-associated-orders-v4"
             :rows="rows"
             :columns="columns"
             :total="total"
@@ -220,36 +216,28 @@ watch(
             plain
           >
             <template #cell-orderNo="{ row }"><CopyText :value="row.orderNo" /></template>
-            <template #cell-orderAmount="{ row }">{{
-              row.orderAmount === null
-                ? t("finance.missingHistoricalPrice")
-                : formatAmountWithCurrency(row.orderAmount)
-            }}</template>
-            <template #cell-rates="{ row }">{{
-              row.rates.length ? row.rates.map(formatRate).join(" / ") : "—"
-            }}</template>
-            <!-- Actual commission waits for the M0 settlement-flow confirmation (amount terms §6 P1). -->
-            <template #cell-actualCommission>{{ t("finance.pendingConfirm") }}</template>
-            <template #cell-product="{ row }">
-              <div class="products">
-                <div v-for="product in row.products" :key="product.id" class="product-row">
-                  <el-image
-                    :src="product.image"
-                    :alt="product.product"
-                    class="product-image"
-                    fit="cover"
-                  >
-                    <template #error
-                      ><span>{{ t("finance.noImage") }}</span></template
-                    >
-                  </el-image>
-                  <div class="product-copy">
-                    <span class="product-name">{{ product.product }}</span><small>{{
-                      product.sku || "—"
-                    }}</small>
-                  </div>
-                </div>
-              </div>
+            <template #cell-orderAmount="{ row }">
+              <span v-if="row.reconciliation?.converted" class="basis-tag">{{
+                t("finance.convertedBasis")
+              }}</span>
+              {{
+                row.reconciliation?.settlement != null
+                  ? formatAmountWithCurrency(row.reconciliation.settlement)
+                  : t("finance.unverified")
+              }}
+            </template>
+            <template #cell-rates="{ row }">
+              <span v-if="row.reconciliation?.mixed" class="basis-tag">{{
+                t("finance.blendedRate")
+              }}</span>
+              {{ row.reconciliation?.rate ? formatRate(row.reconciliation.rate) : "—" }}
+            </template>
+            <template #cell-actualCommission="{ row }">
+              {{
+                row.reconciliation?.commission != null
+                  ? formatAmountWithCurrency(row.reconciliation.commission)
+                  : t("finance.unverified")
+              }}
             </template>
             <template #cell-occupied="{ row }"
               ><span class="order-money">{{
@@ -311,7 +299,6 @@ watch(
   font-weight: 400;
   color: var(--el-text-color-primary);
 }
-.product-copy small,
 .snapshot-note {
   color: var(--tcrm-color-text-secondary);
   font-size: var(--tcrm-font-size-help);
@@ -331,37 +318,13 @@ watch(
 .orders-pager > span {
   color: var(--tcrm-color-text-secondary);
 }
-.products {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tcrm-space-2);
-}
-.product-row {
-  display: flex;
-  align-items: center;
-  gap: var(--tcrm-space-2);
-  min-width: 0;
-  min-height: 44px;
-}
-.product-image {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  border-radius: var(--tcrm-radius-control);
-}
-.product-copy {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.product-name {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: var(--tcrm-line-height-body);
-}
-.product-copy small {
-  white-space: normal;
-  overflow-wrap: anywhere;
+.basis-tag {
+  padding: 2px 5px;
+  margin-right: var(--tcrm-space-1);
+  border-radius: var(--el-border-radius-small);
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  font-size: var(--tcrm-font-size-help);
 }
 .order-money {
   display: block;

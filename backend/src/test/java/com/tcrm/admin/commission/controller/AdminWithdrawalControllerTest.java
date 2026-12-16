@@ -157,7 +157,9 @@ class AdminWithdrawalControllerTest {
                         "530.00",
                         List.of("0.1000"),
                         "350.00",
-                        "0.00")),
+                        "0.00",
+                        new com.tcrm.admin.commission.service.WithdrawalService.Reconciliation(
+                            "3500.00", "0.1000", "350.00", true, false))),
                 1L,
                 1,
                 10));
@@ -168,6 +170,7 @@ class AdminWithdrawalControllerTest {
         .andExpect(jsonPath("$.data.items[0].id").value("901"))
         .andExpect(jsonPath("$.data.items[0].orderNo").value("WD1001"))
         // Task 115 (1105 sheet B9): the order amount and the commission rate snapshot columns.
+        .andExpect(jsonPath("$.data.items[0].reconciliation.settlement").value("3500.00"))
         .andExpect(jsonPath("$.data.items[0].orderAmount").value("530.00"))
         .andExpect(jsonPath("$.data.items[0].rates.length()").value(1))
         .andExpect(jsonPath("$.data.items[0].rates[0]").value("0.1000"))

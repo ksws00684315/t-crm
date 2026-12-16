@@ -1055,7 +1055,7 @@ public class WithdrawalService {
           for (OrderAmountDTO amount : orderItems.listOrderAmounts(orderIds)) {
             amountsByOrder.put(amount.orderId(), amount);
           }
-          Map<Long, List<String>> ratesByOrder = orderRates(orderIds, row.kolId());
+          Map<Long, OrderTerms> termsByOrder = orderTerms(orderIds, row.kolId());
           List<OrderView> items = new ArrayList<>();
           for (WithdrawalMapper.OrderSnapshotRow snapshot : snapshots) {
             List<ProductView> products =
@@ -1076,17 +1076,26 @@ public class WithdrawalService {
                         amount
                             .itemAmount()
                             .add(amount.freight() == null ? BigDecimal.ZERO : amount.freight()));
+            OrderTerms terms =
+                termsByOrder.getOrDefault(
+                    snapshot.orderId(), new OrderTerms(List.of(), null, null));
             items.add(
                 new OrderView(
                     snapshot.id(),
                     snapshot.orderNo(),
                     products,
                     orderAmount,
-                    ratesByOrder.getOrDefault(snapshot.orderId(), List.of()),
+                    terms.rates(),
                     money(snapshot.occupiedCny()),
                     snapshot.remainingSnapshotCny() == null
                         ? null
-                        : money(snapshot.remainingSnapshotCny())));
+                        : money(snapshot.remainingSnapshotCny()),
+                    reconcile(
+                        snapshot.occupiedCny(),
+                        snapshot.remainingSnapshotCny(),
+                        terms.basis(),
+                        terms.rate(),
+                        terms.rates().size() > 1)));
           }
           return new PageResult<>(items, total == null ? 0L : total, page, size);
         });
@@ -1097,7 +1106,7 @@ public class WithdrawalService {
    * commission lines, ascending; the portal formats and joins them, so mixed-rate orders show every
    * snapshot instead of failing to parse one joined string.
    */
-  private Map<Long, List<String>> orderRates(List<Long> orderIds, long kolId) {
+  private Map<Long, OrderTerms> orderTerms(List<Long> orderIds, long kolId) {
     if (orderIds.isEmpty()) {
       return Map.of();
     }
@@ -1111,18 +1120,66 @@ public class WithdrawalService {
     Map<Long, BigDecimal> rateByState =
         CommissionRateSnapshots.rateByStateId(
             itemRevisions, states.stream().map(CommissionItemStateDO::getId).toList());
-    Map<Long, TreeSet<BigDecimal>> ratesByOrder = new HashMap<>();
-    for (CommissionItemStateDO state : states) {
-      BigDecimal rate = rateByState.get(state.getId());
-      if (rate != null) {
-        ratesByOrder.computeIfAbsent(state.getOrderId(), k -> new TreeSet<>()).add(rate);
-      }
-    }
-    Map<Long, List<String>> result = new HashMap<>();
-    for (var entry : ratesByOrder.entrySet()) {
-      result.put(entry.getKey(), entry.getValue().stream().map(BigDecimal::toPlainString).toList());
-    }
+    Map<Long, OrderTerms> result = new HashMap<>();
+    var groups = states.stream().collect(Collectors.groupingBy(CommissionItemStateDO::getOrderId));
+    groups.forEach((id, lines) -> result.put(id, termsFor(lines, rateByState)));
     return result;
+  }
+
+  private record OrderTerms(List<String> rates, BigDecimal basis, BigDecimal rate) {}
+
+  private static OrderTerms termsFor(
+      List<CommissionItemStateDO> lines, Map<Long, BigDecimal> rates) {
+    var distinct = new TreeSet<BigDecimal>();
+    BigDecimal basis = BigDecimal.ZERO;
+    BigDecimal weighted = BigDecimal.ZERO;
+    boolean complete = true;
+    for (var line : lines) {
+      BigDecimal rate = rates.get(line.getId());
+      if (rate == null || rate.signum() < 0 || rate.compareTo(BigDecimal.ONE) > 0) {
+        return new OrderTerms(List.of(), null, null);
+      }
+      distinct.add(rate);
+      BigDecimal net =
+          CommissionSettlementRules.effectiveBasis(
+              line.getBasisCny(), line.getBasisIncludesRefund(), line.getSuccessfulRefundCny());
+      if (net == null) {
+        complete = false;
+        continue;
+      }
+      basis = basis.add(net);
+      weighted = weighted.add(net.multiply(rate));
+    }
+    BigDecimal rate = null;
+    if (distinct.size() == 1) {
+      rate = distinct.first();
+    } else if (complete && basis.signum() > 0) {
+      rate = weighted.divide(basis, 4, RoundingMode.HALF_UP);
+    }
+    return new OrderTerms(
+        distinct.stream().map(BigDecimal::toPlainString).toList(), complete ? basis : null, rate);
+  }
+
+  /** Display only. Never change a withdrawal allocation or the underlying order. */
+  public record Reconciliation(
+      String settlement, String rate, String commission, boolean converted, boolean mixed) {}
+
+  static Reconciliation reconcile(
+      BigDecimal occupied, BigDecimal remaining, BigDecimal basis, BigDecimal rate, boolean mixed) {
+    BigDecimal commission = remaining == null ? null : occupied.add(remaining);
+    if (rate == null || rate.signum() <= 0 || commission == null) {
+      return new Reconciliation(
+          null,
+          rate == null ? null : rate.toPlainString(),
+          commission == null ? null : money(commission),
+          false,
+          mixed);
+    }
+    boolean converted =
+        basis == null || CommissionSettlementRules.accrue(basis, rate).compareTo(commission) != 0;
+    BigDecimal settlement = converted ? commission.divide(rate, 2, RoundingMode.HALF_UP) : basis;
+    return new Reconciliation(
+        money(settlement), rate.toPlainString(), money(commission), converted, mixed);
   }
 
   /** One order row of the allocation pagination (contract §6.2 / #112). */
@@ -1133,7 +1190,8 @@ public class WithdrawalService {
       String orderAmount,
       List<String> rates,
       String occupied,
-      String remainingSnapshot) {}
+      String remainingSnapshot,
+      Reconciliation reconciliation) {}
 
   /** One product line inside an order row. */
   public record ProductView(long id, String image, String product, String sku) {}
