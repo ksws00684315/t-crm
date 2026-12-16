@@ -470,6 +470,31 @@ class OrderSettlementFlowIT {
   }
 
   @Test
+  void shouldRecomputeLegacyCancelledRefundThroughSettlementRetry() throws Exception {
+    stubIncomeDetail(incomeRow("600"));
+    long cancelled = insertRefund(itemA, "UNKNOWN");
+    jdbc.update("UPDATE crm_refund SET raw_status = '9' WHERE id = ?", cancelled);
+    assertThat(pullSucceeds()).isTrue();
+    assertThat(itemField(itemA, "after_sales")).isEqualTo(true);
+
+    jdbc.execute(
+        (ConnectionCallback<Void>)
+            connection -> {
+              ScriptUtils.executeSqlScript(
+                  connection,
+                  new ClassPathResource(
+                      "db/migration/V202612160930__repair_cancelled_weidian_refunds.sql"));
+              return null;
+            });
+    assertThat(orderField("settlement_recompute_failures")).isEqualTo(1);
+    assertThat(pullSucceeds()).isTrue();
+    assertThat(orderField("settlement_recompute_failures")).isEqualTo(0);
+    assertThat(itemField(itemA, "after_sales")).isEqualTo(false);
+    assertThat(itemField(itemB, "after_sales")).isEqualTo(false);
+    assertThat(itemField(itemA, "accrued_commission_cny")).isEqualTo(new BigDecimal("0.40"));
+  }
+
+  @Test
   void shouldRecomputeLegacyFrozenAccrualThroughSettlementRetry() throws Exception {
     stubIncomeDetail(incomeRow("600"));
     long refundId = insertRefund(itemA, "UNKNOWN");
