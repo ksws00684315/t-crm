@@ -12,9 +12,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Daily wallet reconciliation (design §4.8: 余额每天与明细合计核对一次，不一致记 ERROR). Task 63 adds the withdrawal
- * comparison: the funding occupation (pending + paid applications) must sit inside the wallet
- * balance, and the balance must equal the ledger sum.
+ * Daily wallet reconciliation (design §9 钱包核对: 余额每天与明细合计核对一次，不一致记 ERROR): the balance must equal
+ * the ledger sum, and the in-flight withdrawal occupation (pending review and payment) must sit
+ * inside the balance (§4.8.2).
  */
 @Component
 public class CommissionWalletReconcileJob {
@@ -66,19 +66,20 @@ public class CommissionWalletReconcileJob {
         mismatches++;
         continue;
       }
-      BigDecimal funding = withdrawals.sumFundingOccupied(kolId);
-      // Funding money must stay inside the balance, but a negative balance on its own is expected:
-      // a clawback or a prepay deduction leaves the creator in debt until later credits recover it
-      // (task 113). Only a live withdrawal on top of the balance needs manual attention, so the
-      // comparison runs only when something is actually occupied (task 123).
-      if (funding.signum() > 0 && funding.compareTo(balance) > 0) {
+      BigDecimal occupied = withdrawals.sumActiveOccupied(kolId);
+      // In-flight applications only: a paid one has already left the balance through its
+      // COMMISSION_WITHDRAWAL entry (design §4.8.2), so counting it would flag every creator
+      // after the first payout. A negative balance on its own is expected (clawback or prepay
+      // deduction, task 113); only a live withdrawal on top of the balance needs manual
+      // attention, so the comparison runs only when something is occupied (task 123).
+      if (occupied.signum() > 0 && occupied.compareTo(balance) > 0) {
         LOG.error(
             "withdrawal occupation exceeds wallet balance: tenant {}, kol {}, balance {},"
-                + " funding occupation {}",
+                + " in-flight occupation {}",
             TenantScope.companyId(),
             kolId,
             balance,
-            funding);
+            occupied);
         mismatches++;
       }
     }

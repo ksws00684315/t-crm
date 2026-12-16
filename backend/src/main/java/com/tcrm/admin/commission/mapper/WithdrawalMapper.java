@@ -713,15 +713,6 @@ public interface WithdrawalMapper {
       java.time.Instant submittedAt,
       java.time.Instant paidAt) {}
 
-  /** Funding occupation of one creator: pending + paid applications hold this money. */
-  @Select(
-      """
-      SELECT COALESCE(SUM(amount_cny), 0)
-      FROM crm_commission_withdrawal
-      WHERE kol_id = #{kolId} AND status IN ('PENDING_REVIEW', 'PENDING_PAYMENT', 'PAID')
-      """)
-  BigDecimal sumFundingOccupied(@Param("kolId") long kolId);
-
   /** All funding-status occupations of one creator (order-chain states, task 64 workbench). */
   @Select(
       """
