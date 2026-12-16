@@ -103,6 +103,11 @@ const zhCN = {
       ordersAndUnits: "订单数/销量",
       cohortRefundAmount: "退款金额",
       paidPrepay: "已付预付款",
+      withdrawableAmount: "当前可提现",
+      withdrawableBadge: "累计余额",
+      withdrawableHint:
+        "达人账户当前总可提现余额（历史累计可提现总额，已扣除已提现、提现中及预付冲抵部分），不受上方时间段与店铺筛选影响。",
+      withdrawableScopeNote: "「当前可提现」为达人账户累计余额，不受时间段与店铺筛选影响",
       paidCommission: "已付佣金",
       periodCommission: "当期预估佣金",
       cumulativeExpense: "累计支出",
