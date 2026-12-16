@@ -130,7 +130,11 @@ public class KolPromotionService {
           Map<String, Object> before = KolPromotionSupport.profileSnapshot(kol);
           String social =
               SocialAccountsJson.write(
-                  primarySocial(command.primaryPlatform(), command.primaryHandle(), kol));
+                  primarySocial(
+                      command.primaryPlatform(),
+                      command.primaryHandle(),
+                      command.primaryUrl(),
+                      kol));
           Instant now = Instant.now();
           int updated =
               kols.update(
@@ -142,6 +146,8 @@ public class KolPromotionService {
                       .set(KolDO::getDiscord, blankToNull(command.discord()))
                       .set(KolDO::getBdDiscord, blankToNull(command.bdDiscord()))
                       .set(KolDO::getBdWhatsapp, blankToNull(command.bdWhatsapp()))
+                      .set(KolDO::getReferrer, blankToNull(command.referrer()))
+                      .set(KolDO::getReferrerCommission, blankToNull(command.referrerCommission()))
                       .set(KolDO::getCountry, country(command.country()))
                       .set(KolDO::getRemark, blankToNull(command.remark()))
                       .set(
@@ -385,10 +391,11 @@ public class KolPromotionService {
         kol.getPromotionRemark());
   }
 
-  private List<SocialAccountDTO> primarySocial(String platform, String handle, KolDO existing) {
+  private List<SocialAccountDTO> primarySocial(
+      String platform, String handle, String url, KolDO existing) {
     List<SocialAccountDTO> current = SocialAccountsJson.read(existing.getSocialAccounts());
     if (platform == null || platform.isBlank()) {
-      if (handle != null && !handle.isBlank()) {
+      if ((handle != null && !handle.isBlank()) || url != null) {
         throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
       }
       return current;
@@ -397,7 +404,7 @@ public class KolPromotionService {
       throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
     }
     List<SocialAccountDTO> out = new ArrayList<>();
-    out.add(new SocialAccountDTO(platform, handle.strip(), null, null, true));
+    out.add(new SocialAccountDTO(platform, handle.strip(), url, null, true));
     for (SocialAccountDTO a : current) {
       if (!a.primary()) {
         out.add(a);
@@ -562,5 +569,8 @@ public class KolPromotionService {
       String remark,
       String discord,
       String bdDiscord,
-      String bdWhatsapp) {}
+      String bdWhatsapp,
+      String referrer,
+      String referrerCommission,
+      String primaryUrl) {}
 }

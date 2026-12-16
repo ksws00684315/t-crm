@@ -673,6 +673,33 @@ class WithdrawalServiceTest {
   // ------------------------------------------------------------------ order snapshot view
 
   @Test
+  void shouldReconcileSettlementWithSnapshotAtCentPrecision() {
+    var rate = new BigDecimal("0.2500");
+    var full =
+        WithdrawalService.reconcile(
+            new BigDecimal("65.88"), BigDecimal.ZERO, new BigDecimal("263.50"), rate, false);
+    assertThat(full.settlement()).isEqualTo("263.50");
+    assertThat(full.converted()).isFalse();
+    var split =
+        WithdrawalService.reconcile(
+            new BigDecimal("30.90"), BigDecimal.ZERO, new BigDecimal("443.60"), rate, false);
+    assertThat(split.settlement()).isEqualTo("123.60");
+    assertThat(split.converted()).isTrue();
+    var partial =
+        WithdrawalService.reconcile(
+            new BigDecimal("40"), new BigDecimal("22.50"), new BigDecimal("250"), rate, false);
+    assertThat(partial.commission()).isEqualTo("62.50");
+    assertThat(partial.settlement()).isEqualTo("250.00");
+    assertThat(WithdrawalService.reconcile(BigDecimal.ONE, null, null, rate, false).commission())
+        .isNull();
+    assertThat(
+            WithdrawalService.reconcile(
+                    BigDecimal.ONE, BigDecimal.ZERO, null, BigDecimal.ZERO, false)
+                .settlement())
+        .isNull();
+  }
+
+  @Test
   void shouldEnrichOrderSnapshotsWithOrderAmountAndRate_forTheDetailView() {
     // Task 115 (1105 sheet B9): the withdrawal detail's order rows carry 订单金额 (goods total +
     // freight) and the commission rate snapshot of the order's lines.
@@ -740,10 +767,12 @@ class WithdrawalServiceTest {
                     1009L, new BigDecimal("60.00"), BigDecimal.ZERO)));
     var first = new CommissionItemStateDO();
     first.setId(3021L);
+    first.setBasisCny(new BigDecimal("20.00"));
     first.setOrderId(1009L);
     first.setKolId(KOL);
     var second = new CommissionItemStateDO();
     second.setId(3022L);
+    second.setBasisCny(new BigDecimal("40.00"));
     second.setOrderId(1009L);
     second.setKolId(KOL);
     var previousOwner = new CommissionItemStateDO();
@@ -763,6 +792,8 @@ class WithdrawalServiceTest {
 
     var page = service.orders(reviewer("commission:view"), ID, 1, 20);
 
+    assertThat(page.items().getFirst().reconciliation().mixed()).isTrue();
+    assertThat(page.items().getFirst().reconciliation().rate()).isEqualTo("0.4333");
     // Ascending and deduplicated; the same rate on two lines collapses into one entry.
     assertThat(page.items().getFirst().rates()).containsExactly("0.1500", "1.0000");
   }

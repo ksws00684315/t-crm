@@ -11,11 +11,9 @@ import java.util.Map;
  * M0 to confirm the real value sets.
  */
 public final class RefundDictionary {
-  /**
-   * Raw refund status values of {@code refundBasicInfo.status}. The design fixes only 10 = refund
-   * completed (design §5.2 crm_refund); intermediate and cancelled values are added here after M0.
-   */
-  private static final Map<String, RefundStatus> STATUSES = Map.of("10", RefundStatus.SUCCESS);
+  /** open.sellerQueryRefundDetail 2.0: cancellation is terminal without a payout. */
+  private static final Map<String, RefundStatus> STATUSES =
+      Map.of("9", RefundStatus.CLOSED, "10", RefundStatus.SUCCESS);
 
   /**
    * Raw refund type values of {@code refundBasicInfo.refund_type}: 1 refund only, 2 return and

@@ -32,6 +32,7 @@ import com.tcrm.admin.security.api.Role;
 import com.tcrm.admin.shared.AuditSanitizer;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TestTransactions;
+import com.tcrm.admin.system.api.BdRoleRemovedEvent;
 import com.tcrm.admin.system.api.BdUserApi;
 import com.tcrm.admin.system.api.BdUserDTO;
 import com.tcrm.admin.system.api.ExternalAuditApi;
@@ -326,6 +327,18 @@ class BdTransferServiceTest {
     when(transfers.update(isNull(), any())).thenReturn(0);
     assertThatThrownBy(() -> service.cancel(21L))
         .hasMessage(ErrorCode.KOL_TRANSFER_NOT_SCHEDULED.message());
+  }
+
+  @Test
+  void shouldUnassignCreatorsWhenBdChangesPost() {
+    when(kols.selectList(any())).thenReturn(List.of(kol(11L, 5L)));
+    TestTransactions.template()
+        .executeWithoutResult(
+            status -> service.onBdRoleRemoved(new BdRoleRemovedEvent(1L, 5L, 9L)));
+    var next = ArgumentCaptor.forClass(KolBdHistoryDO.class);
+    verify(history).insert(next.capture());
+    assertThat(next.getValue().getBdUserId()).isNull();
+    verify(history).closeCurrent(11L, NOW, 9L);
   }
 
   @Test

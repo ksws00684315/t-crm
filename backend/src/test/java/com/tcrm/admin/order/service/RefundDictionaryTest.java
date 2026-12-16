@@ -15,7 +15,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class RefundDictionaryTest {
   @Test
-  void shouldMapTheOnlyKnownStatusToSuccess() {
+  void shouldDistinguishCancellationFromSuccessfulRefund() {
+    assertThat(RefundDictionary.statusOf("9")).isEqualTo(RefundStatus.CLOSED);
     assertThat(RefundDictionary.statusOf("10")).isEqualTo(RefundStatus.SUCCESS);
   }
 

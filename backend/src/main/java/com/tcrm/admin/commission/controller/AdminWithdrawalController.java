@@ -475,7 +475,8 @@ public class AdminWithdrawalController {
       String orderAmount,
       List<String> rates,
       String occupied,
-      String remainingSnapshot) {
+      String remainingSnapshot,
+      WithdrawalService.Reconciliation reconciliation) {
     static WithdrawalOrderVO from(OrderView order) {
       return new WithdrawalOrderVO(
           Long.toString(order.id()),
@@ -484,7 +485,8 @@ public class AdminWithdrawalController {
           order.orderAmount(),
           List.copyOf(order.rates()),
           order.occupied(),
-          order.remainingSnapshot());
+          order.remainingSnapshot(),
+          order.reconciliation());
     }
   }
 

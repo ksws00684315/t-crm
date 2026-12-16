@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PermissionChoices from "../post-template/PermissionChoices.vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { CompanyEdition } from "@/api/types";
@@ -82,18 +83,7 @@ function toggleGroup(codes: readonly string[], checked: boolean): void {
           {{ t("user.selectAll") }}
         </el-checkbox>
       </div>
-      <el-checkbox
-        v-for="item in group.items"
-        :key="item.code"
-        :model-value="item.checked"
-        :data-test="`perm-${item.code}`"
-        @change="toggleOne(item.code, isChecked($event))"
-      >
-        <span class="perm-item">
-          <span class="perm-item__name">{{ item.name }}</span>
-          <span v-if="item.desc" class="perm-item__desc">{{ item.desc }}</span>
-        </span>
-      </el-checkbox>
+      <PermissionChoices :items="group.items" test-prefix="perm" @toggle="toggleOne" />
     </section>
     <p class="perm-exclusive" data-test="dependencies">
       {{ t("user.permissionDependencies") }}
@@ -107,52 +97,39 @@ function toggleGroup(codes: readonly string[], checked: boolean): void {
 
 <style scoped>
 .perm-group {
-  margin-bottom: 12px;
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: var(--tcrm-space-4);
+  padding: var(--tcrm-space-3) 0;
+  border-top: 1px solid var(--el-border-color-lighter);
 }
-
 .perm-group__head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
+  align-items: flex-start;
+  flex-direction: column;
 }
-
 .perm-group__title {
   font-weight: 600;
+  line-height: 32px;
 }
-
-.perm-item {
-  display: inline-flex;
-  flex-direction: column;
-  line-height: 1.3;
-  white-space: normal;
+.perm-group__head :deep(.el-checkbox) {
+  margin: 0;
 }
-
-.perm-item__desc {
-  color: var(--el-text-color-secondary);
-  font-size: var(--tcrm-font-size-help);
+@media (max-width: 767px) {
+  .perm-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--tcrm-space-2);
+  }
+  .perm-group__head {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
 }
-
-.perm-group :deep(.el-checkbox) {
-  display: flex;
-  align-items: flex-start;
-  height: auto;
-  margin-right: 0;
-  margin-bottom: 6px;
-}
-
 .perm-exclusive {
   margin: 8px 0 0;
   color: var(--el-text-color-secondary);
   font-size: var(--tcrm-font-size-body);
   line-height: 22px;
-}
-@media (max-width: 767px) {
-  .perm-group :deep(.el-checkbox) {
-    min-height: var(--tcrm-control-height-mobile);
-  }
-  .perm-group__head :deep(.el-checkbox) {
-    align-items: center;
-  }
 }
 </style>

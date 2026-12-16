@@ -24,6 +24,8 @@ const kol: KolVO = {
   bdUserId: "1",
   bdUserName: "BD Five",
   bdDiscord: "bd5#0001",
+  referrer: "Sam",
+  referrerCommission: "3%",
   bdWhatsapp: "+447700900123",
   defaultRate: "0.1550",
   status: 1,
@@ -212,6 +214,8 @@ describe("creator profile dialog read-only switch and grouped inviter informatio
     expect(document.body.querySelector('[data-test="profile-view"]')).not.toBeNull();
     expect(document.body.querySelector('[data-test="profile-name"]')).toBeNull();
     expect(element("profile-view-name").text()).toBe("Alice");
+    expect(element("profile-view-referrer").text()).toBe("Sam");
+    expect(element("profile-view-referrerCommission").text()).toBe("3%");
     expect(document.body.querySelector('[data-test="profile-edit"]')).not.toBeNull();
     expect(document.body.querySelector('[data-test="profile-save"]')).toBeNull();
 
@@ -235,7 +239,12 @@ describe("creator profile dialog read-only switch and grouped inviter informatio
 
     expect(kolApi.editKol).toHaveBeenCalledWith(
       "9007199254740993",
-      expect.objectContaining({ bdDiscord: "bd9#0001", bdWhatsapp: "+447700900999" })
+      expect.objectContaining({
+        referrer: "Sam",
+        referrerCommission: "3%",
+        bdDiscord: "bd9#0001",
+        bdWhatsapp: "+447700900999"
+      })
     );
     expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([false]);
     wrapper.unmount();
@@ -246,6 +255,7 @@ describe("creator profile dialog read-only switch and grouped inviter informatio
     vi.mocked(kolApi.reviewKol).mockReset().mockResolvedValue(null);
     const wrapper = await openDialog({ reviewStatus: "PENDING" }, true);
 
+    await element("profile-social-url").setValue("https://example.test/alice");
     // The inviter name stays read-only; the business accounts are stored per creator (task 176).
     expect(element("profile-inviter").text()).toBe("BD Five");
     expect(inputOf("profile-bd-discord").disabled).toBe(false);
@@ -258,7 +268,13 @@ describe("creator profile dialog read-only switch and grouped inviter informatio
 
     expect(kolApi.reviewKol).toHaveBeenCalledWith(
       kol.id,
-      expect.objectContaining({ bdDiscord: "bd9#0001", bdWhatsapp: "+447700900999" })
+      expect.objectContaining({
+        primaryUrl: "https://example.test/alice",
+        referrer: "Sam",
+        referrerCommission: "3%",
+        bdDiscord: "bd9#0001",
+        bdWhatsapp: "+447700900999"
+      })
     );
     wrapper.unmount();
   });

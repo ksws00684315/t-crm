@@ -107,6 +107,13 @@ export interface Allocation {
   orderRemainingSnapshot?: string | null;
 }
 export interface WithdrawalOrder {
+  reconciliation?: {
+    settlement: string | null;
+    rate: string | null;
+    commission: string | null;
+    converted: boolean;
+    mixed: boolean;
+  } | null;
   id: string;
   orderNo: string;
   products: Pick<Allocation, "id" | "image" | "product" | "sku">[];

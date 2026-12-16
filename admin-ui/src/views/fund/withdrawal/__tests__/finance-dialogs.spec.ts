@@ -12,6 +12,12 @@ import IncomeDrawer from "@/views/kol/income/IncomeDrawer.vue";
 vi.mock("@/api/commission/finance", () => ({
   getIncome: vi.fn(),
   getWithdrawal: vi.fn(),
+  getWithdrawalRecipient: vi.fn().mockResolvedValue({
+    type: "PAYPAL",
+    account: "alex@example.test",
+    holder: "Test Alex",
+    currency: "USD"
+  }),
   getWithdrawalOrders: vi.fn(),
   payWithdrawal: vi.fn(),
   uploadWithdrawalVoucher: vi.fn(),
@@ -102,7 +108,7 @@ describe("financial drawers and payment registration", () => {
     expect(text).toContain("t1023_WD001");
     expect(text).toContain("t1023_WD010");
     expect(text).toContain(
-      "剩余金额为申请时该笔订单剩余可提现金额的快照；实际佣金需等结算流水核实后另计（待确认）。"
+      "佣金金额 = 订单结算金额 × 佣金比例 = 本次提现占用 + 剩余佣金。标注“折算”的金额按申请时可提现佣金折算，综合比例按净成交金额加权。"
     );
     expect(text).toContain("运营备注");
     expect(text).toContain("财务备注");
