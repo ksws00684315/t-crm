@@ -8,10 +8,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tcrm.admin.ChainScheduler;
 import com.tcrm.admin.CompanySessions;
 import com.tcrm.admin.FakeWeidian;
 import com.tcrm.admin.WeidianTestProperties;
-import com.tcrm.admin.order.service.OrderSyncCoordinator;
 import com.tcrm.admin.product.service.ProductSyncWorker;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -47,6 +48,7 @@ import tools.jackson.databind.node.ObjectNode;
 @Testcontainers
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(ChainScheduler.class)
 class ProductSyncIT {
   private static final String PASSWORD = UUID.randomUUID().toString();
   private static final String TOKEN = "X-Admin-Token";
@@ -89,29 +91,19 @@ class ProductSyncIT {
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
   private final ProductSyncWorker worker;
-  private final OrderSyncCoordinator orderSync;
 
   @Autowired
-  ProductSyncIT(
-      MockMvc mvc,
-      JdbcTemplate jdbc,
-      ObjectMapper json,
-      ProductSyncWorker worker,
-      OrderSyncCoordinator orderSync) {
+  ProductSyncIT(MockMvc mvc, JdbcTemplate jdbc, ObjectMapper json, ProductSyncWorker worker) {
     this.mvc = mvc;
     this.jdbc = jdbc;
     this.json = json;
     this.worker = worker;
-    this.orderSync = orderSync;
   }
 
   private String adminToken;
 
   @BeforeEach
   void resetData() throws Exception {
-    // The worker runs synchronously in these tests; the scheduled poll would race the assertions.
-    worker.setScheduled(false);
-    orderSync.setScheduled(false);
     jdbc.update("DELETE FROM crm_product_update_log");
     jdbc.update("DELETE FROM crm_product_sync_task_item");
     jdbc.update("DELETE FROM crm_product_sync_task");
@@ -130,10 +122,8 @@ class ProductSyncIT {
 
   @AfterEach
   void assertNoUnexpectedWeidianCall() {
-    // No leftover task may be picked up by the poll once it is re-enabled for the next class.
     jdbc.update("DELETE FROM crm_product_sync_task_item");
     jdbc.update("DELETE FROM crm_product_sync_task");
-    worker.setScheduled(true);
     WEIDIAN.assertProtocol();
   }
 

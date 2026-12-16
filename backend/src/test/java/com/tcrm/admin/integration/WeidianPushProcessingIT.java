@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tcrm.admin.ChainScheduler;
 import com.tcrm.admin.CompanySessions;
 import com.tcrm.admin.FakeWeidian;
 import com.tcrm.admin.TestWait;
@@ -13,9 +14,7 @@ import com.tcrm.admin.integration.mapper.WeidianPushInboxMapper;
 import com.tcrm.admin.integration.model.WeidianPushInboxDO;
 import com.tcrm.admin.integration.service.WeidianPushInboxRetentionJob;
 import com.tcrm.admin.integration.service.WeidianPushWorker;
-import com.tcrm.admin.order.service.OrderSyncCoordinator;
 import com.tcrm.admin.product.service.ProductSyncRetentionJob;
-import com.tcrm.admin.product.service.ProductSyncWorker;
 import com.tcrm.admin.shared.TenantScope;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -50,6 +50,7 @@ import tools.jackson.databind.node.ObjectNode;
 @Testcontainers
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(ChainScheduler.class)
 class WeidianPushProcessingIT {
   private static final String PASSWORD = UUID.randomUUID().toString();
   private static final String TOKEN = "X-Admin-Token";
@@ -92,8 +93,6 @@ class WeidianPushProcessingIT {
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
   private final WeidianPushWorker worker;
-  private final ProductSyncWorker productSyncWorker;
-  private final OrderSyncCoordinator orderSync;
   private final ProductSyncRetentionJob taskRetention;
   private final WeidianPushInboxRetentionJob inboxRetention;
   private final WeidianPushInboxMapper inboxes;
@@ -104,8 +103,6 @@ class WeidianPushProcessingIT {
       JdbcTemplate jdbc,
       ObjectMapper json,
       WeidianPushWorker worker,
-      ProductSyncWorker productSyncWorker,
-      OrderSyncCoordinator orderSync,
       ProductSyncRetentionJob taskRetention,
       WeidianPushInboxRetentionJob inboxRetention,
       WeidianPushInboxMapper inboxes) {
@@ -113,8 +110,6 @@ class WeidianPushProcessingIT {
     this.jdbc = jdbc;
     this.json = json;
     this.worker = worker;
-    this.productSyncWorker = productSyncWorker;
-    this.orderSync = orderSync;
     this.taskRetention = taskRetention;
     this.inboxRetention = inboxRetention;
     this.inboxes = inboxes;
@@ -124,9 +119,6 @@ class WeidianPushProcessingIT {
 
   @BeforeEach
   void setUp() throws Exception {
-    worker.setScheduled(false);
-    productSyncWorker.setScheduled(false);
-    orderSync.setScheduled(false);
     jdbc.update("DELETE FROM crm_weidian_push_inbox");
     jdbc.update("DELETE FROM crm_product_update_log");
     jdbc.update("DELETE FROM crm_product_sync_task_item");
@@ -150,9 +142,6 @@ class WeidianPushProcessingIT {
     jdbc.update("DELETE FROM crm_weidian_push_inbox");
     jdbc.update("DELETE FROM crm_product_sync_task_item");
     jdbc.update("DELETE FROM crm_product_sync_task");
-    worker.setScheduled(true);
-    productSyncWorker.setScheduled(true);
-    orderSync.setScheduled(true);
     WEIDIAN.assertProtocol();
   }
 
