@@ -1,6 +1,7 @@
 package com.tcrm.admin.product.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -371,6 +372,31 @@ class ProductSyncWorkerTest {
     assertThat(values.getValue().skus())
         .containsExactly(new SkuValue(9001L, new BigDecimal("9.00"), 2));
     verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+  }
+
+  @Test
+  void rejectsUnconfirmedSaleAndTitleChanges() {
+    ProductDO desired = product();
+    desired.setStatus(0);
+    assertThatThrownBy(() -> ProductSyncWorker.verifySource(desired, remote("t169_系统名")))
+        .isInstanceOf(IllegalStateException.class);
+    desired.setStatus(1);
+    assertThatThrownBy(() -> ProductSyncWorker.verifySource(desired, remote("t1217_old")))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void blocksSourceWriteWhenAttributeNamesAreMissing() {
+    RemoteSku unresolved =
+        new RemoteSku(9001L, List.of(101L), List.of(), new BigDecimal("20.00"), 3);
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(remoteWithSkus(SHOP_ID, "9001", List.of(unresolved))));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+    verify(weidian, never()).update(any(), any());
+    verify(weidian, never()).deleteSku(anyLong(), anyString(), anyLong());
   }
 
   @Test

@@ -48,7 +48,17 @@ const hasVariantOptions = computed(() => {
   );
 });
 const gallery = computed(() => (ready.value ? form.images : (inventory.value?.images ?? [])));
-const ready = computed(() => detail.value?.remoteLoaded === true && detail.value.revision != null);
+const incomplete = computed(() => {
+  const item = detail.value;
+  if (!item?.revision) return false;
+  if (!item.remoteLoaded) return true;
+  const count = item.skus?.length ?? 0;
+  const live = inventory.value?.variants;
+  return (!count && item.stock == null) || (!!live?.length && live.length > count);
+});
+const ready = computed(
+  () => detail.value?.remoteLoaded === true && detail.value.revision != null && !incomplete.value
+);
 const imageInput = ref<HTMLInputElement>();
 const uploadingImages = ref(false);
 const editable = computed(
@@ -60,7 +70,9 @@ const bulkStock = ref<number | null>(null);
 const modelMode = ref<"single" | "multiple">("single");
 const skuDialog = ref(false);
 const skuValues = ref<string[]>([]);
-type EditableSku = NonNullable<SourceProductDetail["skus"]>[number];
+type EditableSku = Omit<NonNullable<SourceProductDetail["skus"]>[number], "stock"> & {
+  stock: number | null;
+};
 const singleSku = ref<EditableSku>();
 const skuImagePicker = ref<HTMLInputElement>();
 const skuImageTarget = ref<EditableSku>();
@@ -177,7 +189,7 @@ function emptySingleSku(): EditableSku {
     id: nextDraftId(),
     attrValues: [],
     price: form.price,
-    stock: form.stock ?? 0,
+    stock: form.stock,
     imageUrl: null,
     forSale: true
   };
@@ -196,7 +208,7 @@ const form = reactive({
   images: [] as string[],
   price: "",
   stock: null as number | null,
-  skus: [] as NonNullable<SourceProductDetail["skus"]>
+  skus: [] as EditableSku[]
 });
 const fieldErrors = ref<Record<string, string>>({});
 
@@ -289,15 +301,48 @@ async function loadDetail(): Promise<void> {
   }
 }
 
+// Earlier refreshes stored prices and quantities without model images. Recover
+// only exact, unambiguous matches. The inventory order can differ from the form.
+function recoverModelImages() {
+  const categories = inventory.value?.categories;
+  if (!categories?.length || !hasVariantOptions.value) return;
+  const images = new Map<string, string | null>();
+  for (const variant of inventory.value?.variants ?? []) {
+    const key = skuCombinationKey(
+      categories.map((attrTitle, index) => ({
+        attrTitle,
+        attrValue: variant.options![index]
+      }))
+    );
+    images.set(key, images.has(key) ? null : (variant.imageUrl ?? null));
+  }
+  const byId = new Map(form.skus.map(row => [row.id, row]));
+  for (const original of detail.value?.skus ?? []) {
+    const row = byId.get(original.id);
+    if (!row || original.imageUrl || row.imageUrl) continue;
+    const url = images.get(skuCombinationKey(original.attrValues));
+    if (url && IMAGE_URL.test(url)) {
+      original.imageUrl = url;
+      row.imageUrl = url;
+    }
+  }
+}
+
+let remoteRequest = 0;
 async function loadRemote(): Promise<void> {
+  const request = ++remoteRequest;
   remoteLoading.value = true;
   try {
-    [inventory.value, blocks.value] = await Promise.all([
+    const [currentInventory, currentBlocks] = await Promise.all([
       getSourceInventory(props.productId).catch(() => null),
       getSourceDetailBlocks(props.productId).catch(() => null)
     ]);
+    if (request !== remoteRequest) return;
+    inventory.value = currentInventory;
+    blocks.value = currentBlocks;
+    recoverModelImages();
   } finally {
-    remoteLoading.value = false;
+    if (request === remoteRequest) remoteLoading.value = false;
   }
 }
 
@@ -429,8 +474,7 @@ function addSku(): void {
     id: existing?.id ?? nextDraftId(),
     attrValues,
     price: existing?.price ?? (bulkPrice.value || form.price),
-    stock:
-      existing?.stock ?? bulkStock.value ?? (modelMode.value === "single" ? (form.stock ?? 0) : 0),
+    stock: existing?.stock ?? bulkStock.value ?? (modelMode.value === "single" ? form.stock : 0),
     imageUrl: existing?.imageUrl ?? null,
     forSale: existing?.forSale ?? true
   };
@@ -530,7 +574,7 @@ async function save(): Promise<void> {
         modelMode.value === "multiple"
           ? skus.map((sku): SourceProductSkuEdit => {
               const price = sku.price.trim();
-              const stock = sku.stock;
+              const stock = sku.stock!;
               return savedIds.has(sku.id)
                 ? { id: sku.id, price, stock }
                 : {
@@ -604,6 +648,9 @@ onMounted(loadDetail);
             :disabled="saving"
             @submit.prevent="save"
           >
+            <el-form-item v-if="incomplete"
+              ><el-alert type="warning" :closable="false" :title="t('productLinks.incomplete')"
+            /></el-form-item>
             <el-form-item v-if="!ready" :label="t('productLinks.syncBaseline')">
               <el-button :loading="refreshing" :disabled="!canEdit" @click="refreshBaseline">
                 {{ t("productLinks.refreshForEdit") }}
@@ -700,9 +747,9 @@ onMounted(loadDetail);
           </el-form>
           <h3>{{ t("productLinks.priceAndStock") }}</h3>
           <el-alert
-            v-if="ready && editing"
+            v-if="ready && editing && structureChanged"
             :closable="false"
-            :type="structureChanged ? 'warning' : 'info'"
+            type="warning"
             :title="t('productLinks.skuDraft')"
           />
           <input

@@ -560,11 +560,15 @@ public class ProductSyncService {
     if (detail != null) {
       state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
     }
-    state.setSyncStatus(settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
+    boolean incomplete = ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot());
+    state.setSyncStatus(
+        incomplete
+            ? ProductSyncTasks.FAILED
+            : settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
     state.setCopyFailed(0);
     state.setCopyTotal(copies);
-    state.setLastError(null);
-    if (settled) {
+    state.setLastError(incomplete ? ProductSyncWorker.ATTRIBUTE_READ_ANOMALY : null);
+    if (settled && !incomplete) {
       state.setLastSyncedAt(now);
     }
     state.setUpdateTime(now);
@@ -573,7 +577,7 @@ public class ProductSyncService {
     } else {
       states.updateById(state);
     }
-    if (!changed) {
+    if (!changed || incomplete) {
       return null;
     }
     return taskBook.createForRevision(product, state, revision, trigger).orElse(null);
@@ -669,6 +673,7 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
+        if (sku.imageUrl() != null) row.setImageUrl(sku.imageUrl());
         row.setSort(sort);
         row.setUpdateTime(now);
         skus.insert(row);
@@ -676,6 +681,7 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
+        if (sku.imageUrl() != null) row.setImageUrl(sku.imageUrl());
         row.setSort(sort);
         row.setUpdateTime(now);
         skus.updateById(row);
@@ -1026,7 +1032,9 @@ public class ProductSyncService {
   }
 
   private void requireBaseline(ProductSyncStateDO state) {
-    if (state == null || state.getRemoteSnapshot() == null) {
+    if (state == null
+        || state.getRemoteSnapshot() == null
+        || ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())) {
       throw new BusinessException(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
     }
   }

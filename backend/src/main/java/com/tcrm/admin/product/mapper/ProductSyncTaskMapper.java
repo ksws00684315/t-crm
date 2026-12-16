@@ -56,7 +56,10 @@ public interface ProductSyncTaskMapper extends BaseMapper<ProductSyncTaskDO> {
              count(CASE WHEN i.status = 'success' THEN 1 END) AS success_count,
              count(CASE WHEN i.status = 'failed' THEN 1 END) AS fail_count,
              count(CASE WHEN i.status = 'skipped' THEN 1 END) AS skip_count,
-             coalesce(nullif(t.error_message, ''), min(CASE WHEN i.status = 'failed'
+             coalesce((SELECT coalesce(nullif(src.error_message, ''), src.remark)
+               FROM crm_product_sync_task_item src WHERE src.task_id = t.id AND src.tenant_id = p.tenant_id
+               AND src.target_type = 'SOURCE' AND src.status = 'failed' LIMIT 1),
+               nullif(t.error_message, ''), min(CASE WHEN i.status = 'failed'
                         THEN coalesce(nullif(i.error_message, ''), i.remark) END)) AS failure
       FROM (
         SELECT u.tenant_id, u.product_id, u.revision, u.update_time, u.changed_fields,
@@ -80,7 +83,7 @@ public interface ProductSyncTaskMapper extends BaseMapper<ProductSyncTaskDO> {
           AND c.weidian_item_id = #{child}) </if>
       <if test="source != null"> AND h.source = #{source} </if>
       <if test="field != null"> AND concat(',', h.changed_fields, ',') LIKE concat('%,', #{field}, ',%') </if>
-      GROUP BY p.id, p.weidian_item_id, p.name, h.revision, h.update_time, h.source, h.changed_fields,
+      GROUP BY p.tenant_id, p.id, p.weidian_item_id, p.name, h.revision, h.update_time, h.source, h.changed_fields,
                t.id, t.create_time, t.trigger_type, t.status, t.error_message
       ORDER BY coalesce(h.update_time,t.create_time) DESC, p.id DESC, h.revision DESC, t.create_time DESC, t.id DESC
       </script>

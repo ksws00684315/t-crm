@@ -186,7 +186,17 @@ public interface WeidianItemSyncApi {
       List<Long> attributeIds,
       List<ItemAttribute> attributes,
       BigDecimal price,
-      Integer stock) {}
+      Integer stock,
+      String imageUrl) {
+    public RemoteSku(
+        Long skuId,
+        List<Long> attributeIds,
+        List<ItemAttribute> attributes,
+        BigDecimal price,
+        Integer stock) {
+      this(skuId, attributeIds, attributes, price, stock, null);
+    }
+  }
 
   /**
    * One specification attribute of a SKU combination.

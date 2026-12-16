@@ -101,6 +101,10 @@ export function manuallySyncProduct(id: string): Promise<null> {
   return http.request({ method: "post", url: `/product/products/${id}/syncs` });
 }
 
+export function retrySyncTask(taskId: string): Promise<null> {
+  return http.request({ method: "post", url: `/product/sync-tasks/${taskId}/retries` });
+}
+
 export function retryFailedCopies(taskId: string): Promise<null> {
   return http.request({ method: "post", url: `/product/sync-tasks/${taskId}/failed-copy-retries` });
 }

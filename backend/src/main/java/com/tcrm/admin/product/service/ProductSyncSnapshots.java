@@ -190,6 +190,9 @@ final class ProductSyncSnapshots {
       snapshot.put(STATUS, status);
     }
     List<SkuSnapshot> skus = skuSnapshots(remote.skus(), existing);
+    if (remote.skus() != null && !complete(remote.skus())) {
+      snapshot.put("incompleteModels", true);
+    }
     if (skus != null) {
       snapshot.put(SKUS, skus);
     }
@@ -198,6 +201,12 @@ final class ProductSyncSnapshots {
       snapshot.put(ATTR_LIST, attrList);
     }
     return JSON.writeValueAsString(snapshot);
+  }
+
+  static boolean incompleteModels(String snapshot) {
+    return snapshot != null
+        && !snapshot.isBlank()
+        && JSON.readTree(snapshot).path("incompleteModels").asBoolean(false);
   }
 
   /** Raw {@code attrList} array of the last read, or null when unavailable/invalid. */

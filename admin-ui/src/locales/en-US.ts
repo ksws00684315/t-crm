@@ -866,7 +866,9 @@ const enUS: MessageSchema = {
     remoteUnavailable: "Weidian description unavailable",
     childLinks: "Active linked products",
     localOnly:
-      "Saving updates the CRM catalogue. Weidian sync will be available after integration.",
+      "Check the update log for Weidian sync results. Model images, sale switches and model type changes are preview only.",
+    incomplete:
+      "Model or stock information is incomplete. Check the Weidian item and refresh before editing.",
     detailFailed: "Could not load source link details",
     retry: "Retry",
     syncBaseline: "Sync baseline",
@@ -944,6 +946,9 @@ const enUS: MessageSchema = {
     manualPull: "Pull updates",
     manualSync: "Sync now",
     pullCompleted: "Updates pulled from Weidian",
+    retryTask: "Retry task",
+    retryTaskHint:
+      "Retry failed and skipped targets? If the revision has changed, the latest data will be sent to the source and all active copies.",
     retryFailedCopies: "Retry failed",
     syncQueued: "Sync task queued",
     syncCounts: "{success} succeeded / {failed} failed / {skipped} skipped ({total} total)",

@@ -386,7 +386,9 @@ public class ProductService {
         p.getStatus(),
         p.getStock(),
         state == null ? null : state.getRevision(),
-        state != null && state.getRemoteSnapshot() != null,
+        state != null
+            && state.getRemoteSnapshot() != null
+            && !ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot()),
         state == null ? NOT_TRACKED : state.getSyncStatus(),
         copyTotal,
         state == null ? 0 : state.getCopyFailed(),

@@ -497,6 +497,64 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("matches missing SKU pictures by options instead of row position", async () => {
+    const sku = (id: string, size: string) => ({
+      id,
+      attrValues: [{ attrTitle: "Size", attrValue: size }],
+      imageUrl: null,
+      price: "12.00",
+      stock: 5
+    });
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/product.png"],
+      skus: [sku("5", "S"), sku("6", "M")]
+    });
+    vi.mocked(getSourceInventory).mockResolvedValue({
+      categories: ["Size"],
+      stock: "10",
+      variants: ["M", "S"].map(size => ({
+        name: size,
+        options: [size],
+        code: null,
+        price: "12.00",
+        stock: 5,
+        imageUrl: "https://example.com/" + size + ".png"
+      }))
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.findAll(".sku-image-tile img").map(img => img.attributes("src"))).toEqual([
+      "https://example.com/S.png",
+      "https://example.com/M.png"
+    ]);
+    page.unmount();
+  });
+
+  it("never submits a default zero for unknown stock", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      stock: null,
+      price: "12.00",
+      images: ["https://example.com/source.png"],
+      skus: []
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const save = page.findAll("button").find(button => button.text() === "保存");
+    expect(save).toBeDefined();
+    await save!.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
   it("still blocks saving when a model image is changed", async () => {
     vi.mocked(getSourceProduct).mockResolvedValue({
       ...product,

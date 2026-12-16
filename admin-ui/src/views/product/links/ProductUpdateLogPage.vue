@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   listSyncHistory,
   manuallySyncProduct,
   retryFailedCopies,
+  retrySyncTask,
   type HistoryFilters,
   type SyncHistoryRow
 } from "@/api/product/product-update-log";
@@ -79,12 +80,25 @@ function search(reset = false) {
   return reload(1);
 }
 
-async function run(kind: "pull" | "sync" | "retry", taskId?: string) {
+async function confirmRetry(taskId: string) {
+  const accepted = await ElMessageBox.confirm(
+    t("productLinks.retryTaskHint"),
+    t("productLinks.retryTask"),
+    { type: "warning" }
+  ).then(
+    () => true,
+    () => false
+  );
+  if (accepted) await run("task", taskId);
+}
+
+async function run(kind: "pull" | "sync" | "retry" | "task", taskId?: string) {
   if (!canEdit.value || action.value || (kind === "retry" && !taskId)) return;
   action.value = taskId ?? kind;
   try {
     if (kind === "pull") product.value = await refreshSourceProduct(props.productId);
     else if (kind === "sync") await manuallySyncProduct(props.productId);
+    else if (kind === "task" && taskId) await retrySyncTask(taskId);
     else if (taskId) await retryFailedCopies(taskId);
     ElMessage.success(
       t(kind === "pull" ? "productLinks.pullCompleted" : "productLinks.syncQueued")
@@ -277,6 +291,16 @@ function openDetails(row: SyncHistoryRow) {
                 @click="run('retry', row.taskId)"
               >
                 {{ t("productLinks.retryFailedCopies") }}
+              </el-button>
+              <el-button
+                v-if="canEdit && row.taskId && row.status === 'failed' && !row.failCount"
+                class="detail-link"
+                link
+                type="danger"
+                :disabled="!!action"
+                @click="confirmRetry(row.taskId)"
+              >
+                {{ t("productLinks.retryTask") }}
               </el-button>
               <el-button class="detail-link" link type="primary" @click="openDetails(row)">{{
                 t("productLinks.viewSyncTargets")
