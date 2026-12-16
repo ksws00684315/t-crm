@@ -137,7 +137,7 @@ ops-check 告警类型与阈值见 `deploy/README.md`「主机检查脚本」，
 | 订单没同步、站内消息「订单同步失败」 | `crm_order_sync_state`（每店一行：`last_success_at`、`last_error`、游标）；`crm_order_sync_failure`（`kind`、`error`、`create_time`） | 同步每 5 分钟一次（UTC）。`last_error` 是英文安全摘要；令牌问题转下一行 |
 | 微店店铺授权失效 | `crm_weidian_shop_auth`（`status`、`access_expires_at`、`refresh_expires_at`、`last_check_ok`、`last_error`）；不要查 `*_cipher` 列 | `EXPIRED` / `FAILED` 需要在管理端重新接入，由负责人或客户操作；续期任务每小时一次 |
 | 结算 / 释放没动 | `crm_order_sync_state.settlement_pull_at`、`settlement_backfill_at`；订单的计佣状态 | 微店真实结算字段仍待 M0 核实（遗留清单），核实前不计提、不释放属预期，不要报成缺陷 |
-| 佣金对账 ERROR `withdrawal occupation exceeds wallet balance` | 日志里的公司、达人、余额、占用；`crm_commission_wallet` 与 `crm_commission_ledger` 合计 | 余额为负且占用为 0 是预期（预付抵扣，案例 125 已修）；占用 > 0 且超过余额才需要人工介入 |
+| 佣金对账 ERROR `withdrawal occupation exceeds wallet balance` | 日志里的公司、达人、余额、在途占用；`crm_commission_wallet` 与 `crm_commission_ledger` 合计；`crm_commission_withdrawal` 按状态汇总 | 修复版本之前，日志里的占用等于已付合计、在途（待审核、待付款）为 0 时是误报（案例 181）。余额为负且占用为 0 是预期（预付抵扣，案例 125 已修）；在途占用 > 0 且超过余额才需要人工介入 |
 | 导入任务卡住或失败 | `crm_task`（`task_type`、`status`、`total/done/failed`、`message`、`started_at`、`finished_at`） | `RUNNING` 很久不动先看 `crm-admin` 是否在任务期间重启过 |
 | 中转链接 / 点击异常 | `crm_link_index_outbox`（积压行数、`attempts`、`last_error`）；`crm-redirect` 日志 | outbox 成功即删除，积压且 `attempts` 增长说明 Redis 写入失败 |
 | 微店开放平台域名验证失败 | 本机 `curl -sS https://<根域名>/weidian_open.json` | 案例 119：根域名需解析并走代理，文件在 `TCRM_STATIC_DIR` 根目录 |
@@ -163,6 +163,7 @@ ops-check 告警类型与阈值见 `deploy/README.md`「主机检查脚本」，
 | 144 | 店铺「刷新容量」报 ERROR（traceId b6eb3b50…，2026-11-10 02:11 UTC）：`vdian.item.list.get` statusCode=108 `page_size param illegal!` | `countOnSaleItems` 固定传 `page_size=100`，微店拒绝大分页（确切上限未知，仅 1 有生产证据） | 改为每页 5 条（推断值，发布后点「刷新容量」验证，仍报 108 改为 1），`total_num` 有值时直接返回 |
 | 164 | 商品容量停在 20000（SHOP-100000，2026-12-10 06:16 UTC 刷新；微店在售已超过 3 万） | `vdian.item.list.get` 的 `total_num` 在 20000 封顶，刷新见到该值就直接写入；两端都包含的更新窗口才能拆开再加总 | 触顶后按北京时间拆窗相加，下一段从边界的下一秒开始。发布后对该店重新点「刷新容量」 |
 | — | 2026-11-10：客户重复提交同一批 2206 个商品，前后两条复制任务共 217 条明细报 `DuplicateKeyException` / `uk_crm_product_shop_item` | 两条任务并行处理同一来源商品；`ensureProduct` 先查后插且未拿店铺商品咨询锁，后插入的事务撞唯一索引 | `ensureProduct` 与复制前加 `ProductRules.shopItemLockKey` 事务锁，第二条任务复用已登记商品与已复制结果。这类失败明细通常已被另一条任务复制成功，先在商品任务明细核对再决定是否重交 |
+| 181 | 2026-12-16 02:30 UTC 佣金对账报 ERROR：`balance 14.50, funding occupation 465.47`，余额等于台账合计 | 对账把已付提现计入占用，而登记付款时已写 `COMMISSION_WITHDRAWAL` 台账扣减余额；生产首笔已付提现（同日 02:16 UTC 登记）首次触发，此前没有已付提现 | 只比在途占用（待审核、待付款），删除 `sumFundingOccupied`。修复发布前每天 02:30 UTC 重复，在途为 0 即为误报 |
 
 新案例处理完后，把一行补进本表（与修复 PR 一起提交）。
 

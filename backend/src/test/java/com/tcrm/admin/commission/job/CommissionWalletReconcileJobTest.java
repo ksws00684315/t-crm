@@ -63,7 +63,7 @@ class CommissionWalletReconcileJobTest {
     when(wallets.listWalletKolIds()).thenReturn(List.of(22L));
     when(wallets.findBalance(22L)).thenReturn(new BigDecimal("250.00"));
     when(wallets.sumLedgerCny(22L)).thenReturn(new BigDecimal("250.00"));
-    when(withdrawals.sumFundingOccupied(22L)).thenReturn(new BigDecimal("250.00"));
+    when(withdrawals.sumActiveOccupied(22L)).thenReturn(new BigDecimal("250.00"));
     job.reconcile();
     verify(wallets).findBalance(22L);
   }
@@ -74,7 +74,7 @@ class CommissionWalletReconcileJobTest {
     when(wallets.listWalletKolIds()).thenReturn(List.of(22L, 23L));
     when(wallets.findBalance(22L)).thenReturn(new BigDecimal("250.00"));
     when(wallets.sumLedgerCny(22L)).thenReturn(new BigDecimal("300.00"));
-    when(withdrawals.sumFundingOccupied(22L)).thenReturn(new BigDecimal("0.00"));
+    when(withdrawals.sumActiveOccupied(22L)).thenReturn(new BigDecimal("0.00"));
     AtomicInteger checked = new AtomicInteger();
     when(wallets.findBalance(23L))
         .thenAnswer(
@@ -83,7 +83,7 @@ class CommissionWalletReconcileJobTest {
               return new BigDecimal("10.00");
             });
     when(wallets.sumLedgerCny(23L)).thenReturn(new BigDecimal("10.00"));
-    when(withdrawals.sumFundingOccupied(23L)).thenReturn(new BigDecimal("0.00"));
+    when(withdrawals.sumActiveOccupied(23L)).thenReturn(new BigDecimal("0.00"));
     job.reconcile();
     assertThat(checked.get()).isEqualTo(1);
   }
@@ -94,10 +94,10 @@ class CommissionWalletReconcileJobTest {
     when(wallets.listWalletKolIds()).thenReturn(List.of(22L));
     when(wallets.findBalance(22L)).thenReturn(new BigDecimal("100.00"));
     when(wallets.sumLedgerCny(22L)).thenReturn(new BigDecimal("100.00"));
-    when(withdrawals.sumFundingOccupied(22L)).thenReturn(new BigDecimal("250.00"));
+    when(withdrawals.sumActiveOccupied(22L)).thenReturn(new BigDecimal("250.00"));
     job.reconcile();
     ArgumentCaptor<Long> kol = ArgumentCaptor.forClass(Long.class);
-    verify(withdrawals).sumFundingOccupied(kol.capture());
+    verify(withdrawals).sumActiveOccupied(kol.capture());
     assertThat(kol.getValue()).isEqualTo(22L);
     assertThat(appender.list)
         .extracting(ILoggingEvent::getFormattedMessage)
@@ -111,7 +111,20 @@ class CommissionWalletReconcileJobTest {
     when(wallets.listWalletKolIds()).thenReturn(List.of(22L));
     when(wallets.findBalance(22L)).thenReturn(new BigDecimal("-500.00"));
     when(wallets.sumLedgerCny(22L)).thenReturn(new BigDecimal("-500.00"));
-    when(withdrawals.sumFundingOccupied(22L)).thenReturn(new BigDecimal("0.00"));
+    when(withdrawals.sumActiveOccupied(22L)).thenReturn(new BigDecimal("0.00"));
+    job.reconcile();
+    assertThat(appender.list).isEmpty();
+  }
+
+  @Test
+  void shouldStayQuiet_whenOnlyPaidWithdrawalsExceedTheBalance() throws InterruptedException {
+    // Production 2026-12-16: 479.97 released, 465.47 paid and already debited, so the balance is
+    // 479.97 - 465.47 = 14.50 = ledger sum, with nothing in flight. The paid money has left the
+    // wallet and is not an occupation.
+    when(wallets.listWalletKolIds()).thenReturn(List.of(22L));
+    when(wallets.findBalance(22L)).thenReturn(new BigDecimal("14.50"));
+    when(wallets.sumLedgerCny(22L)).thenReturn(new BigDecimal("14.50"));
+    when(withdrawals.sumActiveOccupied(22L)).thenReturn(new BigDecimal("0.00"));
     job.reconcile();
     assertThat(appender.list).isEmpty();
   }
@@ -124,7 +137,7 @@ class CommissionWalletReconcileJobTest {
     when(wallets.listWalletKolIds()).thenReturn(List.of(22L));
     when(wallets.findBalance(22L)).thenReturn(new BigDecimal("-500.00"));
     when(wallets.sumLedgerCny(22L)).thenReturn(new BigDecimal("-500.00"));
-    when(withdrawals.sumFundingOccupied(22L)).thenReturn(new BigDecimal("100.00"));
+    when(withdrawals.sumActiveOccupied(22L)).thenReturn(new BigDecimal("100.00"));
     job.reconcile();
     assertThat(appender.list)
         .extracting(ILoggingEvent::getFormattedMessage)
@@ -158,6 +171,6 @@ class CommissionWalletReconcileJobTest {
     when(wallets.sumLedgerCny(22L)).thenReturn(BigDecimal.ZERO);
     job.reconcile();
     verify(wallets).sumLedgerCny(22L);
-    verify(withdrawals, org.mockito.Mockito.never()).sumFundingOccupied(anyLong());
+    verify(withdrawals, org.mockito.Mockito.never()).sumActiveOccupied(anyLong());
   }
 }
