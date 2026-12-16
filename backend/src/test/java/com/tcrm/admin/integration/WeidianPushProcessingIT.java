@@ -13,6 +13,7 @@ import com.tcrm.admin.integration.mapper.WeidianPushInboxMapper;
 import com.tcrm.admin.integration.model.WeidianPushInboxDO;
 import com.tcrm.admin.integration.service.WeidianPushInboxRetentionJob;
 import com.tcrm.admin.integration.service.WeidianPushWorker;
+import com.tcrm.admin.order.service.OrderSyncCoordinator;
 import com.tcrm.admin.product.service.ProductSyncRetentionJob;
 import com.tcrm.admin.product.service.ProductSyncWorker;
 import com.tcrm.admin.shared.TenantScope;
