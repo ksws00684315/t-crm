@@ -36,6 +36,8 @@ jobs:
             redirect/Dockerfile
             backend/src/main/resources/application*.yml
             redirect/src/main/resources/application*.yml
+            scripts/verify/*
+            scripts/test_weidian_*.py
             .dockerignore
             .github/workflows/deploy.yml
 
@@ -75,6 +77,10 @@ jobs:
         run: bash deploy/scripts/test-renew-public-cert.sh
       - name: Release lock test (legacy L-071)
         run: bash deploy/scripts/test-release-lock.sh
+      - name: Release sync flags display test
+        run: bash deploy/scripts/test-release-sync-flags.sh
+      - name: Product sync verification script tests
+        run: python3 -m unittest scripts/test_weidian_sync_verify.py scripts/test_weidian_delivery_verify.py
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build backend image

@@ -34,6 +34,8 @@ def parse(argv):
             "--item-with-sku",
             ITEM,
             *argv,
+            # Non-dry-run runs that select write steps require explicit owner confirmation.
+            *([] if "--dry-run" in argv else ["--confirm-write"]),
         ]
     )
 
@@ -247,6 +249,66 @@ def base_detail(skus=None):
         "revision": "1",
         "skus": skus,
     }
+
+
+class ConfirmWriteTest(unittest.TestCase):
+    def test_shouldRefuseWriteStepsWithoutConfirmWrite(self):
+        with self.assertRaises(SystemExit):
+            verify.parse_args(
+                [
+                    "--base-url",
+                    "http://127.0.0.1:8890",
+                    "--dsn",
+                    "postgresql://127.0.0.1:55432/tcrm",
+                    "--shop-id",
+                    SHOP,
+                    "--item-with-sku",
+                    ITEM,
+                    "--steps",
+                    "9,10",
+                    "--token",
+                    "admin",
+                ]
+            )
+
+    def test_shouldAllowReadOnlyStepsWithoutConfirmWrite(self):
+        args = verify.parse_args(
+            [
+                "--base-url",
+                "http://127.0.0.1:8890",
+                "--dsn",
+                "postgresql://127.0.0.1:55432/tcrm",
+                "--shop-id",
+                SHOP,
+                "--item-with-sku",
+                ITEM,
+                "--steps",
+                "1,3,6,7",
+                "--token",
+                "admin",
+            ]
+        )
+        self.assertFalse(args.confirm_write)
+
+    def test_shouldAllowWriteStepsWithConfirmWrite(self):
+        args = verify.parse_args(
+            [
+                "--base-url",
+                "http://127.0.0.1:8890",
+                "--dsn",
+                "postgresql://127.0.0.1:55432/tcrm",
+                "--shop-id",
+                SHOP,
+                "--item-with-sku",
+                ITEM,
+                "--steps",
+                "9,10",
+                "--token",
+                "admin",
+                "--confirm-write",
+            ]
+        )
+        self.assertTrue(args.confirm_write)
 
 
 class StepsNineTenTest(unittest.TestCase):

@@ -33,6 +33,10 @@ Safety:
   does not read the token file. All other SQL stays read-only.
 - A failed step stops the run; there is no continue-on-fail switch. When a
   write was attempted, step 8 still runs to restore the system-side values.
+- Real (non --dry-run) runs that select any write step require
+  --confirm-write: the owner has authorized writes to the listed test items
+  only. The default step list includes write steps, so an unconfirmed run is
+  refused before any request is sent.
 - --dsn must not carry a password (userinfo or query); credentials come from
   PGUSER/PGPASSWORD and only host:port/db is ever printed, logged or reported.
 """
@@ -3196,6 +3200,11 @@ def parse_args(argv):
         ),
     )
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不联网、不连库")
+    parser.add_argument(
+        "--confirm-write",
+        action="store_true",
+        help="负责人已授权本次真实写入（仅命令行列出的测试商品）；非 --dry-run 选择写步骤时必填",
+    )
     parser.add_argument("--report", help="markdown 报告输出路径")
     parser.add_argument(
         "--backend-log",
@@ -3291,6 +3300,14 @@ def validate(args, parser):
             fail("真实运行需要 --token 或 --username 与 --password")
         if args.password and not args.username:
             fail("--password 需要同时给 --username")
+        if args.step_set & WRITE_STEPS and not args.confirm_write:
+            write_list = ",".join(
+                str(step) for step in STEP_ORDER if step in args.step_set & WRITE_STEPS
+            )
+            fail(
+                f"选择写步骤 {write_list} 需要 --confirm-write（负责人已授权对指定测试商品写入）；"
+                "默认不执行写操作，可先用 --dry-run 核对计划"
+            )
     return args
 
 
