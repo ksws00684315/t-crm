@@ -8,18 +8,21 @@ import {
   listSyncHistory,
   listProductSyncTargets,
   getChangeValues,
-  manuallySyncProduct
+  manuallySyncProduct,
+  retrySyncTask
 } from "@/api/product/product-update-log";
 import {
   editSourceProduct,
   getSourceDetailBlocks,
-  getSourceInventory,
+  listRefreshTargets,
   getSourceProduct,
   listSourceProducts,
   refreshSourceProduct,
-  takeSourceProductOffSale,
+  addSourceProduct,
+  setSourceProductStatus,
   uploadSourceProductImage
 } from "@/api/product/source-product";
+import { listShops } from "@/api/product/shop";
 import { i18n } from "@/locales";
 import { useUserStore } from "@/stores/user";
 import LinksPage from "../index.vue";
@@ -28,6 +31,7 @@ import ProductUpdateLogPage from "../ProductUpdateLogPage.vue";
 
 vi.mock("@/api/product/product-update-log");
 vi.mock("@/api/product/source-product");
+vi.mock("@/api/product/shop");
 
 const product = {
   id: "31",
@@ -37,7 +41,8 @@ const product = {
   weidianShopId: "321",
   weidianItemId: "123456",
   name: "测试母链接",
-  category: null,
+  category: "服装鞋包 > 服装 > 男装",
+  modelCount: 1,
   imageUrl: "https://example.com/original.png",
   price: "12.00",
   priceCurrency: "CNY",
@@ -117,18 +122,12 @@ describe("Link management", () => {
       size: 20,
       total: "1"
     });
-    vi.mocked(getSourceInventory).mockResolvedValue({
-      stock: "5",
-      images: ["https://example.com/source.png"],
-      categoryPath: "服装鞋包 > 服装 > 男装",
-      variants: [{ name: "白色 / M", price: "12.00", stock: 5, code: "SKU-1" }]
-    });
     vi.mocked(getSourceDetailBlocks).mockResolvedValue([{ text: "测试详情", imageUrl: null }]);
     vi.mocked(getSourceProduct).mockResolvedValue(product);
 
     vi.mocked(editSourceProduct).mockResolvedValue(null);
     vi.mocked(uploadSourceProductImage).mockResolvedValue("https://example.com/new.png");
-    vi.mocked(takeSourceProductOffSale).mockResolvedValue(null);
+    vi.mocked(setSourceProductStatus).mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -150,6 +149,7 @@ describe("Link management", () => {
 
   it("opens update history and requests a manual pull and sync", async () => {
     const pageInfo = { total: "1", page: 1, size: 10 };
+    vi.spyOn(ElMessageBox, "confirm").mockResolvedValue("confirm" as never);
     vi.mocked(listSyncHistory).mockResolvedValue({
       ...pageInfo,
       items: [
@@ -164,7 +164,7 @@ describe("Link management", () => {
           taskId: "42",
           taskTime: "2026-12-13T06:30:00Z",
           triggerType: "DETAIL_CHANGE",
-          status: "completed",
+          status: "failed",
           failure: null,
           successCount: 1,
           failCount: 0,
@@ -198,6 +198,12 @@ describe("Link management", () => {
     await page.get('[data-test="source-product-update-log"]').trigger("click");
     await flushPromises();
     expect(page.text()).toContain("母链接更新");
+    await page
+      .findAll("button")
+      .find(button => button.text() === "重试任务")!
+      .trigger("click");
+    await flushPromises();
+    expect(retrySyncTask).toHaveBeenCalledWith("42");
     expect(page.text()).toContain("图文");
     await page
       .findAll("button")
@@ -293,7 +299,7 @@ describe("Link management", () => {
     await flushPromises();
     expect(editSourceProduct).toHaveBeenCalledWith("31", {
       name: "新标题",
-      category: null,
+      category: product.category,
       rate: null,
       images: [
         ...originalImages.slice(0, -1),
@@ -497,6 +503,58 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("uses stored SKU pictures and permits editing while a deleted model awaits sync", async () => {
+    const sku = (id: string, size: string) => ({
+      id,
+      attrValues: [{ attrTitle: "Size", attrValue: size }],
+      imageUrl: null,
+      price: "12.00",
+      stock: 5
+    });
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/product.png"],
+      modelCount: 3,
+      skus: [sku("5", "S"), sku("6", "M")].map(row => ({
+        ...row,
+        imageUrl: "https://example.com/" + row.attrValues[0].attrValue + ".png"
+      }))
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(refreshSourceProduct).not.toHaveBeenCalled();
+    expect(page.text()).not.toContain("型号或库存信息不完整");
+    expect(page.findAll(".sku-image-tile img").map(img => img.attributes("src"))).toEqual([
+      "https://example.com/S.png",
+      "https://example.com/M.png"
+    ]);
+    page.unmount();
+  });
+
+  it("never submits a default zero for unknown stock", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      stock: null,
+      price: "12.00",
+      images: ["https://example.com/source.png"],
+      skus: []
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const save = page.findAll("button").find(button => button.text() === "保存");
+    expect(save).toBeDefined();
+    await save!.trigger("click");
+    await flushPromises();
+    expect(editSourceProduct).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
   it("still blocks saving when a model image is changed", async () => {
     vi.mocked(getSourceProduct).mockResolvedValue({
       ...product,
@@ -533,6 +591,91 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("only refreshes explicit targets after confirmation and ignores filters for all", async () => {
+    const confirm = vi
+      .spyOn(ElMessageBox, "confirm")
+      .mockRejectedValueOnce("cancel")
+      .mockRejectedValueOnce("cancel")
+      .mockResolvedValue("confirm" as never);
+    vi.mocked(listRefreshTargets).mockResolvedValue(["31", "32", "31"]);
+    vi.mocked(refreshSourceProduct).mockResolvedValue(product);
+    const page = await openPage(["product:view", "product:edit"]);
+    expect(page.get('[data-test="source-product-variants"]').element.tagName).toBe("SPAN");
+    const one = page.get('[data-test="source-product-update"]');
+    const all = page.get('[data-test="source-pull-all"]');
+    await one.trigger("click");
+    await flushPromises();
+    await all.trigger("click");
+    await flushPromises();
+    expect(confirm.mock.calls[0][0]).toContain("本条链接");
+    expect(confirm.mock.calls[1][0]).toContain("所有链接");
+    expect(listRefreshTargets).not.toHaveBeenCalled();
+    expect(refreshSourceProduct).not.toHaveBeenCalled();
+    await one.trigger("click");
+    await flushPromises();
+    expect(refreshSourceProduct).toHaveBeenCalledWith("31");
+    await all.trigger("click");
+    await flushPromises();
+    expect(vi.mocked(refreshSourceProduct).mock.calls).toEqual([["31"], ["31"], ["32"]]);
+    page.unmount();
+  });
+
+  it("blocks a legacy zero-stock item with a missing model baseline", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      revision: "8",
+      remoteLoaded: false,
+      stock: 0,
+      skus: [],
+      modelCount: 24
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.text()).toContain("型号或库存信息不完整");
+    expect(refreshSourceProduct).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
+  it("adds one existing item from an enabled shop", async () => {
+    vi.mocked(listShops).mockResolvedValue([
+      { id: "3", shopName: "来源店", shopCode: "A", status: 1, channel: "WEIDIAN" }
+    ]);
+    vi.mocked(addSourceProduct).mockResolvedValue("31");
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-add"]').trigger("click");
+    await flushPromises();
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-test="source-add-id"] input, input[data-test="source-add-id"]'
+    )!;
+    input.value = "123456";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-test="source-add-submit"]')!.click();
+    await flushPromises();
+    expect(addSourceProduct).toHaveBeenCalledWith("3", "123456");
+    expect(listSourceProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ itemId: "123456" })
+    );
+    page.unmount();
+  });
+
+  it("confirms putting an off-sale item back on sale", async () => {
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [{ ...product, status: 0 }],
+      page: 1,
+      size: 20,
+      total: "1"
+    });
+    vi.spyOn(ElMessageBox, "confirm").mockResolvedValue("confirm" as never);
+    const page = await openPage(["product:view", "product:status"]);
+    expect(page.find('[data-test="source-add"]').exists()).toBe(false);
+    await page.get('[data-test="source-product-on-sale"]').trigger("click");
+    await flushPromises();
+    expect(setSourceProductStatus).toHaveBeenCalledWith("31", 1);
+    page.unmount();
+  });
+
   it("confirms off-sale and hides manual deletion", async () => {
     const confirm = vi
       .spyOn(ElMessageBox, "confirm")
@@ -541,10 +684,10 @@ describe("Link management", () => {
     const page = await openPage(["product:view", "product:edit", "product:status"]);
     await page.get('[data-test="source-product-off-sale"]').trigger("click");
     await flushPromises();
-    expect(takeSourceProductOffSale).not.toHaveBeenCalled();
+    expect(setSourceProductStatus).not.toHaveBeenCalled();
     await page.get('[data-test="source-product-off-sale"]').trigger("click");
     await flushPromises();
-    expect(takeSourceProductOffSale).toHaveBeenCalledWith("31");
+    expect(setSourceProductStatus).toHaveBeenCalledWith("31", 0);
     expect(page.find('[data-test="source-product-delete"]').exists()).toBe(false);
     expect(confirm).toHaveBeenCalledTimes(2);
     page.unmount();

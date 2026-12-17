@@ -84,6 +84,7 @@ class ProductSyncServiceTest {
     ProductSyncTasks book = new ProductSyncTasks(tasks, taskItems, states, kolItems);
     sync =
         new ProductSyncService(
+            mock(ProductCodeGenerator.class),
             products,
             skus,
             states,
@@ -146,6 +147,106 @@ class ProductSyncServiceTest {
     var inserted = ArgumentCaptor.forClass(ProductSyncTaskItemDO.class);
     verify(taskItems).insert(inserted.capture());
     assertThat(inserted.getValue().getKolItemId()).isEqualTo(2L);
+  }
+
+  @Test
+  void incompleteReadPreservesRowsAndBlocksEditingWithoutCreatingCopyTasks() {
+    var bad = new RemoteSku(1L, List.of(2L), List.of(), BigDecimal.TEN, 3);
+    var remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t1217_partial",
+            BigDecimal.TEN,
+            List.of(),
+            true,
+            1,
+            List.of(bad),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(2);
+    sync.refresh(PRODUCT_ID);
+    var saved = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(saved.capture());
+    var state = saved.getValue();
+    assertThat(state.getSyncStatus()).isEqualTo(ProductSyncTasks.FAILED);
+    assertThat(state.getLastError()).isNotBlank();
+    assertThat(ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())).isTrue();
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+    when(states.selectOne(any())).thenReturn(state);
+    var local =
+        new ProductService(
+            products,
+            mock(com.tcrm.admin.product.mapper.ShopMapper.class),
+            kolItems,
+            skus,
+            states,
+            mock(ProductCodeGenerator.class),
+            current,
+            events,
+            mock(com.tcrm.admin.product.api.ProductInventoryApi.class));
+    var stored = local.get(PRODUCT_ID);
+    assertThat(stored.remoteLoaded()).isFalse();
+    assertThat(stored.modelCount()).isOne();
+    assertThat(stored.totalStock()).isEqualTo(3L);
+  }
+
+  @Test
+  void distinguishesOldPlaceholderZeroFromVerifiedEmptyStock() {
+    assertThat(ProductSyncSnapshots.incompleteModels("{\"stock\":0,\"skus\":[]}")).isTrue();
+    var item =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t1217_zero",
+            BigDecimal.TEN,
+            List.of(),
+            false,
+            0,
+            List.of(),
+            true,
+            null);
+    assertThat(ProductSyncSnapshots.incompleteModels(ProductSyncSnapshots.of(item, List.of())))
+        .isFalse();
+  }
+
+  @Test
+  void addsSellerItemWithBaseline() {
+    when(products.findDeletedShopItemId(SHOP_ID, "9001")).thenReturn(null);
+    var remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t1217_hat",
+            BigDecimal.TEN,
+            List.of(),
+            false,
+            7,
+            List.of(),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(products.insert(any(ProductDO.class)))
+        .thenAnswer(
+            call -> {
+              ProductDO added = call.getArgument(0);
+              added.setId(PRODUCT_ID);
+              assertThat(added.getStatus()).isZero();
+              return 1;
+            });
+    assertThat(sync.addSource(SHOP_ID, "9001")).isEqualTo(PRODUCT_ID);
+    verify(states).insert(any(ProductSyncStateDO.class));
+  }
+
+  @Test
+  void refusesDuplicateAndExclusiveItems() {
+    when(products.findDeletedShopItemId(SHOP_ID, "9002")).thenReturn(null);
+    when(products.existsAliveShopItem(SHOP_ID, "9001")).thenReturn(true);
+    when(kolItems.existsCurrentShopItem(SHOP_ID, "9002")).thenReturn(true);
+    assertThatThrownBy(() -> sync.addSource(SHOP_ID, "9001")).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> sync.addSource(SHOP_ID, "9002")).isInstanceOf(BusinessException.class);
+    verify(products, never()).insert(any(ProductDO.class));
   }
 
   @Test

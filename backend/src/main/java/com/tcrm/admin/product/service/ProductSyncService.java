@@ -38,6 +38,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
@@ -73,6 +74,7 @@ public class ProductSyncService {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
+  private final ProductCodeGenerator codes;
   private final ProductMapper products;
   private final ProductSkuMapper skus;
   private final ProductSyncStateMapper states;
@@ -89,6 +91,7 @@ public class ProductSyncService {
   private final TransactionTemplate tx;
 
   public ProductSyncService(
+      ProductCodeGenerator codes,
       ProductMapper products,
       ProductSkuMapper skus,
       ProductSyncStateMapper states,
@@ -103,6 +106,7 @@ public class ProductSyncService {
       CurrentUserContext current,
       ApplicationEventPublisher events,
       TransactionTemplate tx) {
+    this.codes = codes;
     this.products = products;
     this.skus = skus;
     this.states = states;
@@ -117,6 +121,59 @@ public class ProductSyncService {
     this.current = current;
     this.events = events;
     this.tx = tx;
+  }
+
+  /** Import one seller-owned item without publishing or updating an existing listing. */
+  public Long addSource(Long shopId, String itemId) {
+    ProductDO product = new ProductDO();
+    product.setShopId(shopId);
+    product.setWeidianItemId(itemId);
+    requireShop(product);
+    requireNewSource(shopId, itemId);
+    RemoteItem remote = read(product, null);
+    BigDecimal price = ProductSyncSnapshots.effectivePrice(remote);
+    Integer status = ProductSyncSnapshots.status(remote);
+    if (remote.shopId() != shopId
+        || !itemId.equals(remote.itemId())
+        || remote.name() == null
+        || remote.name().isBlank()
+        || price == null
+        || status == null) {
+      throw new BusinessException(
+          ErrorCode.WEIDIAN_API_FAILED, ProductLinkMessages.SOURCE_INCOMPLETE, null);
+    }
+    List<DetailContent> detail = readDetail(remote);
+    Long actor = current.id();
+    return tx.execute(
+        transaction -> {
+          products.lockShopItem(ProductRules.shopItemLockKey(shopId, itemId));
+          requireNewSource(shopId, itemId);
+          product.setProductCode(codes.next());
+          product.setName(remote.name());
+          product.setPrice(price);
+          product.setPriceCurrency("CNY");
+          product.setStatus(status);
+          product.setCreateBy(actor);
+          product.setUpdateBy(actor);
+          product.setDeleted(false);
+          try {
+            products.insert(product);
+          } catch (DuplicateKeyException e) {
+            throw new BusinessException(ErrorCode.PRODUCT_WEIDIAN_ID_EXISTS);
+          }
+          refreshInTx(product.getId(), remote, detail);
+          return product.getId();
+        });
+  }
+
+  private void requireNewSource(Long shopId, String itemId) {
+    if (products.existsAliveShopItem(shopId, itemId)
+        || products.findDeletedShopItemId(shopId, itemId) != null) {
+      throw new BusinessException(ErrorCode.PRODUCT_WEIDIAN_ID_EXISTS);
+    }
+    if (kolItems.existsCurrentShopItem(shopId, itemId)) {
+      throw new BusinessException(ErrorCode.PRODUCT_IS_EXCLUSIVE_ITEM);
+    }
   }
 
   /**
@@ -560,11 +617,15 @@ public class ProductSyncService {
     if (detail != null) {
       state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
     }
-    state.setSyncStatus(settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
+    boolean incomplete = ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot());
+    state.setSyncStatus(
+        incomplete
+            ? ProductSyncTasks.FAILED
+            : settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
     state.setCopyFailed(0);
     state.setCopyTotal(copies);
-    state.setLastError(null);
-    if (settled) {
+    state.setLastError(incomplete ? ProductSyncWorker.ATTRIBUTE_READ_ANOMALY : null);
+    if (settled && !incomplete) {
       state.setLastSyncedAt(now);
     }
     state.setUpdateTime(now);
@@ -573,7 +634,7 @@ public class ProductSyncService {
     } else {
       states.updateById(state);
     }
-    if (!changed) {
+    if (!changed || incomplete) {
       return null;
     }
     return taskBook.createForRevision(product, state, revision, trigger).orElse(null);
@@ -598,9 +659,13 @@ public class ProductSyncService {
     boolean hasName = remote.name() != null && !remote.name().isBlank();
     boolean hasImages = !images.isEmpty();
     boolean hasStock = remoteSkus != null && (!remoteSkus.isEmpty() || stock != null);
-    if (hasName || hasImages || price != null || hasStock || status != null) {
+    String category = ProductRules.blankToNull(remote.categoryPath());
+    if (hasName || hasImages || price != null || hasStock || status != null || category != null) {
       LambdaUpdateWrapper<ProductDO> update =
           new LambdaUpdateWrapper<ProductDO>().eq(ProductDO::getId, product.getId());
+      if (category != null && category.length() <= ProductRules.MAX_CATEGORY) {
+        update.set(ProductDO::getCategory, category);
+      }
       if (hasName) {
         update.set(ProductDO::getName, remote.name().strip());
       }
@@ -669,6 +734,9 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
+        if (sku.imageUrl() != null) {
+          row.setImageUrl(sku.imageUrl());
+        }
         row.setSort(sort);
         row.setUpdateTime(now);
         skus.insert(row);
@@ -676,6 +744,9 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
+        if (sku.imageUrl() != null) {
+          row.setImageUrl(sku.imageUrl());
+        }
         row.setSort(sort);
         row.setUpdateTime(now);
         skus.updateById(row);
@@ -1026,7 +1097,9 @@ public class ProductSyncService {
   }
 
   private void requireBaseline(ProductSyncStateDO state) {
-    if (state == null || state.getRemoteSnapshot() == null) {
+    if (state == null
+        || state.getRemoteSnapshot() == null
+        || ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())) {
       throw new BusinessException(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
     }
   }

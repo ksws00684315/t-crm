@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   listSyncHistory,
   manuallySyncProduct,
   retryFailedCopies,
+  retrySyncTask,
   type HistoryFilters,
   type SyncHistoryRow
 } from "@/api/product/product-update-log";
+import { confirmPull } from "./confirmPull";
 import { getSourceProduct, refreshSourceProduct } from "@/api/product/source-product";
 import CopyText from "@/components/CopyText.vue";
 
@@ -79,16 +81,38 @@ function search(reset = false) {
   return reload(1);
 }
 
-async function run(kind: "pull" | "sync" | "retry", taskId?: string) {
+async function confirmRetry(taskId: string) {
+  const accepted = await ElMessageBox.confirm(
+    t("productLinks.retryTaskHint"),
+    t("productLinks.retryTask"),
+    {
+      type: "warning",
+      confirmButtonText: t("productLinks.confirmPull"),
+      cancelButtonText: t("common.cancel")
+    }
+  ).then(
+    () => true,
+    () => false
+  );
+  if (accepted) await run("task", taskId);
+}
+
+async function run(kind: "pull" | "sync" | "retry" | "task", taskId?: string) {
   if (!canEdit.value || action.value || (kind === "retry" && !taskId)) return;
   action.value = taskId ?? kind;
   try {
+    if (kind === "pull" && !(await confirmPull(t))) return;
     if (kind === "pull") product.value = await refreshSourceProduct(props.productId);
     else if (kind === "sync") await manuallySyncProduct(props.productId);
+    else if (kind === "task" && taskId) await retrySyncTask(taskId);
     else if (taskId) await retryFailedCopies(taskId);
-    ElMessage.success(
-      t(kind === "pull" ? "productLinks.pullCompleted" : "productLinks.syncQueued")
-    );
+    if (kind === "pull" && product.value?.remoteLoaded === false) {
+      ElMessage.warning(t("productLinks.incomplete"));
+    } else {
+      ElMessage.success(
+        t(kind === "pull" ? "productLinks.pullCompleted" : "productLinks.syncQueued")
+      );
+    }
     await reload(1);
   } catch (error) {
     notifyError(error);
@@ -277,6 +301,17 @@ function openDetails(row: SyncHistoryRow) {
                 @click="run('retry', row.taskId)"
               >
                 {{ t("productLinks.retryFailedCopies") }}
+              </el-button>
+              <el-button
+                v-if="canEdit && row.taskId && row.status === 'failed' && !row.failCount"
+                class="detail-link"
+                link
+                type="danger"
+                :disabled="!!action"
+                :loading="action === row.taskId"
+                @click="confirmRetry(row.taskId)"
+              >
+                {{ t("productLinks.retryTask") }}
               </el-button>
               <el-button class="detail-link" link type="primary" @click="openDetails(row)">{{
                 t("productLinks.viewSyncTargets")

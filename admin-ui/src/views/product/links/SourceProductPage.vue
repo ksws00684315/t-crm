@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmPull } from "./confirmPull";
 import { ArrowLeft, Close, Picture, Plus } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import { computed, onMounted, reactive, ref } from "vue";
@@ -7,7 +8,6 @@ import { useRoute, useRouter } from "vue-router";
 import {
   editSourceProduct,
   getSourceDetailBlocks,
-  getSourceInventory,
   getSourceProduct,
   refreshSourceProduct,
   uploadSourceProductImage,
@@ -31,7 +31,24 @@ const tabs = useTabsStore();
 const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const detail = ref<SourceProductDetail | null>(null);
-const inventory = ref<Awaited<ReturnType<typeof getSourceInventory>>>(null);
+const inventory = computed(() => {
+  const item = detail.value;
+  if (!item) return null;
+  const skus = item.skus ?? [];
+  const categories = skus[0]?.attrValues.map(attr => attr.attrTitle) ?? [];
+  return {
+    categories,
+    stock: item.stock,
+    images: item.images?.length ? item.images : item.imageUrl ? [item.imageUrl] : [],
+    categoryPath: item.category,
+    variants: skus.map(sku => {
+      const options = categories.map(
+        title => sku.attrValues.find(attr => attr.attrTitle === title)?.attrValue ?? ""
+      );
+      return { ...sku, name: options.join(" / "), options };
+    })
+  };
+});
 const modelType = computed(() => {
   if (!inventory.value) return undefined;
   return inventory.value.variants.length || inventory.value.categories?.length
@@ -48,7 +65,15 @@ const hasVariantOptions = computed(() => {
   );
 });
 const gallery = computed(() => (ready.value ? form.images : (inventory.value?.images ?? [])));
-const ready = computed(() => detail.value?.remoteLoaded === true && detail.value.revision != null);
+const incomplete = computed(() => {
+  const item = detail.value;
+  if (!item?.revision) return false;
+  if (!item.remoteLoaded) return true;
+  return !item.skus?.length && item.stock == null;
+});
+const ready = computed(
+  () => detail.value?.remoteLoaded === true && detail.value.revision != null && !incomplete.value
+);
 const imageInput = ref<HTMLInputElement>();
 const uploadingImages = ref(false);
 const editable = computed(
@@ -60,7 +85,9 @@ const bulkStock = ref<number | null>(null);
 const modelMode = ref<"single" | "multiple">("single");
 const skuDialog = ref(false);
 const skuValues = ref<string[]>([]);
-type EditableSku = NonNullable<SourceProductDetail["skus"]>[number];
+type EditableSku = Omit<NonNullable<SourceProductDetail["skus"]>[number], "stock"> & {
+  stock: number | null;
+};
 const singleSku = ref<EditableSku>();
 const skuImagePicker = ref<HTMLInputElement>();
 const skuImageTarget = ref<EditableSku>();
@@ -177,7 +204,7 @@ function emptySingleSku(): EditableSku {
     id: nextDraftId(),
     attrValues: [],
     price: form.price,
-    stock: form.stock ?? 0,
+    stock: form.stock,
     imageUrl: null,
     forSale: true
   };
@@ -196,7 +223,7 @@ const form = reactive({
   images: [] as string[],
   price: "",
   stock: null as number | null,
-  skus: [] as NonNullable<SourceProductDetail["skus"]>
+  skus: [] as EditableSku[]
 });
 const fieldErrors = ref<Record<string, string>>({});
 
@@ -280,7 +307,7 @@ async function loadDetail(): Promise<void> {
   try {
     detail.value = await getSourceProduct(props.productId);
     if (props.startInEdit) beginEdit();
-    if (props.startInEdit) void loadRemote();
+    void loadBlocks();
   } catch (error) {
     detailFailed.value = true;
     notifyError(error);
@@ -289,15 +316,17 @@ async function loadDetail(): Promise<void> {
   }
 }
 
-async function loadRemote(): Promise<void> {
+let blockRequest = 0;
+async function loadBlocks(): Promise<void> {
+  const request = ++blockRequest;
   remoteLoading.value = true;
   try {
-    [inventory.value, blocks.value] = await Promise.all([
-      getSourceInventory(props.productId).catch(() => null),
-      getSourceDetailBlocks(props.productId).catch(() => null)
-    ]);
+    const data = await getSourceDetailBlocks(props.productId);
+    if (request === blockRequest) blocks.value = data;
+  } catch (error) {
+    if (request === blockRequest) notifyError(error);
   } finally {
-    remoteLoading.value = false;
+    if (request === blockRequest) remoteLoading.value = false;
   }
 }
 
@@ -344,9 +373,10 @@ async function refreshBaseline(): Promise<void> {
   if (!canEdit.value || refreshing.value) return;
   refreshing.value = true;
   try {
+    if (!(await confirmPull(t))) return;
     detail.value = await refreshSourceProduct(props.productId);
     beginEdit();
-    void loadRemote();
+    void loadBlocks();
   } catch (error) {
     notifyError(error);
   } finally {
@@ -429,8 +459,7 @@ function addSku(): void {
     id: existing?.id ?? nextDraftId(),
     attrValues,
     price: existing?.price ?? (bulkPrice.value || form.price),
-    stock:
-      existing?.stock ?? bulkStock.value ?? (modelMode.value === "single" ? (form.stock ?? 0) : 0),
+    stock: existing?.stock ?? bulkStock.value ?? (modelMode.value === "single" ? form.stock : 0),
     imageUrl: existing?.imageUrl ?? null,
     forSale: existing?.forSale ?? true
   };
@@ -530,7 +559,7 @@ async function save(): Promise<void> {
         modelMode.value === "multiple"
           ? skus.map((sku): SourceProductSkuEdit => {
               const price = sku.price.trim();
-              const stock = sku.stock;
+              const stock = sku.stock!;
               return savedIds.has(sku.id)
                 ? { id: sku.id, price, stock }
                 : {
@@ -593,6 +622,12 @@ onMounted(loadDetail);
           <template #header
             ><h2>{{ t("productLinks.basicInfo") }}</h2></template
           >
+          <el-alert
+            v-if="incomplete"
+            type="warning"
+            :closable="false"
+            :title="t('productLinks.incomplete')"
+          />
           <el-form
             v-if="editing"
             ref="formRef"
@@ -700,9 +735,9 @@ onMounted(loadDetail);
           </el-form>
           <h3>{{ t("productLinks.priceAndStock") }}</h3>
           <el-alert
-            v-if="ready && editing"
+            v-if="ready && editing && structureChanged"
             :closable="false"
-            :type="structureChanged ? 'warning' : 'info'"
+            type="warning"
             :title="t('productLinks.skuDraft')"
           />
           <input

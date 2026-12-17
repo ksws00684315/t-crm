@@ -55,6 +55,8 @@ services:
     image: ${TCRM_IMAGE_REGISTRY:?TCRM_IMAGE_REGISTRY is required (deploy/.env)}/crm-admin:${TCRM_VERSION:?TCRM_VERSION is required (deploy/.env)}
     environment:
       TCRM_ADMIN_PORT: "8080"
+      TCRM_PRODUCT_SYNC_ENABLED: ${TCRM_PRODUCT_SYNC_ENABLED:-false}
+      TCRM_WEIDIAN_PUSH_ENABLED: ${TCRM_WEIDIAN_PUSH_ENABLED:-false}
       TCRM_DB_HOST: postgres
       # Inside the compose network PostgreSQL always listens on 5432 (TCRM_DB_PORT is a host-side port).
       TCRM_DB_PORT: "5432"

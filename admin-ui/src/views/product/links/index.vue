@@ -1,17 +1,30 @@
 <script setup lang="ts">
-import { ArrowDown, Picture } from "@element-plus/icons-vue";
+import { Picture } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { computed, onActivated, onDeactivated, onMounted, reactive, ref } from "vue";
+import {
+  computed,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onBeforeUnmount,
+  reactive,
+  ref
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import {
-  getSourceInventory,
+  listRefreshTargets,
+  refreshSourceProduct,
   listSourceProducts,
-  takeSourceProductOffSale,
-  type ProductInventory,
+  addSourceProduct,
+  setSourceProductStatus,
   type SourceProduct,
   type SourceProductQuery
 } from "@/api/product/source-product";
+import { listShops } from "@/api/product/shop";
+import type { ShopOptionVO } from "@/api/types";
+import { ApiError } from "@/utils/http/error";
+import { confirmPull } from "./confirmPull";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
@@ -42,13 +55,57 @@ const blankFilters = () => ({
 const form = reactive(blankFilters());
 const filters = ref(blankFilters());
 const rows = ref<SourceProduct[]>([]);
-const inventory = ref<Record<string, ProductInventory | null>>({});
 const page = ref(1);
 const size = ref(readPageSize("source-product-catalogue", 20));
 const total = ref(0);
 const loading = ref(false);
 const failed = ref(false);
 const pending = ref<string | null>(null);
+const addVisible = ref(false);
+const adding = ref(false);
+const loadingShops = ref(false);
+const shops = ref<ShopOptionVO[]>([]);
+const shopId = ref("");
+const itemId = ref("");
+const validItemId = computed(() => /^[0-9]{1,32}$/.test(itemId.value));
+
+async function openAdd(): Promise<void> {
+  if (loadingShops.value || adding.value) return;
+  loadingShops.value = true;
+  try {
+    shops.value = (await listShops()).filter(
+      shop => shop.status === 1 && shop.channel === "WEIDIAN"
+    );
+    if (!shops.value.length) {
+      ElMessage.warning(t("productLinks.noShops"));
+      return;
+    }
+    shopId.value = shops.value.length === 1 ? shops.value[0].id : "";
+    itemId.value = "";
+    addVisible.value = true;
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    loadingShops.value = false;
+  }
+}
+
+async function addProduct(): Promise<void> {
+  if (adding.value || !shopId.value || !validItemId.value) return;
+  adding.value = true;
+  try {
+    await addSourceProduct(shopId.value, itemId.value);
+    addVisible.value = false;
+    ElMessage.success(t("productLinks.added"));
+    Object.assign(form, blankFilters(), { itemId: itemId.value });
+    search();
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    adding.value = false;
+  }
+}
+
 let refreshOnReturn = false;
 let request = 0;
 
@@ -56,18 +113,18 @@ const columns = computed<DataColumn[]>(() => [
   {
     key: "description",
     label: t("productLinks.description"),
-    minWidth: 275,
+    minWidth: 225,
     align: "left",
     interactive: true,
     tooltip: false
   },
-  { key: "price", label: t("productLinks.price"), minWidth: 95, amount: true, align: "right" },
-  { key: "sales", label: t("productLinks.sales"), minWidth: 85 },
-  { key: "stock", label: t("productLinks.stock"), minWidth: 85 },
+  { key: "price", label: t("productLinks.price"), minWidth: 85, amount: true, align: "right" },
+  { key: "sales", label: t("productLinks.sales"), minWidth: 65 },
+  { key: "stock", label: t("productLinks.stock"), minWidth: 72 },
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
-  { key: "status", label: t("common.status"), minWidth: 85 },
-  { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 125 },
-  { key: "actions", label: t("common.actions"), minWidth: 205 }
+  { key: "status", label: t("common.status"), minWidth: 72 },
+  { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 138 },
+  { key: "actions", label: t("common.actions"), minWidth: 212 }
 ]);
 
 const filterCount = computed(
@@ -91,6 +148,8 @@ function openProduct(id: string, edit = false): void {
 }
 
 function actions(row: SourceProduct): RowAction[] {
+  const publish = row.status === 0;
+  const action = t(publish ? "productLinks.putOnSale" : "productLinks.takeOffSale");
   return [
     {
       key: "edit",
@@ -100,42 +159,51 @@ function actions(row: SourceProduct): RowAction[] {
       onClick: () => openProduct(row.id, true)
     },
     {
+      key: "update",
+      label: t("productLinks.pullOne"),
+      testId: "source-product-update",
+      hidden: !abilities.value.canEditProduct,
+      disabled: pending.value !== null,
+      onClick: () => void pull(row)
+    },
+    {
       key: "update-log",
       label: t("productLinks.updateLog"),
       testId: "source-product-update-log",
       onClick: () => void router.push({ name: "ProductLinkUpdateLog", params: { id: row.id } })
     },
     {
-      key: "off-sale",
-      label: t("productLinks.takeOffSale"),
-      testId: "source-product-off-sale",
+      key: publish ? "on-sale" : "off-sale",
+      label: action,
+      testId: publish ? "source-product-on-sale" : "source-product-off-sale",
       hidden: !abilities.value.canChangeStatus,
-      disabled: row.status === 0 || pending.value !== null,
-      onClick: () => void takeOffSale(row)
+      disabled: pending.value !== null,
+      onClick: () => void changeStatus(row, action)
     }
   ];
 }
 
-async function takeOffSale(row: SourceProduct): Promise<void> {
+async function changeStatus(row: SourceProduct, action: string): Promise<void> {
+  const publish = row.status === 0;
   if (pending.value) return;
   pending.value = row.id;
   try {
     const accepted = await ElMessageBox.confirm(
-      t("productLinks.offSaleConfirm", {
+      t(publish ? "productLinks.onSaleConfirm" : "productLinks.offSaleConfirm", {
         name: row.name
       }),
-      t("productLinks.takeOffSale"),
+      action,
       {
         type: "warning",
-        confirmButtonText: t("productLinks.takeOffSale")
+        confirmButtonText: action
       }
     ).then(
       () => true,
       () => false
     );
     if (!accepted) return;
-    await takeSourceProductOffSale(row.id);
-    ElMessage.success(t("productLinks.offSaleSaved"));
+    await setSourceProductStatus(row.id, publish ? 1 : 0);
+    ElMessage.success(t(publish ? "productLinks.onSaleSaved" : "productLinks.offSaleSaved"));
     await load();
   } catch (error) {
     notifyError(error);
@@ -144,17 +212,67 @@ async function takeOffSale(row: SourceProduct): Promise<void> {
   }
 }
 
-/** Read only the visible page, allowing list/filter results to render before Weidian responds. */
-async function loadInventory(products: SourceProduct[], sequence: number): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (sequence === request && next < products.length) {
-      const product = products[next++];
-      const snapshot = await getSourceInventory(product.id).catch(() => null);
-      if (sequence === request) inventory.value[product.id] = snapshot;
+const progress = ref<{ done: number; total: number } | null>(null);
+const stopped = ref(false);
+let disposed = false;
+onBeforeUnmount(() => {
+  disposed = true;
+  stopped.value = true;
+});
+
+async function pull(row?: SourceProduct): Promise<void> {
+  if (pending.value || !abilities.value.canEditProduct) return;
+  pending.value = row?.id ?? "all";
+  stopped.value = false;
+  try {
+    if (!(await confirmPull(t, !row)) || disposed) return;
+    if (row) {
+      const updated = await refreshSourceProduct(row.id);
+      if (updated.remoteLoaded === false) ElMessage.warning(t("productLinks.incomplete"));
+      else ElMessage.success(t("productLinks.pullCompleted"));
+    } else {
+      const ids = [...new Set(await listRefreshTargets())];
+      if (!ids.length) {
+        ElMessage.info(t("productLinks.nothingToPull"));
+        return;
+      }
+      progress.value = { done: 0, total: ids.length };
+      let failed = 0;
+      const tenant = user.user?.tenantId;
+      // Do not queue thousands of requests or retry a potentially billable read.
+      for (const id of ids) {
+        if (stopped.value || tenant !== user.user?.tenantId || !abilities.value.canEditProduct)
+          break;
+        try {
+          const updated = await refreshSourceProduct(id);
+          if (updated.remoteLoaded === false) failed++;
+        } catch (error) {
+          failed++;
+          const halt = error instanceof ApiError && [0, 401, 403, 429].includes(error.status);
+          if (failed === 1 || halt) notifyError(error);
+          if (halt) stopped.value = true;
+        }
+        progress.value.done++;
+      }
+      if (disposed) return;
+      const { done, total } = progress.value;
+      ElMessage({
+        type: failed || stopped.value ? "warning" : "success",
+        message: t("productLinks.pullSummary", {
+          total,
+          ok: done - failed,
+          failed,
+          left: total - done
+        })
+      });
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(3, products.length) }, worker));
+    if (!disposed) await load();
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    progress.value = null;
+    pending.value = null;
+  }
 }
 
 async function load(): Promise<void> {
@@ -187,8 +305,6 @@ async function load(): Promise<void> {
     }
     rows.value = result.items;
     total.value = Number(result.total);
-    inventory.value = {};
-    void loadInventory(result.items, id);
   } catch (error) {
     if (id !== request) return;
     rows.value = [];
@@ -259,6 +375,24 @@ onActivated(() => {
       @search="search"
       @reset="reset"
     >
+      <template #actions>
+        <el-button
+          v-if="abilities.canEditProduct"
+          :disabled="pending !== null"
+          :loading="pending === 'all'"
+          data-test="source-pull-all"
+          @click="pull()"
+          >{{ t("productLinks.pullAll") }}</el-button
+        >
+        <el-button
+          v-if="abilities.canEditProduct"
+          type="primary"
+          :loading="loadingShops"
+          data-test="source-add"
+          @click="openAdd"
+          >{{ t("productLinks.add") }}</el-button
+        >
+      </template>
       <template #primary>
         <div class="link-filters">
           <el-form-item :label="t('productLinks.productName')">
@@ -341,6 +475,57 @@ onActivated(() => {
         </div>
       </template>
     </ListSearch>
+    <div v-if="progress" class="pull-progress">
+      <span>{{ t("productLinks.pullProgress", progress) }}</span>
+      <el-button link type="primary" :disabled="stopped" @click="stopped = true">{{
+        t("productLinks.stopPull")
+      }}</el-button>
+    </div>
+    <el-dialog
+      v-model="addVisible"
+      :title="t('productLinks.add')"
+      width="min(460px, 94vw)"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!adding"
+      :show-close="!adding"
+      append-to-body
+      destroy-on-close
+    >
+      <el-form label-position="top" :disabled="adding" @submit.prevent="addProduct">
+        <el-form-item :label="t('productLinks.addShop')" required>
+          <el-select v-model="shopId" filterable>
+            <el-option
+              v-for="shop in shops"
+              :key="shop.id"
+              :value="shop.id"
+              :label="shop.shopName + ' · ' + shop.shopCode"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('productLinks.addItemId')" required>
+          <el-input
+            v-model.trim="itemId"
+            data-test="source-add-id"
+            inputmode="numeric"
+            :placeholder="t('productLinks.addIdHint')"
+          />
+        </el-form-item>
+        <el-alert :title="t('productLinks.addHint')" type="info" :closable="false" />
+      </el-form>
+      <template #footer>
+        <el-button :disabled="adding" @click="addVisible = false">{{
+          t("common.cancel")
+        }}</el-button>
+        <el-button
+          type="primary"
+          :loading="adding"
+          :disabled="!shopId || !validItemId"
+          data-test="source-add-submit"
+          @click="addProduct"
+          >{{ t("productLinks.addSubmit") }}</el-button
+        >
+      </template>
+    </el-dialog>
 
     <DataTable
       table-id="source-product-catalogue"
@@ -365,7 +550,7 @@ onActivated(() => {
         >
       </template>
       <template #header-stock>
-        <el-tooltip :content="t('productLinks.stockScope')"
+        <el-tooltip :content="t('productLinks.savedStockScope')"
           ><span>{{ t("productLinks.stock") }}</span></el-tooltip
         >
       </template>
@@ -391,46 +576,13 @@ onActivated(() => {
             >
               {{ asProduct(row).name }}
             </button>
-            <el-popover
-              v-if="inventory[asProduct(row).id]?.variants.length"
-              :trigger="['hover', 'focus', 'click']"
-              placement="bottom-start"
-              :width="440"
+            <span
+              v-if="asProduct(row).modelCount"
+              class="variant-count"
+              data-test="source-product-variants"
             >
-              <template #reference>
-                <el-button type="primary" link data-test="source-product-variants">
-                  {{
-                    t("productLinks.variantCount", {
-                      count: inventory[asProduct(row).id]?.variants.length
-                    })
-                  }}
-                  <el-icon class="variant-chevron"><ArrowDown /></el-icon>
-                </el-button>
-              </template>
-              <el-scrollbar max-height="320px">
-                <table class="variant-table">
-                  <thead>
-                    <tr>
-                      <th>{{ t("productLinks.variantName") }}</th>
-                      <th>{{ t("productLinks.price") }}</th>
-                      <th>{{ t("productLinks.stock") }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr
-                      v-for="(variant, index) in inventory[asProduct(row).id]?.variants"
-                      :key="index"
-                    >
-                      <td>{{ variant.name || "—" }}</td>
-                      <td>
-                        {{ variant.price == null ? "—" : formatAmountWithCurrency(variant.price) }}
-                      </td>
-                      <td>{{ variant.stock ?? "—" }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </el-scrollbar>
-            </el-popover>
+              {{ t("productLinks.variantCount", { count: asProduct(row).modelCount }) }}
+            </span>
           </div>
         </div>
       </template>
@@ -438,7 +590,7 @@ onActivated(() => {
         {{ formatAmountWithCurrency(asProduct(row).price, asProduct(row).priceCurrency) }}
       </template>
       <template #cell-sales="{ row }">{{ asProduct(row).salesQuantity ?? "—" }}</template>
-      <template #cell-stock="{ row }">{{ inventory[asProduct(row).id]?.stock ?? "—" }}</template>
+      <template #cell-stock="{ row }">{{ asProduct(row).stock ?? "—" }}</template>
       <template #cell-createTime="{ row }">{{ formatInstant(asProduct(row).createTime) }}</template>
       <template #cell-status="{ row }">
         <el-tag :type="asProduct(row).status === 1 ? 'success' : 'info'" effect="light">
@@ -510,21 +662,16 @@ onActivated(() => {
 .product-name:hover {
   color: var(--el-color-primary);
 }
-.variant-chevron {
-  margin-inline-start: var(--tcrm-space-1);
+.variant-count {
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
 }
-.variant-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.variant-table th,
-.variant-table td {
-  padding: var(--tcrm-space-2);
-  border-bottom: 1px solid var(--tcrm-color-border);
-  text-align: left;
-}
-.variant-table th {
-  background: var(--tcrm-color-muted);
+.pull-progress {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  background: var(--el-color-primary-light-9);
 }
 @media (max-width: 950px) {
   .link-filters {

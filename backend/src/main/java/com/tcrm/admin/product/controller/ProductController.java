@@ -35,10 +35,23 @@ public class ProductController {
     this.sync = sync;
   }
 
+  @PostMapping
+  @SaCheckPermission("product:edit")
+  @AuditLog(module = "PRODUCT", action = "Add source product from Weidian")
+  public R<Long> add(@Valid @RequestBody AddSourceProductRequest request) {
+    return R.ok(sync.addSource(request.shopId(), request.itemId()));
+  }
+
   @GetMapping
   @SaCheckPermission("product:view")
   public R<PageResult<ProductVO>> list(@Valid @ModelAttribute ProductQuery q) {
     return R.ok(products.page(q.toFilter()).map(ProductVO::from));
+  }
+
+  @GetMapping("/refresh-targets")
+  @SaCheckPermission("product:edit")
+  public R<java.util.List<Long>> refreshTargets() {
+    return R.ok(products.refreshTargets());
   }
 
   @GetMapping("/{id}")

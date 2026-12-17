@@ -130,7 +130,8 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
             remoteSkus(effectiveRaw),
             sellerConfirmed,
             new CarryOver(effectiveRaw),
-            attrListJson(effectiveRaw)));
+            attrListJson(effectiveRaw),
+            WeidianItemCopyService.categoryPath(effectiveRaw)));
   }
 
   @Override
@@ -371,7 +372,11 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     if (status == null || status.isBlank()) {
       return null;
     }
-    return "onsale".equalsIgnoreCase(status.strip());
+    return switch (status.strip().toLowerCase(java.util.Locale.ROOT)) {
+      case "onsale", "1" -> true;
+      case "offsale", "instock", "0", "2" -> false;
+      default -> null;
+    };
   }
 
   /**
@@ -383,19 +388,27 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     if (list == null || !list.isArray()) {
       return null;
     }
+    Map<Long, String> imagesByAttribute = new HashMap<>();
     Map<Long, ItemAttribute> byId = new HashMap<>();
     for (AttributeGroup group : attributes(raw)) {
       for (AttributeValue value : group.values()) {
         if (value.id() != null) {
+          if (value.image() != null && !value.image().isBlank()) {
+            imagesByAttribute.putIfAbsent(value.id(), httpsUrl(value.image()));
+          }
           byId.putIfAbsent(value.id(), new ItemAttribute(group.title(), value.value()));
         }
       }
     }
     List<RemoteSku> out = new ArrayList<>();
     for (ParsedSku sku : skuDetails(raw)) {
+      String image = sku.image() == null || sku.image().isBlank() ? null : httpsUrl(sku.image());
       List<ItemAttribute> combination = new ArrayList<>();
       if (sku.attributeIds() != null) {
         for (Long id : sku.attributeIds()) {
+          if (image == null) {
+            image = imagesByAttribute.get(id);
+          }
           ItemAttribute attribute = byId.get(id);
           if (attribute != null) {
             combination.add(attribute);
@@ -403,7 +416,8 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
         }
       }
       out.add(
-          new RemoteSku(sku.skuId(), sku.attributeIds(), combination, sku.price(), sku.stock()));
+          new RemoteSku(
+              sku.skuId(), sku.attributeIds(), combination, sku.price(), sku.stock(), image));
     }
     return out;
   }

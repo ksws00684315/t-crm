@@ -85,7 +85,9 @@ class ProductControllerTest {
                 11L, List.of(new ProductSkuDTO.AttrValue("颜色", "黑色")), "12.50", 5, null, null)),
         Instant.parse("2026-01-01T00:00:00Z"),
         Instant.parse("2026-01-01T00:00:00Z"),
-        0L);
+        0L,
+        1,
+        5L);
   }
 
   @ParameterizedTest

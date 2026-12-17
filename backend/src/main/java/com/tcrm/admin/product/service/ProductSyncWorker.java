@@ -347,7 +347,7 @@ public class ProductSyncWorker implements ApplicationRunner {
       List<ProductSkuDO> rows = skuRows(product.getId());
       String remark = pushSource(product, remote, rows);
       // A successful source push re-reads the item and refreshes the baseline (ADR-041 §4 step 6).
-      String baseline = rereadSourceBaseline(source, rows, remote.attrListJson());
+      String baseline = rereadSourceBaseline(product, source, rows, remote.attrListJson());
       recordSuccess(source, pushedRevision, baseline, remark);
       return Outcome.OK;
     } catch (RuntimeException e) {
@@ -385,6 +385,13 @@ public class ProductSyncWorker implements ApplicationRunner {
         remark = null;
       } else {
         remark = pushCopy(product, remote, detail);
+        if (product.getStatus() != null
+            && !Objects.equals(product.getStatus(), ProductSyncSnapshots.status(remote))) {
+          RemoteItem after = read(copy.getShopId(), copy.getWeidianItemId(), remote.attrListJson());
+          if (!Objects.equals(product.getStatus(), ProductSyncSnapshots.status(after))) {
+            throw new IllegalStateException("微店回读未确认子商品上下架状态，请核对后重试");
+          }
+        }
       }
       recordSuccess(copy, pushedRevision, null, remark);
       return Outcome.OK;
@@ -400,6 +407,12 @@ public class ProductSyncWorker implements ApplicationRunner {
    * stock call.
    */
   private String pushSource(ProductDO product, RemoteItem remote, List<ProductSkuDO> rows) {
+    if (remote.skus() != null && rows.isEmpty() && !remote.skus().isEmpty()) {
+      throw new IllegalStateException("本地缺少型号映射，请从微店更新商品并核对型号后再同步");
+    }
+    if (remote.skus() != null && !ProductSyncSnapshots.complete(remote.skus())) {
+      throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
+    }
     SkuPlan plan = skuPlan(rows, remote.skus());
     weidian.update(remote, values(product, rows, plan.values()));
     for (SkuAddition addition : plan.additions()) {
@@ -424,10 +437,14 @@ public class ProductSyncWorker implements ApplicationRunner {
    * is still unreadable the detail fails without overwriting the old baseline (task 180).
    */
   private String rereadSourceBaseline(
-      ProductSyncTaskItemDO source, List<ProductSkuDO> rows, String knownAttrListJson) {
+      ProductDO product,
+      ProductSyncTaskItemDO source,
+      List<ProductSkuDO> rows,
+      String knownAttrListJson) {
     for (int attempt = 0; attempt < 2; attempt++) {
       RemoteItem after = read(source.getShopId(), source.getWeidianItemId(), knownAttrListJson);
       if (attributesReadable(after, rows)) {
+        verifySource(product, after);
         return ProductSyncSnapshots.of(after, rows);
       }
       if (attempt == 0) {
@@ -440,6 +457,17 @@ public class ProductSyncWorker implements ApplicationRunner {
       }
     }
     throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
+  }
+
+  static void verifySource(ProductDO product, RemoteItem after) {
+    if (product.getStatus() != null
+        && !Objects.equals(product.getStatus(), ProductSyncSnapshots.status(after))) {
+      throw new IllegalStateException("微店回读未确认商品上下架状态，请核对后重试，商品 ID " + product.getWeidianItemId());
+    }
+    if (!Objects.equals(
+        ProductRules.blankToNull(product.getName()), ProductRules.blankToNull(after.name()))) {
+      throw new IllegalStateException("微店回读未确认商品标题，请核对后重试，商品 ID " + product.getWeidianItemId());
+    }
   }
 
   private static boolean attributesReadable(RemoteItem item, List<ProductSkuDO> rows) {

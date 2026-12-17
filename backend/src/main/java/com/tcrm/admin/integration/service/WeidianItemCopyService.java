@@ -243,7 +243,7 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
     return new Inventory(stock, List.copyOf(variants), categories, gallery, categoryPath(raw));
   }
 
-  private static String categoryPath(JsonNode raw) {
+  static String categoryPath(JsonNode raw) {
     if (raw == null) {
       return null;
     }

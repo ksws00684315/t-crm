@@ -190,6 +190,16 @@ final class ProductSyncSnapshots {
       snapshot.put(STATUS, status);
     }
     List<SkuSnapshot> skus = skuSnapshots(remote.skus(), existing);
+    if (remote.skus() != null) {
+      boolean incomplete = !complete(remote.skus());
+      snapshot.put("incompleteModels", incomplete);
+      if (incomplete) {
+        snapshot.put("readCount", remote.skus().size());
+        if (remote.skus().stream().allMatch(row -> row.stock() != null)) {
+          snapshot.put("readStock", remote.skus().stream().mapToLong(RemoteSku::stock).sum());
+        }
+      }
+    }
     if (skus != null) {
       snapshot.put(SKUS, skus);
     }
@@ -198,6 +208,29 @@ final class ProductSyncSnapshots {
       snapshot.put(ATTR_LIST, attrList);
     }
     return JSON.writeValueAsString(snapshot);
+  }
+
+  record ReadSummary(int count, Long stock) {}
+
+  static ReadSummary incompleteSummary(String snapshot) {
+    JsonNode node = JSON.readTree(snapshot);
+    return new ReadSummary(
+        node.path("readCount").asInt(0),
+        node.has("readStock") ? node.path("readStock").asLong() : null);
+  }
+
+  static boolean incompleteModels(String snapshot) {
+    if (snapshot == null || snapshot.isBlank()) {
+      return false;
+    }
+    JsonNode node = JSON.readTree(snapshot);
+    if (node.has("incompleteModels")) {
+      return node.path("incompleteModels").asBoolean();
+    }
+    // Older failed reads could store no models and a placeholder zero. Re-read once
+    // before allowing a write. A verified single product with zero stock is valid.
+    return (!node.has(SKUS) && node.has(NAME))
+        || (node.path(SKUS).isEmpty() && node.path(STOCK).asInt(-1) == 0);
   }
 
   /** Raw {@code attrList} array of the last read, or null when unavailable/invalid. */

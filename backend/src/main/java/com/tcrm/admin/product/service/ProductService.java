@@ -150,6 +150,11 @@ public class ProductService {
                     Collectors.toMap(
                         ProductMapper.ProductSales::productId,
                         ProductMapper.ProductSales::quantity));
+    Map<Long, ProductSkuMapper.Summary> summaries =
+        ids.isEmpty()
+            ? Map.of()
+            : skus.summarize(ids).stream()
+                .collect(Collectors.toMap(ProductSkuMapper.Summary::productId, row -> row));
     var states = stateMap(ids);
     var totals = copyTotals(ids);
     return new PageResult<>(
@@ -162,7 +167,8 @@ public class ProductService {
                         states.get(p.getId()),
                         totals.getOrDefault(p.getId(), 0),
                         List.of(),
-                        sales.getOrDefault(p.getId(), 0L)))
+                        sales.getOrDefault(p.getId(), 0L),
+                        summaries.get(p.getId())))
             .toList(),
         result.getTotal(),
         filter.page(),
@@ -173,6 +179,18 @@ public class ProductService {
     return date == null ? null : date.atStartOfDay(BUSINESS_ZONE).toInstant();
   }
 
+  /** Freeze the tenant's target list before a manual refresh, independent of UI filters. */
+  public List<Long> refreshTargets() {
+    return products
+        .selectList(
+            new LambdaQueryWrapper<ProductDO>()
+                .select(ProductDO::getId)
+                .orderByAsc(ProductDO::getId))
+        .stream()
+        .map(ProductDO::getId)
+        .toList();
+  }
+
   public ProductDTO get(Long id) {
     ProductDO product = require(id);
     return toDto(
@@ -181,6 +199,7 @@ public class ProductService {
         syncState(id),
         kolItems.countCurrentByProduct(id),
         skus(id),
+        null,
         null);
   }
 
@@ -190,8 +209,22 @@ public class ProductService {
   }
 
   public java.util.List<ProductInventoryApi.DetailBlock> detailBlocks(Long id) {
-    ProductDO product = require(id);
-    return inventory.detail(product.getShopId(), product.getWeidianItemId());
+    require(id);
+    ProductSyncStateDO state = syncState(id);
+    var blocks = ProductSyncSnapshots.detail(state == null ? null : state.getDetailSnapshot());
+    if (blocks == null) {
+      return List.of();
+    }
+    return blocks.stream()
+        .filter(
+            block ->
+                Integer.valueOf(1).equals(block.type()) || Integer.valueOf(2).equals(block.type()))
+        .map(
+            block ->
+                Integer.valueOf(2).equals(block.type())
+                    ? new ProductInventoryApi.DetailBlock(null, block.url())
+                    : new ProductInventoryApi.DetailBlock(block.text(), null))
+        .toList();
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -367,8 +400,23 @@ public class ProductService {
       ProductSyncStateDO state,
       int copyTotal,
       List<ProductSkuDTO> skus,
-      Long salesQuantity) {
+      Long salesQuantity,
+      ProductSkuMapper.Summary summary) {
     ShopDO shop = shops.get(p.getShopId());
+    String snapshot = state == null ? null : state.getRemoteSnapshot();
+    boolean incomplete = ProductSyncSnapshots.incompleteModels(snapshot);
+    int count = summary == null ? skus.size() : summary.modelCount();
+    Long stock =
+        summary == null
+            ? (p.getStock() == null ? null : p.getStock().longValue())
+            : summary.totalStock();
+    if (incomplete) {
+      var read = ProductSyncSnapshots.incompleteSummary(snapshot);
+      if (read.count() > 0) {
+        count = read.count();
+      }
+      stock = read.stock();
+    }
     return new ProductDTO(
         p.getId(),
         p.getProductCode(),
@@ -386,7 +434,7 @@ public class ProductService {
         p.getStatus(),
         p.getStock(),
         state == null ? null : state.getRevision(),
-        state != null && state.getRemoteSnapshot() != null,
+        snapshot != null && !incomplete,
         state == null ? NOT_TRACKED : state.getSyncStatus(),
         copyTotal,
         state == null ? 0 : state.getCopyFailed(),
@@ -396,7 +444,9 @@ public class ProductService {
         skus,
         p.getCreateTime(),
         p.getUpdateTime(),
-        salesQuantity);
+        salesQuantity,
+        count,
+        stock);
   }
 
   /** Lookup by code (case-insensitive input, stored upper case). */

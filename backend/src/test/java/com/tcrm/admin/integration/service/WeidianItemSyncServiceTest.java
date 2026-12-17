@@ -61,6 +61,21 @@ class WeidianItemSyncServiceTest {
   }
 
   @Test
+  void readsZeroStringAsOffSale() {
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(
+            parser.item(
+                json.readTree(
+                    """
+        {"itemid":"7001","item_name":"Target","seller_id":"shop-1","price":"99.00",
+         "status":"0","categoryPath":["Clothing","Hats"],"imgs":["https://img.example/a.jpg"],"skus":[]}
+        """)));
+    var read = service.probe(1L, "7001").orElseThrow();
+    assertThat(read.onSale()).isFalse();
+    assertThat(read.categoryPath()).isEqualTo("Clothing > Hats");
+  }
+
+  @Test
   void attachesTheTemporaryDetailIdToTheTargetUpdate() {
     when(weidian.itemForSync(eq(1L), any()))
         .thenReturn(
@@ -874,6 +889,20 @@ class WeidianItemSyncServiceTest {
                 assertThat(error.getMessage())
                     .isEqualTo(WeidianItemSyncService.SKU_ATTRIBUTES_UNKNOWN));
     verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void readsSkuImageFromSelectedAttribute() throws Exception {
+    String raw =
+        """
+        {"itemid":"7002","item_name":"t1217","seller_id":"shop-1","price":"20.00",
+         "status":"onsale","imgs":["https://img.example/a.jpg"],
+         "attrList":[{"attrTitle":"color","attrValues":[{"attrId":101,"attrValue":"blue","img":"http://img.example/blue.jpg"}]}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    assertThat(service.probe(1L, "7002", null).orElseThrow().skus().getFirst().imageUrl())
+        .isEqualTo("https://img.example/blue.jpg");
   }
 
   @Test
