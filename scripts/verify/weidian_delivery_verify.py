@@ -2335,11 +2335,13 @@ class DeliveryRunner(verify.Runner):
             item = self.item_list[0]
             product_id = self.pid_of(item)
             since = self.latest_task_id(product_id)
+            self.ensure_originals(item)
             self.guard_write(
                 item,
                 f"POST /admin-api/product/products/{product_id}/remote-refreshes"
                 "（未授权分支）",
             )
+            self.mark_write_started(item)
             try:
                 self.api.post(f"/admin-api/product/products/{product_id}/remote-refreshes")
                 unverified.append(
@@ -2386,6 +2388,12 @@ class DeliveryRunner(verify.Runner):
                     self.set_shop_status(shop_id, 0, item, "停用分支：停用源商品店铺")
                     disabled = True
                     refresh_error = None
+                    self.guard_write(
+                        item,
+                        f"POST /admin-api/product/products/{product_id}/remote-refreshes"
+                        "（停用分支）",
+                    )
+                    self.mark_write_started(item)
                     try:
                         self.api.post(
                             f"/admin-api/product/products/{product_id}/remote-refreshes"

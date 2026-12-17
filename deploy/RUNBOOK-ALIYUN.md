@@ -218,7 +218,8 @@ grep -E '^TCRM_(PRODUCT_SYNC_ENABLED|WEIDIAN_PUSH_ENABLED|WEIDIAN_WRITE_ALLOWLIS
 # 在 deploy/.env 写入两行；白名单留空或保持未设置
 #   TCRM_PRODUCT_SYNC_ENABLED=true
 #   TCRM_WEIDIAN_PUSH_ENABLED=false
-COMPOSE_FILE="$(grep -E '^TCRM_COMPOSE_FILE=' deploy/.env | tail -n 1 | cut -d= -f2-)"
+# 与 release.sh 对齐：调用方导出的 TCRM_COMPOSE_FILE 优先，否则读 .env（去掉可选引号）
+COMPOSE_FILE="${TCRM_COMPOSE_FILE:-$(grep -E '^TCRM_COMPOSE_FILE=' deploy/.env | tail -n 1 | cut -d= -f2- | sed -e "s/^['\"]//" -e "s/['\"]$//")}"
 docker compose -f "${COMPOSE_FILE:-deploy/docker-compose.aliyun.yml}" \
   --env-file deploy/.env up -d --no-deps crm-admin
 deploy/scripts/release.sh status
