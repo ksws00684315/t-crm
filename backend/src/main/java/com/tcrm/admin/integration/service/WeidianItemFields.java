@@ -134,6 +134,54 @@ final class WeidianItemFields {
     return out;
   }
 
+  /**
+   * Delivery method ids Weidian returned for an item: {@code itemDeliveryDTOs[].deliveryId}, or
+   * {@code item_delivery_list} entries. Empty when the item carries neither; callers decide whether
+   * that blocks the operation.
+   */
+  static List<Integer> deliveryTypes(JsonNode raw) {
+    List<Integer> out = new ArrayList<>();
+    collectDeliveryTypes(raw == null ? null : raw.get("itemDeliveryDTOs"), "deliveryId", out);
+    if (out.isEmpty()) {
+      collectDeliveryTypes(raw == null ? null : raw.get("item_delivery_list"), null, out);
+    }
+    return out;
+  }
+
+  private static void collectDeliveryTypes(JsonNode node, String field, List<Integer> out) {
+    if (node == null || !node.isArray()) {
+      return;
+    }
+    for (JsonNode element : node) {
+      if (field == null) {
+        if (element.isIntegralNumber()) {
+          out.add(element.intValue());
+        } else {
+          Integer parsed = parseInteger(element.asText());
+          if (parsed != null) {
+            out.add(parsed);
+          }
+        }
+        continue;
+      }
+      Integer id = intVal(element, field);
+      if (id != null) {
+        out.add(id);
+      }
+    }
+  }
+
+  private static Integer parseInteger(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    try {
+      return Integer.valueOf(value.strip());
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
   /** The first non-blank textual value among {@code fields}, or null. */
   static String firstText(JsonNode node, String... fields) {
     for (String field : fields) {
