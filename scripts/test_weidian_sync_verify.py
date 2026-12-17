@@ -120,12 +120,20 @@ class FakeApi:
     def post(self, path, body=None):
         self.log.append("POST " + path)
         self.world.posts.append(path)
+        if path.endswith("/remote-refreshes"):
+            # A successful refresh updates the baseline and bumps revision.
+            self.world.detail["revision"] = str(int(self.world.detail["revision"]) + 1)
         return None
 
     def put(self, path, body):
         self.log.append("PUT " + path)
         world = self.world
         world.puts.append(copy.deepcopy(body))
+        if str(body.get("expectedRevision")) != str(world.detail["revision"]):
+            raise verify.VerifyError(
+                "HTTP 409 PRODUCT_REVISION_CONFLICT: The product was changed by someone else; "
+                "reload it"
+            )
         new_skus = []
         for row in body.get("skus") or []:
             if row.get("id") is not None:
@@ -485,6 +493,15 @@ class DeleteFirstTest(unittest.TestCase):
         first_body = world.puts[0]
         self.assertEqual(
             [row["id"] for row in first_body["skus"]], ["11", "12"]
+        )
+        # Delete-first refreshes before editing; the PUT must carry the post-refresh revision.
+        self.assertEqual(first_body["expectedRevision"], "2")
+        refresh_at = next(
+            index for index, entry in enumerate(runner.api.log) if entry.endswith("/remote-refreshes")
+        )
+        put_at = next(index for index, entry in enumerate(runner.api.log) if entry.startswith("PUT "))
+        self.assertTrue(
+            any(entry.startswith("GET ") for entry in runner.api.log[refresh_at + 1 : put_at])
         )
         self.assertEqual(len(world.system_rows), 2)
 

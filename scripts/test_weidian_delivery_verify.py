@@ -7,8 +7,10 @@ real Weidian call is made.
 """
 
 import contextlib
+import copy
 import importlib.util
 import io
+import types
 import unittest
 from pathlib import Path
 
@@ -181,6 +183,7 @@ class DryRunTest(unittest.TestCase):
             "retries",
             "Weidian API method",
             "清理",
+            "回查后重新 GET 详情取最新 revision",
             "没有发送请求、没有连接数据库",
         ):
             self.assertIn(marker, text)
@@ -270,6 +273,147 @@ class HelperTest(unittest.TestCase):
                 }
             )
         self.assertIsNone(runner.select_free_combination("7933077648", full))
+
+
+class RevisionAfterRefreshTest(unittest.TestCase):
+    NEW_IMAGE = "https://img.example.com/new-main.jpg"
+
+    class FakeDelivery(delivery.DeliveryRunner):
+        def __init__(self, detail):
+            self.detail = copy.deepcopy(detail)
+            self.events = []
+            self.puts = []
+            self.task_id = 0
+            self.args = types.SimpleNamespace(new_image_url=RevisionAfterRefreshTest.NEW_IMAGE)
+            self.item_list = [NO_SKU]
+            self.no_sku_item = NO_SKU
+            self.sku_item = None
+            self.pid = {NO_SKU: 7}
+            self.products = {7: {"item": NO_SKU}}
+            self.results = []
+
+        def get_detail(self, product_id):
+            revision = self.detail["revision"]
+            self.events.append(("get", revision))
+            return copy.deepcopy(self.detail)
+
+        def latest_task_id(self, product_id):
+            return self.task_id
+
+        def wait_task(self, product_id, since, label):
+            self.task_id += 1
+            return {"id": self.task_id, "status": "completed"}
+
+        def task_items(self, task_id):
+            return [{"target_type": "SOURCE", "weidian_item_id": NO_SKU, "status": "success"}]
+
+        def all_items_success(self, items):
+            return all(entry.get("status") == "success" for entry in items)
+
+        def task_summary(self, task, items):
+            return f"task={task.get('id')} ok"
+
+        def record_operation(self, *args, **kwargs):
+            pass
+
+        def append_task_evidence(self, *args, **kwargs):
+            pass
+
+        def append_item_evidence(self, *args, **kwargs):
+            pass
+
+        def log_length(self):
+            return 0
+
+        def method_counts_since(self, index):
+            return {
+                "vdian.item.stock.update": {"total": 1, "ok": 1, "failed": 0, "codes": {}}
+            }
+
+        def format_methods(self, counts):
+            return "vdian.item.stock.update=1"
+
+        def verify_update_log_readback(self, product_id, since_revision, expected_fields, evidence):
+            evidence.append(f"log since={since_revision}")
+            return []
+
+        def refresh_source(self, item, product_id, label, evidence=None, allow_failure=False):
+            self.detail["revision"] = str(int(self.detail["revision"]) + 1)
+            self.events.append(("refresh", self.detail["revision"]))
+            snapshot = {"images": list(self.detail["images"])}
+            return (
+                {"remote_snapshot": snapshot},
+                snapshot,
+                {"status": "completed"},
+                [],
+                None,
+            )
+
+        def send_edit(self, item, detail, label, **overrides):
+            body = self.edit_body(detail, **overrides)
+            self.puts.append({"label": label, "body": body})
+            self.events.append(("put", label, body["expectedRevision"]))
+            if str(body["expectedRevision"]) != str(self.detail["revision"]):
+                raise delivery.VerifyError(
+                    "HTTP 409 PRODUCT_REVISION_CONFLICT: The product was changed by someone "
+                    "else; reload it"
+                )
+            for key in ("name", "price", "stock"):
+                if key in overrides:
+                    self.detail[key] = overrides[key]
+            if "images" in overrides:
+                self.detail["images"] = list(overrides["images"])
+            self.detail["revision"] = str(int(self.detail["revision"]) + 1)
+            self.task_id += 1
+            return body
+
+        def send_status(self, item, detail, status):
+            self.events.append(("status", str(status)))
+            self.detail["status"] = status
+            self.detail["revision"] = str(int(self.detail["revision"]) + 1)
+            self.task_id += 1
+
+        def record_step(self, step, actual, status, evidence):
+            self.results.append(
+                {"step": step, "actual": actual, "status": status, "evidence": evidence}
+            )
+
+    def test_step3_shouldReloadDetailAfterImageRefresh_beforeNextEdit(self):
+        detail = {
+            "id": 7,
+            "weidianItemId": NO_SKU,
+            "name": "无型号测试商品",
+            "category": None,
+            "rate": None,
+            "imageUrl": "https://img.example.com/old.jpg",
+            "images": ["https://img.example.com/old.jpg"],
+            "price": "0.01",
+            "stock": 9,
+            "status": 1,
+            "revision": "1",
+            "skus": [],
+        }
+        runner = self.FakeDelivery(detail)
+        runner.step3()
+        self.assertEqual(runner.results[-1]["status"], "PASS")
+        puts = {entry["label"]: entry["body"] for entry in runner.puts}
+        self.assertEqual(puts["系统内改主图"]["expectedRevision"], "2")
+        # Refresh bumps revision to 4; the price edit must carry 4, not the pre-refresh 3.
+        self.assertEqual(puts["系统内改无型号价格"]["expectedRevision"], "4")
+        refresh_index = next(
+            index for index, event in enumerate(runner.events) if event[0] == "refresh"
+        )
+        price_index = next(
+            index
+            for index, event in enumerate(runner.events)
+            if event[:2] == ("put", "系统内改无型号价格")
+        )
+        reloads = [
+            event
+            for event in runner.events[refresh_index + 1 : price_index]
+            if event[0] == "get"
+        ]
+        self.assertEqual(reloads, [("get", "4")])
 
 
 if __name__ == "__main__":

@@ -1111,7 +1111,9 @@ class DeliveryRunner(verify.Runner):
                         problems.append(
                             f"item={item} 改主图回查快照 images={snapshot.get('images')} != {target}"
                         )
-                    detail = after
+                    # Refresh bumps revision; re-read detail so later edits send the new
+                    # expectedRevision instead of the pre-refresh value (HTTP 409 otherwise).
+                    detail = self.get_detail(product_id)
 
             # --- price (no-sku item-level; with-sku via model price below)
             if item == self.no_sku_item:
@@ -2409,6 +2411,8 @@ class DeliveryRunner(verify.Runner):
                         problems.append(f"店铺停用后刷新错误反馈不可读：{refresh_error}")
                     else:
                         evidence.append(f"店铺停用后刷新接口反馈可读：{refresh_error}")
+                    # Re-read detail in case a refresh succeeded and bumped revision.
+                    detail = self.get_detail(product_id)
                     since = self.latest_task_id(product_id)
                     self.send_edit(item, detail, "停用分支：改名触发失败任务", name=marker_name)
                     task = self.wait_task(product_id, since, f"停用分支编辑 item={item}")
@@ -2995,6 +2999,7 @@ def _plan_step3(runner):
             f"PUT   /admin-api/product/products/<id> {{images: ['{runner.args.new_image_url}'] + 当前列表[1:],"
             " 其余字段回传, expectedRevision}}；WRITE 改主图",
             "POST  /admin-api/product/products/<id>/remote-refreshes 回查快照 images 一致；"
+            "回查后重新 GET 详情取最新 revision 再继续后续编辑；"
             "微店侧非同步字段由负责人肉眼核对",
         ]
     else:

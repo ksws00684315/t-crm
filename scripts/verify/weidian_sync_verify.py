@@ -2379,6 +2379,9 @@ class Runner:
         evidence = []
         # Refresh first so the pre-delete sku_id comes from a read of the current remote state.
         row, log_skus = self.refresh_item_readback(item, product_id, "删除前", evidence)
+        # Refresh bumps revision; re-read detail so the delete sends the new expectedRevision.
+        detail = self.get_detail(product_id)
+        skus = detail.get("skus") or []
         remote_before = self.remote_skus_from_row(row, item, "删除前")
         target = self.target_model(item, skus)
         attr_values = self.normalize_attr_values(target.get("attrValues"))
@@ -3042,7 +3045,8 @@ def _plan_step9(runner, items):
             "（属性名=值，按基线顺序发送）；原值快照已记录",
             "POST  /admin-api/product/products/<product-id of "
             f"{item}>/remote-refreshes 先读一次当前型号与 sku_id",
-            f"GET   /admin-api/product/products/<product-id of {item}> 读当前型号，定位 --sku-target",
+            f"GET   /admin-api/product/products/<product-id of {item}> 回查后读当前型号与最新 revision，"
+            "定位 --sku-target",
             f"PUT   /admin-api/product/products/<product-id of {item}>"
             " {name, images, price, skus: 全部现有型号去掉目标组合, expectedRevision}",
             f"WRITE item={item} op=PUT /admin-api/product/products/<id> 删除型号",
