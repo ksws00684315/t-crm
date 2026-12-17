@@ -25,6 +25,7 @@ import { listShops } from "@/api/product/shop";
 import type { ShopOptionVO } from "@/api/types";
 import { ApiError } from "@/utils/http/error";
 import { confirmPull } from "./confirmPull";
+import { refreshFailure } from "./syncFailure";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
@@ -123,9 +124,28 @@ const columns = computed<DataColumn[]>(() => [
   { key: "stock", label: t("productLinks.stock"), minWidth: 72 },
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
   { key: "status", label: t("common.status"), minWidth: 72 },
+  { key: "syncStatus", label: t("productLinks.syncStatus"), minWidth: 112 },
   { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 138 },
   { key: "actions", label: t("common.actions"), minWidth: 212 }
 ]);
+
+const SOURCE_SYNC_STATE_KEYS: Record<string, string> = {
+  NOT_TRACKED: "productLinks.sourceSyncStates.untracked",
+  SYNCED: "productLinks.sourceSyncStates.synced",
+  PENDING: "productLinks.sourceSyncStates.pending",
+  SYNCING: "productLinks.sourceSyncStates.syncing",
+  PARTIAL_FAILED: "productLinks.sourceSyncStates.partialFailed",
+  FAILED: "productLinks.sourceSyncStates.failed",
+  CONFLICT: "productLinks.sourceSyncStates.conflict"
+};
+
+function sourceSyncText(status: string): string {
+  return SOURCE_SYNC_STATE_KEYS[status] ? t(SOURCE_SYNC_STATE_KEYS[status]) : status;
+}
+
+function openUpdateLog(id: string): void {
+  void router.push({ name: "ProductLinkUpdateLog", params: { id } });
+}
 
 const filterCount = computed(
   () =>
@@ -228,7 +248,8 @@ async function pull(row?: SourceProduct): Promise<void> {
     if (!(await confirmPull(t, !row)) || disposed) return;
     if (row) {
       const updated = await refreshSourceProduct(row.id);
-      if (updated.remoteLoaded === false) ElMessage.warning(t("productLinks.incomplete"));
+      const failure = refreshFailure(updated);
+      if (failure.failed) ElMessage.error(failure.reason || t("productLinks.incomplete"));
       else ElMessage.success(t("productLinks.pullCompleted"));
     } else {
       const ids = [...new Set(await listRefreshTargets())];
@@ -245,7 +266,7 @@ async function pull(row?: SourceProduct): Promise<void> {
           break;
         try {
           const updated = await refreshSourceProduct(id);
-          if (updated.remoteLoaded === false) failed++;
+          if (refreshFailure(updated).failed) failed++;
         } catch (error) {
           failed++;
           const halt = error instanceof ApiError && [0, 401, 403, 429].includes(error.status);
@@ -596,6 +617,28 @@ onActivated(() => {
         <el-tag :type="asProduct(row).status === 1 ? 'success' : 'info'" effect="light">
           {{ statusText(asProduct(row).status) }}
         </el-tag>
+      </template>
+      <template #cell-syncStatus="{ row }">
+        <template v-if="asProduct(row).syncStatus">
+          <el-tooltip
+            v-if="asProduct(row).syncStatus === 'FAILED'"
+            :content="asProduct(row).lastError || t('productLinks.syncFailedNoReason')"
+            placement="top"
+          >
+            <el-button
+              link
+              type="danger"
+              data-test="source-product-sync-failed"
+              :aria-label="asProduct(row).lastError || t('productLinks.syncFailed')"
+              @click="openUpdateLog(asProduct(row).id)"
+              >{{ t("productLinks.sourceSyncStates.failed") }}</el-button
+            >
+          </el-tooltip>
+          <el-tag v-else type="info" effect="light">{{
+            sourceSyncText(asProduct(row).syncStatus!)
+          }}</el-tag>
+        </template>
+        <span v-else>—</span>
       </template>
       <template #cell-weidianItemId="{ row }"
         ><CopyText :value="asProduct(row).weidianItemId"

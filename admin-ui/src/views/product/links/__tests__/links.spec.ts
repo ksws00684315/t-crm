@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import ElementPlus, { ElMessageBox } from "element-plus";
+import ElementPlus, { ElMessage, ElMessageBox } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { KeepAlive, h, type VNode } from "vue";
 import { RouterView, createMemoryHistory, createRouter } from "vue-router";
@@ -673,6 +673,150 @@ describe("Link management", () => {
     await page.get('[data-test="source-product-on-sale"]').trigger("click");
     await flushPromises();
     expect(setSourceProductStatus).toHaveBeenCalledWith("31", 1);
+    page.unmount();
+  });
+
+  it("shows the last sync failure reason on the detail page", async () => {
+    const reason =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」。";
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      revision: "8",
+      remoteLoaded: false,
+      syncStatus: "FAILED",
+      lastError: reason,
+      stock: null
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.get('[data-test="source-product-sync-failure"]').text()).toContain(reason);
+    expect(page.text()).not.toContain("型号或库存信息不完整");
+    page.unmount();
+  });
+
+  it("shows the failed sync state with its reason entry in the product list", async () => {
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [
+        {
+          ...product,
+          syncStatus: "FAILED",
+          lastError: "微店当前未返回商品属性定义（attrList）"
+        }
+      ],
+      page: 1,
+      size: 20,
+      total: "1"
+    });
+    vi.mocked(listSyncHistory).mockResolvedValue({
+      items: [],
+      page: 1,
+      size: 10,
+      total: "0"
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    const failed = page.get('[data-test="source-product-sync-failed"]');
+    expect(failed.text()).toContain("同步失败");
+    expect(failed.attributes("aria-label")).toContain("attrList");
+    await failed.trigger("click");
+    await flushPromises();
+    expect(page.text()).toContain("母链接更新与同步日志");
+    page.unmount();
+  });
+
+  it("reports a failed refresh with its real reason instead of success", async () => {
+    const reason =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」。";
+    vi.spyOn(ElMessageBox, "confirm").mockResolvedValue("confirm" as never);
+    const error = vi.spyOn(ElMessage, "error");
+    vi.mocked(refreshSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: false,
+      syncStatus: "FAILED",
+      lastError: reason
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-update"]').trigger("click");
+    await flushPromises();
+    expect(refreshSourceProduct).toHaveBeenCalledWith("31");
+    expect(error).toHaveBeenCalledWith(reason);
+    page.unmount();
+  });
+
+  it("shows the sync failure reason when a refresh produced no task", async () => {
+    const reason =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」。";
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: false,
+      syncStatus: "FAILED",
+      lastError: reason
+    });
+    vi.mocked(listSyncHistory).mockResolvedValue({
+      items: [
+        {
+          productId: "31",
+          itemId: "123456",
+          title: "测试母链接",
+          revision: "5",
+          source: "WEIDIAN",
+          changedFields: "name",
+          updateTime: "2026-12-17T04:36:44Z",
+          taskId: null,
+          taskTime: null,
+          triggerType: null,
+          status: null,
+          failure: null,
+          successCount: 0,
+          failCount: 0,
+          skipCount: 0,
+          totalCount: 0
+        }
+      ],
+      page: 1,
+      size: 10,
+      total: "1"
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-update-log"]').trigger("click");
+    await flushPromises();
+    expect(page.get('[data-test="update-log-sync-failure"]').text()).toContain(reason);
+    expect(page.text()).not.toContain("本次更新未生成同步任务");
+    expect(page.text().split(reason).length - 1).toBe(1);
+    page.unmount();
+  });
+
+  it("keeps the normal no-task hint for a successful refresh without changes", async () => {
+    vi.mocked(listSyncHistory).mockResolvedValue({
+      items: [
+        {
+          productId: "31",
+          itemId: "123456",
+          title: "测试母链接",
+          revision: "5",
+          source: "WEIDIAN",
+          changedFields: "name",
+          updateTime: "2026-12-17T04:36:44Z",
+          taskId: null,
+          taskTime: null,
+          triggerType: null,
+          status: null,
+          failure: null,
+          successCount: 0,
+          failCount: 0,
+          skipCount: 0,
+          totalCount: 0
+        }
+      ],
+      page: 1,
+      size: 10,
+      total: "1"
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-update-log"]').trigger("click");
+    await flushPromises();
+    expect(page.text()).toContain("本次更新未生成同步任务");
+    expect(page.find('[data-test="update-log-sync-failure"]').exists()).toBe(false);
     page.unmount();
   });
 

@@ -20,6 +20,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdateRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.UpdateItemRequest;
 import com.tcrm.admin.product.api.ShopAccessApi;
 import com.tcrm.admin.product.api.ShopAccessDTO;
+import com.tcrm.admin.product.api.WeidianItemSyncApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
@@ -883,6 +884,89 @@ class WeidianItemSyncServiceTest {
                         null,
                         true,
                         List.of(new SkuValue(9001L, new BigDecimal("21.00"), 4)))))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage())
+                    .isEqualTo(WeidianItemSyncService.SKU_ATTRIBUTES_UNKNOWN));
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldRefuseATitleOnlyUpdate_whenTheReadSkusHaveNoAttrList() throws Exception {
+    String raw =
+        """
+        {"itemid":"7002","item_name":"缺属性定义","seller_id":"shop-1","price":"20.00",
+         "stock":3,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新标题", List.of("https://img.example/a.jpg"), null, true, List.of())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage())
+                    .isEqualTo(WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY));
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldRefuseDetailUpdate_beforeSavingDetail_whenTheReadSkusHaveNoAttrList()
+      throws Exception {
+    String raw =
+        """
+        {"itemid":"7002","item_name":"缺属性定义","seller_id":"shop-1","price":"20.00",
+         "stock":3,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.updateWithDetail(
+                    current,
+                    new ItemValues(
+                        "新标题", List.of("https://img.example/a.jpg"), null, true, List.of()),
+                    List.of(new DetailContent(1, null, null, "new detail", null, 1))))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage())
+                    .isEqualTo(WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY));
+    verify(weidian, never()).saveItemDetail(anyLong(), any());
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldRefuseAnEchoedSkuIdMissingFromTheAttrList() throws Exception {
+    String raw =
+        """
+        {"itemid":"7002","item_name":"属性ID不符","seller_id":"shop-1","price":"20.00",
+         "stock":3,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3},
+                 {"id":"9002","attr_ids":"999","price":"21.00","stock":1}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新标题", List.of("https://img.example/a.jpg"), null, true, List.of())))
         .isInstanceOfSatisfying(
             BusinessException.class,
             error ->

@@ -6,6 +6,7 @@ import com.tcrm.admin.product.api.WeidianItemSyncApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteSku;
+import com.tcrm.admin.product.model.ProductSkuDO;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,94 @@ class ProductSyncSnapshotsTest {
 
     JsonNode baseline = JSON.readTree(ProductSyncSnapshots.of(nameOnly, List.of()));
 
-    assertThat(baseline.propertyNames()).containsExactly("name");
+    assertThat(baseline.propertyNames())
+        .containsExactlyInAnyOrder("name", ProductSyncSnapshots.SKUS_ABSENT);
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline.toString())).isFalse();
+  }
+
+  @Test
+  void shouldMarkAReadWithoutTheSkusFieldAsComplete_forANoModelProduct() {
+    RemoteItem noSkus =
+        item("t1217_无型号", "20.00", List.of("https://img.test/a.jpg"), 0, true, null);
+
+    String baseline = ProductSyncSnapshots.of(noSkus, List.of());
+
+    assertThat(baseline).contains("\"skusAbsent\":true");
+    assertThat(baseline).doesNotContain("\"incompleteModels\"");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isFalse();
+  }
+
+  @Test
+  void shouldTreatAnExplicitEmptySkuListAsComplete() {
+    RemoteItem empty =
+        item("t1217_空型号", "20.00", List.of("https://img.test/a.jpg"), 0, true, List.of());
+
+    String baseline = ProductSyncSnapshots.of(empty, List.of());
+
+    assertThat(baseline).contains("\"incompleteModels\":false", "\"skus\":[]");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isFalse();
+  }
+
+  @Test
+  void shouldMarkModelsIncomplete_whenAttrListCannotNameTheSkus() {
+    List<RemoteSku> unresolved = new java.util.ArrayList<>();
+    for (int index = 0; index < 24; index++) {
+      unresolved.add(
+          new RemoteSku(
+              9000L + index, List.of(101L + index), List.of(), new BigDecimal("20.00"), 5));
+    }
+    RemoteItem remote =
+        item("t1217_缺属性定义", "20.00", List.of("https://img.test/a.jpg"), null, true, unresolved);
+
+    String baseline = ProductSyncSnapshots.of(remote, List.of());
+
+    assertThat(baseline)
+        .contains("\"incompleteModels\":true", "\"readCount\":24", "\"readStock\":120")
+        .doesNotContain("\"skus\"");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isTrue();
+  }
+
+  @Test
+  void shouldKeepModelsComplete_whenTheSkusResolveTheirAttributes() {
+    RemoteSku red =
+        new RemoteSku(
+            9001L,
+            List.of(101L),
+            List.of(new ItemAttribute("颜色", "红色")),
+            new BigDecimal("20.00"),
+            3);
+    RemoteItem remote =
+        item("t1217_正常属性", "20.00", List.of("https://img.test/a.jpg"), null, true, List.of(red));
+
+    String baseline = ProductSyncSnapshots.of(remote, List.of());
+
+    assertThat(baseline).contains("\"incompleteModels\":false", "\"attrKey\":\"颜色:红色\"");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isFalse();
+  }
+
+  @Test
+  void shouldKeepTheProtection_whenTheResponseOmitsSkusForAnExistingModelProduct() {
+    ProductSkuDO existing = new ProductSkuDO();
+    existing.setAttrKey("颜色:红色");
+    RemoteItem noSkus =
+        item("t1217_已有型号", "20.00", List.of("https://img.test/a.jpg"), 0, true, null);
+
+    String baseline = ProductSyncSnapshots.of(noSkus, List.of(existing));
+
+    assertThat(baseline).contains("\"incompleteModels\":true").doesNotContain("\"skusAbsent\"");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isTrue();
+  }
+
+  @Test
+  void shouldKeepTheLegacyFallback_whenAnOldSnapshotHasNoNewMarker() {
+    assertThat(ProductSyncSnapshots.incompleteModels("{\"name\":\"t1217_旧异常快照\"}")).isTrue();
+    assertThat(ProductSyncSnapshots.incompleteModels("{\"stock\":0,\"skus\":[]}")).isTrue();
+    assertThat(
+            ProductSyncSnapshots.incompleteModels("{\"name\":\"t1217_旧\",\"stock\":0,\"skus\":[]}"))
+        .isTrue();
+    assertThat(
+            ProductSyncSnapshots.incompleteModels("{\"name\":\"t1217_旧\",\"stock\":5,\"skus\":[]}"))
+        .isFalse();
   }
 
   @Test

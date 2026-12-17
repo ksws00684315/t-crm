@@ -170,6 +170,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   @Override
   public void updateWithDetail(RemoteItem current, ItemValues values, List<DetailContent> detail) {
     requireOwned(current);
+    requireEchoableSkuList(rawOf(current));
     var blocks =
         detail.stream()
             .map(
@@ -205,6 +206,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     requireOwned(current);
     JsonNode raw = rawOf(current);
     List<UpdateItemSku> skus = updateSkus(raw, values.skus());
+    requireEchoableSkuList(raw);
     weidian.updateItem(
         current.shopId(),
         new UpdateItemRequest(
@@ -484,6 +486,34 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     for (Long id : ids) {
       if (!attrListIds.contains(id)) {
         throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, SKU_ATTRIBUTES_UNKNOWN, null);
+      }
+    }
+  }
+
+  /**
+   * The update echoes the full current SKU list, so every echoed SKU must carry attribute ids the
+   * same response defines. Without a usable attrList Weidian rejects the update with 200053; refuse
+   * before any write request instead.
+   */
+  private static void requireEchoableSkuList(JsonNode raw) {
+    List<ParsedSku> current = skuDetails(raw);
+    if (current.isEmpty()) {
+      return;
+    }
+    if (!hasAttrList(raw)) {
+      throw new BusinessException(
+          ErrorCode.WEIDIAN_API_FAILED, WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY, null);
+    }
+    Set<Long> attrListIds = knownAttributeIds(raw);
+    if (attrListIds.isEmpty()) {
+      throw new BusinessException(
+          ErrorCode.WEIDIAN_API_FAILED, WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY, null);
+    }
+    for (ParsedSku sku : current) {
+      List<Long> ids = sku.attributeIds();
+      if (ids == null || ids.isEmpty() || !attrListIds.containsAll(ids)) {
+        throw new BusinessException(
+            ErrorCode.WEIDIAN_API_FAILED, WeidianItemSyncService.SKU_ATTRIBUTES_UNKNOWN, null);
       }
     }
   }
