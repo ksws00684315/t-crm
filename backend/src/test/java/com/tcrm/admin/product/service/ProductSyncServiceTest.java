@@ -217,6 +217,102 @@ class ProductSyncServiceTest {
   }
 
   @Test
+  void shouldWriteStockAndBaseline_whenNoModelRefreshHasNoSkusField() {
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remoteItem("t184_无型号", null)));
+
+    sync.refresh(PRODUCT_ID);
+
+    LambdaUpdateWrapper<ProductDO> update = capturedProductUpdate();
+    assertThat(update.getSqlSet()).contains("stock=");
+    assertThat(update.getParamNameValuePairs().values()).contains(7);
+    ProductSyncStateDO state = savedState();
+    assertThat(state.getRemoteSnapshot()).contains("\"skusAbsent\":true", "\"stock\":7");
+    assertThat(state.getSyncStatus()).isEqualTo(ProductSyncTasks.SYNCED);
+    assertThat(state.getLastError()).isNull();
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+  }
+
+  @Test
+  void shouldNotWriteStock_whenNoModelRefreshHasNoSkusFieldAndNoStock() {
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t184_无型号缺库存",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            null,
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+
+    sync.refresh(PRODUCT_ID);
+
+    assertThat(capturedProductUpdate().getSqlSet()).doesNotContain("stock=");
+    ProductSyncStateDO state = savedState();
+    assertThat(state.getRemoteSnapshot())
+        .contains("\"skusAbsent\":true")
+        .doesNotContain("\"stock\"");
+    assertThat(state.getSyncStatus()).isEqualTo(ProductSyncTasks.SYNCED);
+  }
+
+  @Test
+  void shouldLogStockWithoutSkus_whenNoModelRefreshStockChanges() {
+    RemoteItem baselineItem =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t184_无型号",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            5,
+            null,
+            true,
+            null);
+    RemoteItem remote = remoteItem("t184_无型号", null);
+    ProductDO product = product();
+    product.setStock(5);
+    ProductDO updated = product();
+    updated.setStock(7);
+    when(products.selectById(PRODUCT_ID)).thenReturn(product, product, updated);
+    ProductSyncStateDO existing = new ProductSyncStateDO();
+    existing.setId(31L);
+    existing.setRevision(1L);
+    existing.setSourceSyncedRevision(1L);
+    existing.setCopySyncedRevision(1L);
+    existing.setSyncStatus(ProductSyncTasks.SYNCED);
+    existing.setRemoteSnapshot(ProductSyncSnapshots.of(baselineItem, List.of()));
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(existing);
+    when(states.selectOne(any())).thenReturn(existing);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+
+    sync.refresh(PRODUCT_ID);
+
+    LambdaUpdateWrapper<ProductDO> update = capturedProductUpdate();
+    assertThat(update.getSqlSet()).contains("stock=");
+    assertThat(update.getParamNameValuePairs().values()).contains(7);
+    ArgumentCaptor<String> values = ArgumentCaptor.forClass(String.class);
+    verify(tasks)
+        .recordUpdate(
+            eq(TENANT_ID),
+            eq(PRODUCT_ID),
+            eq(2L),
+            eq(ProductSyncTasks.REFRESH),
+            eq("stock"),
+            any(),
+            values.capture());
+    assertThat(values.getValue()).contains("\"stock\":5", "\"stock\":7");
+    ArgumentCaptor<ProductSyncStateDO> saved = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).updateById(saved.capture());
+    assertThat(saved.getValue().getRemoteSnapshot()).contains("\"stock\":7");
+    assertThat(saved.getValue().getSyncStatus()).isEqualTo(ProductSyncTasks.SYNCED);
+  }
+
+  @Test
   void marksANoModelRefreshSynced_whenTheReadHasNoSkusField() {
     when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remoteItem("t1217_无型号", null)));
 

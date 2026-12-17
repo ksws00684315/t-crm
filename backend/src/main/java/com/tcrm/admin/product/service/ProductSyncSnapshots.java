@@ -99,15 +99,16 @@ final class ProductSyncSnapshots {
   }
 
   /**
-   * Item-level stock of a product without SKUs. A product with SKUs keeps the stock on its SKU
-   * rows, and an unreadable SKU list yields null.
+   * Item-level stock of a product without SKUs. A response without the {@code skus} field is a
+   * product without models (§6), so its top-level stock is used; a product with SKUs keeps the
+   * stock on its SKU rows. A missing top-level stock stays null.
    */
   static Integer effectiveStock(RemoteItem remote) {
     List<RemoteSku> skus = remote.skus();
-    if (skus == null) {
+    if (skus != null && !skus.isEmpty()) {
       return null;
     }
-    return skus.isEmpty() ? remote.stock() : null;
+    return remote.stock();
   }
 
   /** 1 for on sale, 0 otherwise, null when Weidian did not return a status. */
@@ -185,7 +186,7 @@ final class ProductSyncSnapshots {
     if (price != null) {
       snapshot.put(PRICE, ProductRules.priceText(price));
     }
-    Integer stock = effectiveStock(remote);
+    Integer stock = remote.skus() == null && !existing.isEmpty() ? null : effectiveStock(remote);
     if (stock != null) {
       snapshot.put(STOCK, stock);
     }
@@ -355,11 +356,16 @@ final class ProductSyncSnapshots {
   }
 
   static List<String> changedFields(String previousJson, RemoteItem remote, boolean ignoreStock) {
+    return changedFields(previousJson, remote, ignoreStock, List.of());
+  }
+
+  static List<String> changedFields(
+      String previousJson, RemoteItem remote, boolean ignoreStock, List<ProductSkuDO> existing) {
     if (previousJson == null) {
       return List.of();
     }
     JsonNode previous = JSON.readTree(previousJson);
-    JsonNode current = JSON.readTree(of(remote, List.of()));
+    JsonNode current = JSON.readTree(of(remote, existing));
     List<String> fields = new ArrayList<>();
     for (String key : List.of(NAME, IMAGES, PRICE, STOCK, STATUS, SKUS)) {
       if ((ignoreStock && STOCK.equals(key))
@@ -404,7 +410,11 @@ final class ProductSyncSnapshots {
     }
     List<RemoteSku> remoteSkus = remote.skus();
     if (remoteSkus == null) {
-      return false;
+      if (!skus.isEmpty()) {
+        return false;
+      }
+      Integer stock = effectiveStock(remote);
+      return stock != null && !stock.equals(product.getStock());
     }
     if (remoteSkus.isEmpty()) {
       Integer stock = effectiveStock(remote);

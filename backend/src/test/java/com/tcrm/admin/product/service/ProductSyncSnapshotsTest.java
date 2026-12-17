@@ -44,6 +44,62 @@ class ProductSyncSnapshotsTest {
   }
 
   @Test
+  void shouldStoreStock_whenTheResponseHasNoSkusFieldAndReturnsStock() {
+    RemoteItem noSkus =
+        item("t184_无型号有库存", "20.00", List.of("https://img.test/a.jpg"), 7, true, null);
+
+    String baseline = ProductSyncSnapshots.of(noSkus, List.of());
+
+    assertThat(baseline).contains("\"skusAbsent\":true", "\"stock\":7");
+    assertThat(baseline).doesNotContain("\"incompleteModels\"");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isFalse();
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, noSkus)).isTrue();
+    assertThat(
+            ProductSyncSnapshots.matchesBaseline(
+                baseline,
+                item("t184_无型号有库存", "20.00", List.of("https://img.test/a.jpg"), 4, true, null)))
+        .isFalse();
+    assertThat(
+            ProductSyncSnapshots.matchesBaselineIgnoringStock(
+                baseline,
+                item("t184_无型号有库存", "20.00", List.of("https://img.test/a.jpg"), 4, true, null)))
+        .isTrue();
+  }
+
+  @Test
+  void shouldNotStoreStock_whenTheResponseHasNoSkusFieldAndNoStock() {
+    RemoteItem noSkus = item("t184_无型号缺库存", "20.00", null, null, true, null);
+
+    String baseline = ProductSyncSnapshots.of(noSkus, List.of());
+
+    assertThat(baseline).contains("\"skusAbsent\":true").doesNotContain("\"stock\"");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isFalse();
+  }
+
+  @Test
+  void shouldStoreStock_whenAnExplicitEmptySkuListHasStock() {
+    RemoteItem empty =
+        item("t184_空型号有库存", "20.00", List.of("https://img.test/a.jpg"), 6, true, List.of());
+
+    String baseline = ProductSyncSnapshots.of(empty, List.of());
+
+    assertThat(baseline).contains("\"incompleteModels\":false", "\"skus\":[]", "\"stock\":6");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isFalse();
+  }
+
+  @Test
+  void shouldNotStoreItemStock_whenTheResponseHasModels() {
+    RemoteItem withSkus =
+        item(
+            "t184_带型号", "20.00", List.of("https://img.test/a.jpg"), 9, true, List.of(sku("红色", 3)));
+
+    String baseline = ProductSyncSnapshots.of(withSkus, List.of());
+
+    assertThat(JSON.readTree(baseline).has("stock")).isFalse();
+    assertThat(baseline).contains("\"incompleteModels\":false", "\"attrKey\":\"颜色:红色\"");
+  }
+
+  @Test
   void shouldTreatAnExplicitEmptySkuListAsComplete() {
     RemoteItem empty =
         item("t1217_空型号", "20.00", List.of("https://img.test/a.jpg"), 0, true, List.of());
