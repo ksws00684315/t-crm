@@ -431,6 +431,13 @@ public class ProductSyncWorker implements ApplicationRunner {
         conflict(task, product, state, source, remote);
         return Outcome.STOP;
       }
+      if (statusOnlyTask(task, state, true)) {
+        // A status-only change uses weidian.item.onSale and never sends the full item, so a
+        // baseline with unreadable models can still be put on or off sale (issue #370).
+        String baseline = pushSourceStatus(product, source, state.getRemoteSnapshot(), remote);
+        recordSuccess(source, pushedRevision, baseline, null);
+        return Outcome.OK;
+      }
       List<ProductSkuDO> rows = skuRows(product.getId());
       SourcePush pushed = pushSource(product, remote, rows);
       // A successful source push re-reads the item and refreshes the baseline (ADR-041 §4 step 6).
@@ -462,12 +469,17 @@ public class ProductSyncWorker implements ApplicationRunner {
       Long pushedRevision = before == null ? null : before.getRevision();
       List<DetailContent> detail =
           before == null ? null : ProductSyncSnapshots.detail(before.getDetailSnapshot());
+      boolean statusOnly = statusOnlyTask(task, before, false);
       boolean detailOnly =
-          copyOnlyTask
+          !statusOnly
+              && copyOnlyTask
               && ProductSyncTasks.DETAIL_CHANGE.equals(task.getTriggerType())
               && Objects.equals(task.getBasedOnRevision(), pushedRevision);
       String remark;
-      if (detailOnly) {
+      if (statusOnly) {
+        pushCopyStatus(product, copy, remote);
+        remark = null;
+      } else if (detailOnly) {
         pushDetailOnly(remote, detail);
         remark = null;
       } else {
@@ -510,6 +522,52 @@ public class ProductSyncWorker implements ApplicationRunner {
       stockPushed = true;
     }
     return new SourcePush(plan.remark(), plan, stockPushed);
+  }
+
+  /**
+   * True when every revision this target has not synced yet changed only the sale status. The
+   * change is then pushed through {@code weidian.item.onSale}; the existing {@code SYSTEM_EDIT}
+   * trigger and task table stay unchanged, and the update log is the marker (issue #370).
+   */
+  private boolean statusOnlyTask(ProductSyncTaskDO task, ProductSyncStateDO state, boolean source) {
+    if (state == null || task.getBasedOnRevision() == null) {
+      return false;
+    }
+    Long synced = source ? state.getSourceSyncedRevision() : state.getCopySyncedRevision();
+    long after = synced == null ? 0L : synced;
+    long through = task.getBasedOnRevision();
+    if (through <= after) {
+      return false;
+    }
+    List<String> changed = tasks.changedFieldsBetween(task.getProductId(), after, through);
+    if (changed == null || changed.isEmpty()) {
+      return false;
+    }
+    return changed.stream().allMatch(field -> "onSale".equals(field) || "offSale".equals(field));
+  }
+
+  /**
+   * Pushes the system sale status of the source item alone and updates only the baseline status.
+   */
+  private String pushSourceStatus(
+      ProductDO product, ProductSyncTaskItemDO source, String baseline, RemoteItem remote) {
+    boolean onSale = product.getStatus() != null && product.getStatus() == 1;
+    weidian.updateOnSale(remote, onSale);
+    confirmStatus(
+        product,
+        source.getShopId(),
+        source.getWeidianItemId(),
+        remote,
+        "微店回读未确认商品上下架状态，请核对后重试，商品 ID " + product.getWeidianItemId());
+    return ProductSyncSnapshots.withStatus(baseline, onSale ? 1 : 0);
+  }
+
+  /** Pushes the system sale status of one copy alone; no other field is echoed. */
+  private void pushCopyStatus(ProductDO product, ProductSyncTaskItemDO copy, RemoteItem remote) {
+    boolean onSale = product.getStatus() != null && product.getStatus() == 1;
+    weidian.updateOnSale(remote, onSale);
+    confirmStatus(
+        product, copy.getShopId(), copy.getWeidianItemId(), remote, "微店回读未确认子商品上下架状态，请核对后重试");
   }
 
   /**
@@ -572,19 +630,22 @@ public class ProductSyncWorker implements ApplicationRunner {
     }
     BigDecimal expectedPrice = rows.isEmpty() ? product.getPrice() : lowestSkuPrice(rows);
     BigDecimal readPrice = ProductSyncSnapshots.effectivePrice(after);
-    if (expectedPrice != null && readPrice != null && readPrice.compareTo(expectedPrice) != 0) {
+    // A pushed field that comes back missing is not confirmation: retry and then fail without
+    // overwriting the baseline (issue #370).
+    if (expectedPrice != null && (readPrice == null || readPrice.compareTo(expectedPrice) != 0)) {
       return "微店回读未确认商品价格，请核对后重试，商品 ID " + product.getWeidianItemId();
     }
-    if (after.images() != null
-        && !sameImages(ProductSyncSnapshots.images(product), ProductSyncSnapshots.images(after))) {
+    List<String> expectedImages = ProductSyncSnapshots.images(product);
+    if (!expectedImages.isEmpty()
+        && (after.images() == null
+            || !sameImages(expectedImages, ProductSyncSnapshots.images(after)))) {
       return "微店回读未确认商品图片，请核对后重试，商品 ID " + product.getWeidianItemId();
     }
     Integer readStock = ProductSyncSnapshots.effectiveStock(after, rows);
     if (pushed != null
         && pushed.stockPushed()
         && product.getStock() != null
-        && readStock != null
-        && !Objects.equals(product.getStock(), readStock)) {
+        && (readStock == null || !Objects.equals(product.getStock(), readStock))) {
       return "微店回读未确认商品库存，请核对后重试，商品 ID " + product.getWeidianItemId();
     }
     if (pushed != null && !modelsMatchPush(after, pushed.plan())) {
@@ -700,12 +761,26 @@ public class ProductSyncWorker implements ApplicationRunner {
    * poll until it reflects the system status.
    */
   private void confirmCopyStatus(ProductDO product, ProductSyncTaskItemDO copy, RemoteItem remote) {
+    confirmStatus(
+        product, copy.getShopId(), copy.getWeidianItemId(), remote, "微店回读未确认子商品上下架状态，请核对后重试");
+  }
+
+  /**
+   * Polls until the reread shows the system sale status. Weidian reads and writes are eventually
+   * consistent, so an unchanged or missing status is retried before failing the detail.
+   */
+  private void confirmStatus(
+      ProductDO product,
+      long shopId,
+      String weidianItemId,
+      RemoteItem remote,
+      String failureMessage) {
     if (product.getStatus() == null
         || Objects.equals(product.getStatus(), ProductSyncSnapshots.status(remote))) {
       return;
     }
     for (int attempt = 0; attempt < REREAD_ATTEMPTS; attempt++) {
-      RemoteItem after = read(copy.getShopId(), copy.getWeidianItemId(), remote.attrListJson());
+      RemoteItem after = read(shopId, weidianItemId, remote.attrListJson());
       if (Objects.equals(product.getStatus(), ProductSyncSnapshots.status(after))) {
         return;
       }
@@ -713,7 +788,7 @@ public class ProductSyncWorker implements ApplicationRunner {
         pauseBeforeReread();
       }
     }
-    throw new IllegalStateException("微店回读未确认子商品上下架状态，请核对后重试");
+    throw new IllegalStateException(failureMessage);
   }
 
   private void pauseBeforeReread() {

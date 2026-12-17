@@ -260,7 +260,9 @@ public class ProductSyncService {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
           }
           ProductSyncStateDO state = states.lockByProduct(id);
-          requireBaseline(state);
+          // Status is pushed through weidian.item.onSale, so an incomplete model baseline still
+          // allows it; editing and full pushes stay blocked (ADR-041 §6, issue #370).
+          requireBaselineRow(state);
           // The change decision uses the row read under the state lock.
           ProductDO locked = products.selectById(id);
           if (locked == null) {
@@ -621,7 +623,8 @@ public class ProductSyncService {
             : settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
     state.setCopyFailed(0);
     state.setCopyTotal(copies);
-    state.setLastError(incomplete ? WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY : null);
+    state.setLastError(
+        incomplete ? ProductSyncSnapshots.incompleteReason(state.getRemoteSnapshot()) : null);
     if (settled && !incomplete) {
       state.setLastSyncedAt(now);
     }
@@ -1099,13 +1102,19 @@ public class ProductSyncService {
     return product;
   }
 
-  private void requireBaseline(ProductSyncStateDO state) {
+  private void requireBaselineRow(ProductSyncStateDO state) {
     if (state == null || state.getRemoteSnapshot() == null) {
       throw new BusinessException(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
     }
+  }
+
+  private void requireBaseline(ProductSyncStateDO state) {
+    requireBaselineRow(state);
     if (ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())) {
       throw new BusinessException(
-          ErrorCode.PRODUCT_REMOTE_NOT_LOADED, WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY, null);
+          ErrorCode.PRODUCT_REMOTE_NOT_LOADED,
+          ProductSyncSnapshots.incompleteReason(state.getRemoteSnapshot()),
+          null);
     }
   }
 

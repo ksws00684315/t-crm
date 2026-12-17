@@ -16,6 +16,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.tcrm.admin.integration.api.WeidianBusinessApi;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemSkuRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemSkuRequest;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemOnSaleRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdateRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.UpdateItemRequest;
 import com.tcrm.admin.product.api.ShopAccessApi;
@@ -1020,6 +1021,64 @@ class WeidianItemSyncServiceTest {
             error ->
                 assertThat(error.getMessage()).isEqualTo(WeidianItemSyncService.ATTR_LIST_MISSING));
     verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldSendItemOnSaleWithDocumentedOptValues() throws Exception {
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+
+    service.updateOnSale(current, false);
+    service.updateOnSale(current, true);
+
+    verify(weidian).itemOnSale(1L, new ItemOnSaleRequest("7003", "2"));
+    verify(weidian).itemOnSale(1L, new ItemOnSaleRequest("7003", "1"));
+  }
+
+  @Test
+  void shouldRefuseItemOnSale_whenSellerIsNotConfirmed() throws Exception {
+    when(shops.findShop(1L)).thenReturn(new ShopAccessDTO(1L, "A", "other-shop", 1, "S1"));
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+
+    assertThatThrownBy(() -> service.updateOnSale(current, true))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.WEIDIAN_API_FAILED));
+    verify(weidian, never()).itemOnSale(anyLong(), any());
+  }
+
+  @Test
+  void shouldFlagModelsIndicated_whenSkusIsMissingButAttrListOrPriceRangeIsPresent()
+      throws Exception {
+    String attrListRaw =
+        """
+        {"itemid":"7010","item_name":"缺型号列表带属性","seller_id":"shop-1","price":"0.01-1.00",
+         "stock":96,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}]}
+        """;
+    String rangeRaw =
+        """
+        {"itemid":"7011","item_name":"缺型号列表带区间价","seller_id":"shop-1","price":"0.01-1.00",
+         "stock":9,"status":"onsale","imgs":["https://img.example/a.jpg"]}
+        """;
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(attrListRaw)))
+        .thenReturn(parser.item(json.readTree(rangeRaw)))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
+
+    RemoteItem withAttrList = service.probe(1L, "7010").orElseThrow();
+    RemoteItem withRange = service.probe(1L, "7011").orElseThrow();
+    RemoteItem plain = service.probe(1L, "7003").orElseThrow();
+
+    assertThat(withAttrList.skus()).isNull();
+    assertThat(withAttrList.modelsIndicated()).isTrue();
+    assertThat(withAttrList.price()).isNull();
+    assertThat(withRange.skus()).isNull();
+    assertThat(withRange.modelsIndicated()).isTrue();
+    assertThat(plain.modelsIndicated()).isFalse();
   }
 
   private static String minimalItemJson() {

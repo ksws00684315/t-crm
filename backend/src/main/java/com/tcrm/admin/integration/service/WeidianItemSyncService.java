@@ -18,6 +18,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi.AttributeValue;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemSkuRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeliveryTime;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemImage;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemOnSaleRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemResponse;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdate;
@@ -89,6 +90,10 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   private static final int STATUS_ON_SALE = 1;
   private static final int STATUS_OFF_SALE = 2;
 
+  /** A price range string such as {@code "0.01-1.00"} returned for items with models. */
+  private static final java.util.regex.Pattern PRICE_RANGE =
+      java.util.regex.Pattern.compile("^\\d+(?:\\.\\d+)?\\s*-\\s*\\d+(?:\\.\\d+)?$");
+
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final WeidianBusinessApi weidian;
@@ -131,7 +136,18 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
             sellerConfirmed,
             new CarryOver(effectiveRaw),
             attrListJson(effectiveRaw),
-            WeidianItemCopyService.categoryPath(effectiveRaw)));
+            WeidianItemCopyService.categoryPath(effectiveRaw),
+            modelsIndicated(raw)));
+  }
+
+  @Override
+  public void updateOnSale(RemoteItem current, boolean onSale) {
+    requireOwned(current);
+    weidian.itemOnSale(
+        current.shopId(),
+        new ItemOnSaleRequest(
+            requireItemId(current.itemId()),
+            onSale ? ItemOnSaleRequest.ON_SALE : ItemOnSaleRequest.OFF_SALE));
   }
 
   @Override
@@ -747,6 +763,29 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   private static boolean hasModels(JsonNode raw) {
     JsonNode skus = raw == null ? null : raw.get("skus");
     return skus != null && skus.isArray() && skus.size() > 0;
+  }
+
+  /**
+   * Evidence of models in a raw read even when {@code skus} is absent: a non-empty attrList, a
+   * price range string, or a {@code skus} field that is present but not an array. Used to avoid
+   * treating an unreadable model list as a model-less item (ADR-041 §6, issue #370).
+   */
+  private static boolean modelsIndicated(JsonNode raw) {
+    if (raw == null || !raw.isObject()) {
+      return false;
+    }
+    JsonNode attrList = raw.get("attrList");
+    if (attrList != null && attrList.isArray() && attrList.size() > 0) {
+      return true;
+    }
+    JsonNode skus = raw.get("skus");
+    if (skus != null && !skus.isArray()) {
+      return true;
+    }
+    JsonNode price = raw.get("price");
+    return price != null
+        && price.isTextual()
+        && PRICE_RANGE.matcher(price.asText().strip()).matches();
   }
 
   private static boolean hasAttrList(JsonNode raw) {

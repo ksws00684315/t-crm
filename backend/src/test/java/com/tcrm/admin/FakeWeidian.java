@@ -140,7 +140,7 @@ public final class FakeWeidian {
     item.put("seller_id", sellerId);
     item.put("price", price);
     item.put("stock", stock);
-    item.put("status", onSale ? "onsale" : "offsale");
+    item.put("status", onSale ? "onsale" : "instock");
     item.putArray("imgs").add("https://wd-test.geilicdn.com/" + itemId + "-a.jpg");
     item.putArray("itemDeliveryDTOs").addObject().put("deliveryId", 4).put("deliveryName", "快递发货");
     item.putObject("itemTemplateInfo").put("template_id", 0).put("template_name", "默认运费模版");
@@ -383,7 +383,7 @@ public final class FakeWeidian {
             item.put("price", param.get("price").asText());
           }
           if (param.hasNonNull("status")) {
-            item.put("status", param.get("status").asInt() == 1 ? "onsale" : "offsale");
+            item.put("status", param.get("status").asInt() == 1 ? "onsale" : "instock");
           }
           if (param.path("imgs").isArray() && !param.path("imgs").isEmpty()) {
             ArrayNode imgs = item.putArray("imgs");
@@ -392,6 +392,19 @@ public final class FakeWeidian {
           applySkuUpdates(item, param.path("skus"));
         }
         return "{\"status\":{\"status_code\":0},\"result\":{}}";
+      }
+      case "weidian.item.onSale" -> {
+        // Real Weidian: opt "1" on sale, "2" off sale; anything else is error 10007, and success
+        // answers without a result field (verified 2026-12-17, issue #370).
+        String opt = param.path("opt").asText();
+        if (!"1".equals(opt) && !"2".equals(opt)) {
+          return "{\"status\":{\"status_code\":10007,\"status_reason\":\"参数错误\"}}";
+        }
+        ObjectNode item = items.get(param.path("itemid").asText());
+        if (item != null) {
+          item.put("status", "1".equals(opt) ? "onsale" : "instock");
+        }
+        return "{\"status\":{\"status_code\":0,\"status_reason\":\"OK\"}}";
       }
       case "vdian.item.stock.update" -> {
         for (JsonNode row : param.path("items")) {

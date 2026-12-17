@@ -764,6 +764,40 @@ class ProductSyncServiceTest {
   }
 
   @Test
+  void shouldBlockModelEvidenceReadWithoutSkus_andNotWriteItemStock() {
+    RemoteItem remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t1217_缺型号列表",
+            null,
+            List.of("https://img.test/a.jpg"),
+            true,
+            96,
+            null,
+            true,
+            null,
+            null,
+            null,
+            true);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+
+    sync.refresh(PRODUCT_ID);
+
+    LambdaUpdateWrapper<ProductDO> update = capturedProductUpdate();
+    assertThat(update.getSqlSet()).doesNotContain("stock=");
+    verify(skus, never()).insert(any(ProductSkuDO.class));
+    verify(skus, never()).deleteById(anyLong());
+    ProductSyncStateDO state = savedState();
+    assertThat(state.getRemoteSnapshot())
+        .contains("\"incompleteModels\":true", "\"modelsIndicated\":true")
+        .doesNotContain("\"skusAbsent\"", "\"stock\"", "\"skus\"");
+    assertThat(state.getSyncStatus()).isEqualTo(ProductSyncTasks.FAILED);
+    assertThat(state.getLastError()).isEqualTo(WeidianItemSyncApi.SKUS_READ_ANOMALY);
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+  }
+
+  @Test
   void shouldKeepFields_whenReadResultIsIncomplete() {
     RemoteItem remote =
         new RemoteItem(SHOP_ID, "9001", null, null, List.of(), null, null, List.of(), true, null);
@@ -1375,7 +1409,6 @@ class ProductSyncServiceTest {
                 PRODUCT_ID,
                 command(
                     "t1217_新名称", List.of("https://img.test/new.jpg"), "10.00", 1, null, null, 3L)));
-    assertBlocked(() -> sync.updateStatus(PRODUCT_ID, 0));
     assertBlocked(() -> sync.manualSync(PRODUCT_ID));
 
     ProductSyncTaskDO failed = new ProductSyncTaskDO();
@@ -1393,6 +1426,47 @@ class ProductSyncServiceTest {
     verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
     verify(weidian, never()).probe(anyLong(), anyString());
     verify(weidian, never()).probe(anyLong(), anyString(), anyString());
+  }
+
+  @Test
+  void shouldAllowStatusChange_whenTheBaselineModelsAreIncomplete() {
+    ProductSyncStateDO incomplete = incompleteState();
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(incomplete);
+    when(kolItems.selectList(any())).thenReturn(List.of());
+
+    sync.updateStatus(PRODUCT_ID, 0);
+
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), any());
+    verify(products).update(isNull(), any());
+    verify(events).publishEvent(any(ProductStatusChangedEvent.class));
+    verify(tasks)
+        .recordUpdate(
+            eq(TENANT_ID),
+            eq(PRODUCT_ID),
+            eq(4L),
+            eq(ProductSyncTasks.SYSTEM_EDIT),
+            eq("offSale"),
+            any(),
+            any());
+    ArgumentCaptor<ProductSyncTaskDO> task = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
+    verify(tasks).insert(task.capture());
+    assertThat(task.getValue().getTriggerType()).isEqualTo(ProductSyncTasks.SYSTEM_EDIT);
+    assertThat(task.getValue().getBasedOnRevision()).isEqualTo(4L);
+    assertThat(task.getValue().getIncludeSource()).isTrue();
+  }
+
+  @Test
+  void shouldRejectStatusChange_whenThereIsNoBaseline() {
+    when(products.selectById(PRODUCT_ID)).thenReturn(editableProduct());
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(null);
+
+    assertThatThrownBy(() -> sync.updateStatus(PRODUCT_ID, 0))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
+    verify(products, never()).update(any(), any());
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
   }
 
   @Test
