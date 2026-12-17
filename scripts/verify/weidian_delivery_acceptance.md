@@ -70,7 +70,7 @@ python3 scripts/verify/weidian_delivery_verify.py \
 - **数据库只读**：所有 SQL 为只读查询（脚本不更新数据库、不改授权表、不改容器）。
 - **副本来源**：`--copy-item` 可重复；不传时自动取所选源商品在 `crm_kol_item` 中 `valid_to IS NULL` 的全部有效副本，并要求同一源商品至少 2 个有效副本，第 5 步才放行。
 - **`stock.update` 与返回形状**：无型号商品第 3 步改库存后，要求后端日志出现 `Weidian API method=vdian.item.stock.update ... statusCode=0`；后端 `stockCall` 对「成功但无 `result`」做容错（`vdian.item.update`/`sku.add`/`sku.delete` 仍要求结果），日志与任务明细共同作为证据。缺日志记未确认，不假成功。
-- **冲突**：第 6 步检测 `crm_product_sync_task.status='conflict'`；有冲突且给 `--conflict-decision` 时调用 `POST /admin-api/product/products/{id}/sync-conflict/resolutions`。`SYSTEM` 验证系统字段不变、基线刷新并推送成功；`WEIDIAN` 验证系统跟随微店快照、无冲突残留。没有冲突样本记未确认。
+- **冲突**：第 3～6 步写操作等待同步任务时，若任务为 `conflict` 或商品已处于冲突态，立即停止该商品后续编辑并报告冲突任务 id，不空等新任务。第 6 步检测 `crm_product_sync_task.status='conflict'`；有冲突且给 `--conflict-decision` 时调用 `POST /admin-api/product/products/{id}/sync-conflict/resolutions`。`SYSTEM` 验证系统字段不变、基线刷新并推送成功；`WEIDIAN` 验证系统跟随微店快照、无冲突残留。没有冲突样本记未确认。第 8 步收尾时若商品处于冲突态，先 PUT 恢复系统侧原值，再以 `decision=SYSTEM` 调用同一接口推送并清除冲突，等待随后的 MANUAL 任务 completed；未创建任务时快速失败。
 - **退出码**：`0` = 无 FAIL（可能有 UNVERIFIED，需负责人判读）；`1` = 有 FAIL；`2` = 参数/前置/连接错误。UNVERIFIED 不是通过，复核表按「部分满足」记录。
 
 ## 3. 交付验收清单（逐条：前置、操作、预期、证据、判定标准）

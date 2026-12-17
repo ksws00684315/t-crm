@@ -603,6 +603,45 @@ class DeleteFirstTest(unittest.TestCase):
         self.assertIn("没有发送请求、没有连接数据库", text)
 
 
+class WaitTaskConflictTest(unittest.TestCase):
+    class ConflictRunner(SimRunner):
+        def wait_task(self, product_id, since_id, label):
+            return verify.Runner.wait_task(self, product_id, since_id, label)
+
+        def task(self, product_id):
+            return {"id": 77, "status": "conflict", "trigger_type": "SYSTEM_EDIT"}
+
+        def product_row(self, item):
+            return {"sync_status": "CONFLICT", "last_task_id": 77}
+
+    def test_waitTask_shouldRaiseTaskConflict_withTaskId(self):
+        world = World(base_detail())
+        runner = self.ConflictRunner(
+            parse(["--steps", "9,10", "--token", "admin", "--backend-log", "fake.log"]),
+            world,
+        )
+        with self.assertRaises(verify.TaskConflict) as caught:
+            runner.wait_task(1, 77, "改库存 item=7933077648")
+        message = str(caught.exception)
+        self.assertIn("冲突", message)
+        self.assertIn("id=77", message)
+
+    def test_waitTask_shouldRaiseTaskConflict_whenReturnedTaskIsConflict(self):
+        class ReturnedConflictRunner(WaitTaskConflictTest.ConflictRunner):
+            def current_conflict_task(self, product_id):
+                return None
+
+        world = World(base_detail())
+        runner = ReturnedConflictRunner(
+            parse(["--steps", "9,10", "--token", "admin", "--backend-log", "fake.log"]),
+            world,
+        )
+        world.task_id = 77
+        with self.assertRaises(verify.TaskConflict) as caught:
+            runner.wait_task(1, 0, "改库存 item=7933077648")
+        self.assertIn("id=77", str(caught.exception))
+
+
 class TokenImportTest(unittest.TestCase):
     def test_encryptSecret_matchesSecretCipherShape(self):
         cipher = verify.encrypt_secret(

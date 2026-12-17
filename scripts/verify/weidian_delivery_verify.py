@@ -48,6 +48,7 @@ verify = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(verify)
 
 VerifyError = verify.VerifyError
+TaskConflict = verify.TaskConflict
 money = verify.money
 id_text = verify.id_text
 same_money = verify.same_money
@@ -1485,6 +1486,8 @@ class DeliveryRunner(verify.Runner):
                             self.refresh_source(item, product_id, "清理新增型号后回查", evidence)
                     else:
                         cleanup_problem = "新增型号失败后无法在系统里定位并清理新行"
+                except TaskConflict:
+                    raise
                 except VerifyError as exc:
                     cleanup_problem = f"清理新增型号异常：{exc}"
                 if cleanup_problem:
@@ -1815,6 +1818,8 @@ class DeliveryRunner(verify.Runner):
                 except VerifyError as exc:
                     problems.append(str(exc))
                     snapshot_after_del = {}
+            except TaskConflict:
+                raise
             except VerifyError as exc:
                 problems.append(f"删除型号后回查失败（继续加回）：{exc}")
                 row_d = {}
@@ -2444,6 +2449,8 @@ class DeliveryRunner(verify.Runner):
                         product_id, before_revision, ["name"], evidence
                     )
                     problems.extend(logs_problems)
+                except TaskConflict:
+                    raise
                 except VerifyError as exc:
                     if disabled:
                         problems.append(f"店铺停用分支执行异常：{exc}")
@@ -3099,6 +3106,8 @@ def _plan_step8(runner):
         "SQL   等待未结束任务；按各源商品原值快照比较 name/images/price/category/rate/status/stock/skus",
         "PUT   /admin-api/product/products/<id> {原值字段, expectedRevision}（仅差异项）",
         "PUT   /admin-api/product/products/<id>/status {原 status}（如不同）",
+        "POST  /admin-api/product/products/<id>/sync-conflict/resolutions {decision: SYSTEM}："
+        "仅当商品处于冲突态，先恢复系统原值再推送并清除冲突（WRITE）",
         "核对  恢复后字段与快照一致；最新任务 completed 且无未结束任务；副本明细见任务结果",
         "边界  微店侧缺失/新增的型号无法借原 id 恢复时记 FAIL/未确认并输出人工核对项",
     ]
