@@ -117,6 +117,40 @@ env_set_key() {
 
 env_set_version() { env_set_key TCRM_VERSION "$1"; }
 
+# Shows a switch from deploy/.env; empty means Compose's default false applies.
+switch_text() { # <key>
+  local value
+  value="$(env_get "$1")"
+  if [ -n "$value" ]; then printf '%s' "$value"; else printf '<未设置，Compose 默认 false>'; fi
+}
+
+# Reads a variable from the running container environment (empty when no container).
+container_env_value() { # <service> <key>
+  local id value
+  id="$(container_any_id "$1")"
+  if [ -z "$id" ]; then printf '<没有容器>'; return 0; fi
+  value="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$id" 2>/dev/null \
+    | awk -F= -v key="$2" 'index($0, key "=") == 1 { sub(/^[^=]*=/, ""); value=$0; found=1 } END { if (found) print value; else print "<unset>" }')"
+  printf '%s' "${value:-<unset>}"
+}
+
+# Print the two product-sync switches and the stale override warning (task 165 delivery).
+show_sync_switches() {
+  local key
+  log ""
+  log "源商品同步开关（deploy/.env / crm-admin 容器实际环境）："
+  for key in TCRM_PRODUCT_SYNC_ENABLED TCRM_WEIDIAN_PUSH_ENABLED; do
+    log "  ${key}：.env=$(switch_text "$key") 容器=$(container_env_value crm-admin "$key")"
+  done
+  log "  生产建议：TCRM_PRODUCT_SYNC_ENABLED=true、TCRM_WEIDIAN_PUSH_ENABLED=false；"
+  log "  改动 deploy/.env 后重建 crm-admin 才生效（deploy/README.md「源商品同步开关」）。"
+  if [ -e "$DEPLOY_DIR/product-sync.enabled.yml" ]; then
+    log "  !! 发现已废弃的独立覆盖文件 ${DEPLOY_DIR}/product-sync.enabled.yml："
+    log "     release.sh 只加载 TCRM_COMPOSE_FILE 指定的单一 compose 文件，不会加载它；"
+    log "     按 deploy/README.md「源商品同步开关」核对后由负责人清理。"
+  fi
+}
+
 
 # ---- helpers --------------------------------------------------------------------------------------------
 
@@ -737,6 +771,7 @@ cmd_status() {
     printf '%-17s %-47s %-17s %s\n' "$service" "$name" "$(short "$(image_id_of_container "$id")")" \
       "$(docker inspect --format '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' "$id")"
   done
+  show_sync_switches
   if [ -f "$RELEASE_LOG" ]; then
     log ""
     log "最近的发布记录（${RELEASE_LOG}）："

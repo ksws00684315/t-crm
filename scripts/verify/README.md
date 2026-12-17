@@ -32,7 +32,8 @@ python3 scripts/verify/weidian_sync_verify.py \
   [--sku-target '颜色分类=紫色,尺码=XXL'] \
   [--dry-run] [--report /tmp/165-report.md] \
   [--backend-log /tmp/crm-admin.log] [--wait-seconds 180] \
-  [--import-token-file /tmp/weidian-token.txt] [--import-token-expires-at 2026-12-17T00:00:00Z]
+  [--import-token-file /tmp/weidian-token.txt] [--import-token-expires-at 2026-12-17T00:00:00Z] \
+  [--confirm-write]
 ```
 
 两个 item 至少给一个；只给一个时进入单商品模式，`--dry-run` 也只出现这一个商品。
@@ -46,12 +47,15 @@ python3 scripts/verify/weidian_sync_verify.py \
   --shop-id 1846628383 --item-with-sku 7933077648 \
   --new-image-url https://.../main.jpg \
   --push-not-subscribed \
+  --confirm-write \
   --token <jwt> --report /tmp/165-report.md
 ```
 
 本次推送未订阅，所以真实运行带 `--push-not-subscribed`：第 6 步固定为「未确认（负责人确认推送未订阅）」，不因收件箱里恰好有记录而判通过。
 
 没有 `--continue-on-fail`：失败即停，已尝试写入时自动执行第 8 步恢复。
+
+非 `--dry-run` 运行只要选择的步骤包含写步骤（2、4、5、8、9、10）就必须加 `--confirm-write`；默认 `--steps` 含写步骤，因此未确认的默认真实运行会被拒绝，不发出任何请求。`--dry-run` 不需要 `--confirm-write`。
 
 先跑一次 `--dry-run` 核对每一步的 HTTP 方法、路径、请求体摘要和 SQL。`--dry-run` 不联网、不连库，可以在本机跑。
 
@@ -94,6 +98,7 @@ python3 scripts/verify/weidian_sync_verify.py \
 - 数据库默认只读。唯一写库路径是显式提供 `--import-token-file` 时：从 0600 文件读取明文 `access_token`，用环境变量 `TCRM_SECRET_KEY` 按 `SecretCipher` v1（AES-256-GCM）加密后更新预览库 `crm_weidian_shop_auth` 的 `access_token_cipher`/`status`（及可选 `access_expires_at`）；不打印 token 或密钥，`--dry-run` 不读取该文件。
 - 第 9/10 步只写 `--item-with-sku` 指定的商品；记录微店 `sku_id` 需要 `--backend-log` 读取 `vdian.item.get`（缺日志记未确认）。第 10 步必须与第 9 步同轮执行。 `--sku-order delete-first` 需要 `--sku-target`，且必须与第 9 步同轮选择。
 - 失败即停，没有放大型开关；已完成的步骤与证据照常写进报告，已尝试写入的字段自动恢复。
+- 写操作必须带 `--confirm-write`（负责人已授权对命令行指定的测试商品写入）；`--dry-run` 和只选只读步骤时不需要。
 
 ### 输出
 
@@ -144,3 +149,12 @@ python3 scripts/verify/weidian_sync_verify.py \
 | 8 收尾 | 有写入 → 恢复并校验 name/images/price/category/rate/status/skus → PASS；没有写入 → SKIP |
 
 改主图的预检（两种单商品模式相同）：商品当前 `images` 为空时拒绝（改完无法恢复为空）；`--new-image-url` 已在该商品图片列表里时拒绝（避免重复）；地址本身不能带 query、fragment、`@`、用户名/口令或空白。
+
+## 源商品同步交付验收（发布开关配合，不含消息推送）
+
+交付验收在任务 165 脚本之外覆盖：有/无型号首次接入、删型号后无 `attrList` 状态（有基线继续同步；无基线首次导入报错可读且不假成功）、无型号 `stock.update` 真实调用、系统内价格/型号增删与多属性限制、至少两个经复制流程创建的有效副本及其属性 ID 映射和 `sku.add`/`sku.delete`、失败/部分失败重试/冲突（`SYSTEM`/`WEIDIAN`）/店铺停用/未授权分支、按后端 `Weidian API method=...` 日志逐方法统计调用量和收尾清理。
+
+- 脚本：`weidian_delivery_verify.py`（复用 `weidian_sync_verify.py` 的 `psql`/HTTP/AES/同步状态 helper）。
+- 逐条验收清单、负责人授权与准备事项、运行命令、判定标准、清理清单见 [`weidian_delivery_acceptance.md`](weidian_delivery_acceptance.md)。
+- 脚本默认只读（`--steps` 缺省为 `1`）；写步骤必须同时选择第 8 步恢复并带 `--confirm-write`，真实运行第 2～7 步需要 `--backend-log`。先跑 `--dry-run` 核对计划；不联网、不调用真实微店。
+- 发布开关（`TCRM_PRODUCT_SYNC_ENABLED=true`、`TCRM_WEIDIAN_PUSH_ENABLED=false`）的正式环境设置、核对与回滚见 `deploy/README.md`「源商品同步开关」与 `deploy/RUNBOOK-ALIYUN.md` 第 6.3 节；主机上遗留的 `deploy/product-sync.enabled.yml` 覆盖文件已废弃，清理步骤见同一节。
