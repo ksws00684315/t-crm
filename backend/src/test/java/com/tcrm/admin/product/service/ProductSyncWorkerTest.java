@@ -716,6 +716,62 @@ class ProductSyncWorkerTest {
   }
 
   @Test
+  void shouldUpdateSourceStock_whenSkusAreAbsentOnAModelLessProduct() {
+    RemoteItem before = remoteWithSkus(SHOP_ID, "9001", "t169_系统名", "20.00", 3, null);
+    RemoteItem after = remoteWithSkus(SHOP_ID, "9001", "t169_系统名", "20.00", 5, null);
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(before), Optional.of(after));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus()).isEmpty();
+    assertThat(values.getValue().price()).isEqualByComparingTo("20.00");
+    verify(weidian).updateStock(SHOP_ID, "9001", 5);
+    assertThat(stateUpdateValues()).anySatisfy(text -> assertThat(text).contains("skusAbsent"));
+    assertThat(itemUpdateValues())
+        .anySatisfy(update -> assertThat(update).contains(ProductSyncTasks.ITEM_SUCCESS));
+  }
+
+  @Test
+  void shouldUpdateCopyStock_whenSkusAreAbsentOnAModelLessProduct() {
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(Optional.of(remoteWithSkus(4L, "7001", "t169_系统名", "20.00", 3, null)));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus()).isEmpty();
+    verify(weidian).updateStock(4L, "7001", 5);
+    assertThat(itemUpdateValues())
+        .anySatisfy(update -> assertThat(update).contains(ProductSyncTasks.ITEM_SUCCESS));
+  }
+
+  @Test
+  void shouldStillUpdateStock_whenSkusIsAnExplicitEmptyList() {
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus()).isEmpty();
+    verify(weidian).updateStock(SHOP_ID, "9001", 5);
+    assertThat(itemUpdateValues())
+        .anySatisfy(update -> assertThat(update).contains(ProductSyncTasks.ITEM_SUCCESS));
+  }
+
+  @Test
   void shouldAddAModelOnTheCopy_usingTheSystemAttributes() {
     when(tasks.selectById(TASK_ID)).thenReturn(task(false));
     when(skus.selectList(any()))
@@ -754,6 +810,7 @@ class ProductSyncWorkerTest {
 
     verify(weidian, never()).addSku(any(RemoteItem.class), any(SkuAddition.class));
     verify(weidian, never()).deleteSku(anyLong(), anyString(), any());
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
     ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
     verify(weidian).update(any(RemoteItem.class), values.capture());
     assertThat(values.getValue().skus()).isEmpty();

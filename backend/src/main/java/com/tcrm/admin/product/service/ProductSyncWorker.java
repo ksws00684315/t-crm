@@ -503,10 +503,7 @@ public class ProductSyncWorker implements ApplicationRunner {
       changeSku(() -> weidian.deleteSku(remote.shopId(), remote.itemId(), skuId));
     }
     boolean stockPushed = false;
-    if (rows.isEmpty()
-        && remote.skus() != null
-        && remote.skus().isEmpty()
-        && product.getStock() != null) {
+    if (modelLess(rows, remote) && product.getStock() != null) {
       weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
       stockPushed = true;
     }
@@ -753,13 +750,19 @@ public class ProductSyncWorker implements ApplicationRunner {
     for (Long skuId : plan.deletions()) {
       changeSku(() -> weidian.deleteSku(remote.shopId(), remote.itemId(), skuId));
     }
-    if (rows.isEmpty()
-        && remote.skus() != null
-        && remote.skus().isEmpty()
-        && product.getStock() != null) {
+    if (modelLess(rows, remote) && product.getStock() != null) {
       weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
     }
     return plan.remark();
+  }
+
+  /**
+   * True when the item has no models: the system has no model rows and the read returned no models
+   * or omitted {@code skus} (a model-less item's read has no {@code skus} field). A read without
+   * {@code skus} for a product with model rows is an incomplete read, not a model-less item.
+   */
+  private static boolean modelLess(List<ProductSkuDO> rows, RemoteItem remote) {
+    return rows.isEmpty() && (remote.skus() == null || remote.skus().isEmpty());
   }
 
   private void pushDetailOnly(RemoteItem remote, List<DetailContent> detail) {
