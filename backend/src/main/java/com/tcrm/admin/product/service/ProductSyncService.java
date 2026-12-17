@@ -475,7 +475,7 @@ public class ProductSyncService {
     List<ProductSkuDO> skuRows = skuRows(id);
     boolean changed = ProductSyncSnapshots.differsFromSystem(product, skuRows, remote);
     var before = snapshot(product, skuRows, state == null ? null : state.getDetailSnapshot());
-    write(product, remote, current.id());
+    write(product, remote, skuRows, current.id());
     boolean detailChanged =
         ProductSyncSnapshots.detailChanged(
             state == null ? null : state.getDetailSnapshot(), detail);
@@ -520,21 +520,18 @@ public class ProductSyncService {
             return new ApplyChangeResult(ApplyChangeOutcome.NO_CHANGE, null);
           }
           long revision = state.getRevision() == null ? 0L : state.getRevision();
+          List<ProductSkuDO> rows = skuRows(locked.getId());
           if (state.getSourceSyncedRevision() == null
               || state.getSourceSyncedRevision() < revision) {
             // Trigger 2 of ADR-041 §6: Weidian changed while the system has unpushed edits.
             Long taskId =
                 taskBook.createConflict(
-                    locked,
-                    state,
-                    revision,
-                    ProductSyncSnapshots.of(remote, skuRows(locked.getId())),
-                    CONFLICT_FOUND);
+                    locked, state, revision, ProductSyncSnapshots.of(remote, rows), CONFLICT_FOUND);
             return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
           }
-          var before = snapshot(locked, skuRows(locked.getId()), state.getDetailSnapshot());
+          var before = snapshot(locked, rows, state.getDetailSnapshot());
           if (itemChanged) {
-            write(locked, remote, null);
+            write(locked, remote, rows, null);
           }
           Long taskId =
               saveRefreshedState(
@@ -582,13 +579,17 @@ public class ProductSyncService {
       state.setCreateTime(now);
     }
     long revision = created ? 1 : state.getRevision() + 1;
+    List<ProductSkuDO> existingSkus =
+        skus.selectList(
+            new LambdaQueryWrapper<ProductSkuDO>().eq(ProductSkuDO::getProductId, product.getId()));
     if (changed) {
       boolean fromPush =
           ProductSyncTasks.WEIDIAN_CHANGE.equals(trigger)
               || ProductSyncTasks.DETAIL_CHANGE.equals(trigger);
       var fields =
           new java.util.ArrayList<>(
-              ProductSyncSnapshots.changedFields(state.getRemoteSnapshot(), remote, fromPush));
+              ProductSyncSnapshots.changedFields(
+                  state.getRemoteSnapshot(), remote, fromPush, existingSkus));
       if (ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail)) {
         fields.add("detail");
       }
@@ -609,12 +610,7 @@ public class ProductSyncService {
     if (settled) {
       state.setCopySyncedRevision(revision);
     }
-    state.setRemoteSnapshot(
-        ProductSyncSnapshots.of(
-            remote,
-            skus.selectList(
-                new LambdaQueryWrapper<ProductSkuDO>()
-                    .eq(ProductSkuDO::getProductId, product.getId()))));
+    state.setRemoteSnapshot(ProductSyncSnapshots.of(remote, existingSkus));
     if (detail != null) {
       state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
     }
@@ -643,23 +639,29 @@ public class ProductSyncService {
 
   /**
    * Writes the read fields that are present. A field Weidian did not return is left unchanged
-   * instead of failing (ADR-041 §9 row 3). A product with SKUs keeps {@code stock} empty because
-   * the stock lives on the SKU rows. {@code actor} is null for a system-side write.
+   * instead of failing (ADR-041 §9 row 3). A product with model rows keeps {@code stock} empty
+   * because the stock lives on the model rows; a product without models takes the top-level stock.
+   * {@code actor} is null for a system-side write.
    */
-  private void write(ProductDO product, RemoteItem remote, Long actor) {
+  private void write(
+      ProductDO product, RemoteItem remote, List<ProductSkuDO> existing, Long actor) {
     Instant now = Instant.now();
     List<String> images = ProductSyncSnapshots.images(remote);
     List<RemoteSku> remoteSkus = remote.skus();
     BigDecimal price = ProductSyncSnapshots.effectivePrice(remote);
-    // A SKU list Weidian did not return is not "no SKUs": neither the stock nor the SKU rows are
-    // touched, so an incomplete read cannot clear a product's models (ADR-041 §9 row 3).
-    Integer stock = ProductSyncSnapshots.effectiveStock(remote);
+    // A SKU list Weidian did not return is not "no SKUs" for a product that already has model
+    // rows: neither the stock nor the SKU rows are touched (ADR-041 §9 row 3). Without model rows
+    // it is a model-less product and its top-level stock is kept.
+    Integer stock =
+        remoteSkus == null && !existing.isEmpty()
+            ? null
+            : ProductSyncSnapshots.effectiveStock(remote);
     Integer status = ProductSyncSnapshots.status(remote);
     boolean statusChanged = status != null && !status.equals(product.getStatus());
 
     boolean hasName = remote.name() != null && !remote.name().isBlank();
     boolean hasImages = !images.isEmpty();
-    boolean hasStock = remoteSkus != null && (!remoteSkus.isEmpty() || stock != null);
+    boolean hasStock = (remoteSkus != null && !remoteSkus.isEmpty()) || stock != null;
     String category = ProductRules.blankToNull(remote.categoryPath());
     if (hasName || hasImages || price != null || hasStock || status != null || category != null) {
       LambdaUpdateWrapper<ProductDO> update =
@@ -691,7 +693,7 @@ public class ProductSyncService {
       update.set(ProductDO::getUpdateBy, actor).set(ProductDO::getUpdateTime, now);
       products.update(null, update);
     }
-    replaceSkus(product, remoteSkus, now);
+    replaceSkus(product, remoteSkus, existing, now);
     if (statusChanged) {
       TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
     }
@@ -702,11 +704,11 @@ public class ProductSyncService {
    * whose price or stock was not read keeps its existing row; an incomplete read (a missing
    * attribute name or value, or a combination that cannot be keyed) deletes nothing.
    */
-  private void replaceSkus(ProductDO product, List<RemoteSku> remoteSkus, Instant now) {
+  private void replaceSkus(
+      ProductDO product, List<RemoteSku> remoteSkus, List<ProductSkuDO> existing, Instant now) {
     if (remoteSkus == null) {
       return;
     }
-    List<ProductSkuDO> existing = skuRows(product.getId());
     Map<String, ProductSkuDO> byKey = new HashMap<>();
     for (ProductSkuDO row : existing) {
       byKey.putIfAbsent(row.getAttrKey(), row);
