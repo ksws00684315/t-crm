@@ -861,6 +861,9 @@ const enUS: MessageSchema = {
     productCategory: "Product category",
     modelPricing: "Variants and Price",
     modelType: "Model type",
+    modelInfoIncomplete: "Model information is incomplete",
+    modelInfoIncompleteHint:
+      "Complete the item's models and attributes in Weidian, then refresh from Weidian or load from Weidian before editing again.",
     modelCategory: "Variant categories",
     singleModel: "Single model",
     variantImage: "Image",
