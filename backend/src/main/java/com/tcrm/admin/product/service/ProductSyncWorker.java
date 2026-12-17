@@ -88,7 +88,8 @@ public class ProductSyncWorker implements ApplicationRunner {
   static final String SKU_STRUCTURE_UNSUPPORTED = "型号结构不一致，需要人工处理";
   static final String ATTRIBUTE_READ_ANOMALY = WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY;
   private static final String UNMATCHED_MODEL = "无法对应的型号";
-  private static final Duration ATTRIBUTE_REREAD_DELAY = Duration.ofSeconds(2);
+  private static final Duration REREAD_DELAY = Duration.ofSeconds(2);
+  static final int REREAD_ATTEMPTS = 5;
 
   /** Upper bound of the per-item attrList cache used by copies; oldest entries are evicted. */
   static final int KNOWN_ATTR_LIST_LIMIT = 512;
@@ -106,6 +107,7 @@ public class ProductSyncWorker implements ApplicationRunner {
   private final EnabledTenantApi tenants;
   private final TransactionTemplate tx;
   private final Duration claimLease;
+  private final Duration rereadDelay;
   private final ExecutorService executor;
   private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
@@ -155,10 +157,12 @@ public class ProductSyncWorker implements ApplicationRunner {
             new ArrayBlockingQueue<>(Math.max(1, queue)),
             namedThreads(),
             new ThreadPoolExecutor.CallerRunsPolicy()),
-        enabled);
+        enabled,
+        KNOWN_ATTR_LIST_LIMIT,
+        REREAD_DELAY);
   }
 
-  /** Test constructor with an injected executor. */
+  /** Test constructor with an explicit reread delay. */
   ProductSyncWorker(
       ProductSyncTaskMapper tasks,
       ProductSyncTaskItemMapper items,
@@ -174,7 +178,8 @@ public class ProductSyncWorker implements ApplicationRunner {
       TransactionTemplate tx,
       Duration claimLease,
       ExecutorService executor,
-      boolean enabled) {
+      boolean enabled,
+      Duration rereadDelay) {
     this(
         tasks,
         items,
@@ -191,7 +196,8 @@ public class ProductSyncWorker implements ApplicationRunner {
         claimLease,
         executor,
         enabled,
-        KNOWN_ATTR_LIST_LIMIT);
+        KNOWN_ATTR_LIST_LIMIT,
+        rereadDelay);
   }
 
   /** Test constructor with an explicit attrList cache bound. */
@@ -212,6 +218,45 @@ public class ProductSyncWorker implements ApplicationRunner {
       ExecutorService executor,
       boolean enabled,
       int knownAttrListLimit) {
+    this(
+        tasks,
+        items,
+        states,
+        products,
+        skus,
+        kolItems,
+        book,
+        shops,
+        copies,
+        weidian,
+        tenants,
+        tx,
+        claimLease,
+        executor,
+        enabled,
+        knownAttrListLimit,
+        REREAD_DELAY);
+  }
+
+  /** Full constructor. */
+  ProductSyncWorker(
+      ProductSyncTaskMapper tasks,
+      ProductSyncTaskItemMapper items,
+      ProductSyncStateMapper states,
+      ProductMapper products,
+      ProductSkuMapper skus,
+      KolItemMapper kolItems,
+      ProductSyncTasks book,
+      ShopService shops,
+      WeidianItemCopyApi copies,
+      WeidianItemSyncApi weidian,
+      EnabledTenantApi tenants,
+      TransactionTemplate tx,
+      Duration claimLease,
+      ExecutorService executor,
+      boolean enabled,
+      int knownAttrListLimit,
+      Duration rereadDelay) {
     this.tasks = tasks;
     this.items = items;
     this.states = states;
@@ -225,6 +270,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     this.tenants = tenants;
     this.tx = tx;
     this.claimLease = claimLease;
+    this.rereadDelay = rereadDelay;
     this.executor = executor;
     this.knownAttrLists = new BoundedAttrListCache(knownAttrListLimit);
     this.scheduled = new AtomicBoolean(enabled);
@@ -386,10 +432,10 @@ public class ProductSyncWorker implements ApplicationRunner {
         return Outcome.STOP;
       }
       List<ProductSkuDO> rows = skuRows(product.getId());
-      String remark = pushSource(product, remote, rows);
+      SourcePush pushed = pushSource(product, remote, rows);
       // A successful source push re-reads the item and refreshes the baseline (ADR-041 §4 step 6).
-      String baseline = rereadSourceBaseline(product, source, rows, remote.attrListJson());
-      recordSuccess(source, pushedRevision, baseline, remark);
+      String baseline = rereadSourceBaseline(product, source, rows, pushed, remote.attrListJson());
+      recordSuccess(source, pushedRevision, baseline, pushed.remark());
       return Outcome.OK;
     } catch (RuntimeException e) {
       return failure(source, e, true);
@@ -426,13 +472,7 @@ public class ProductSyncWorker implements ApplicationRunner {
         remark = null;
       } else {
         remark = pushCopy(product, remote, detail);
-        if (product.getStatus() != null
-            && !Objects.equals(product.getStatus(), ProductSyncSnapshots.status(remote))) {
-          RemoteItem after = read(copy.getShopId(), copy.getWeidianItemId(), remote.attrListJson());
-          if (!Objects.equals(product.getStatus(), ProductSyncSnapshots.status(after))) {
-            throw new IllegalStateException("微店回读未确认子商品上下架状态，请核对后重试");
-          }
-        }
+        confirmCopyStatus(product, copy, remote);
       }
       recordSuccess(copy, pushedRevision, null, remark);
       return Outcome.OK;
@@ -447,7 +487,7 @@ public class ProductSyncWorker implements ApplicationRunner {
    * models only the item has are deleted. Only a product without models gets the extra item-level
    * stock call.
    */
-  private String pushSource(ProductDO product, RemoteItem remote, List<ProductSkuDO> rows) {
+  private SourcePush pushSource(ProductDO product, RemoteItem remote, List<ProductSkuDO> rows) {
     if (remote.skus() != null && !ProductSyncSnapshots.complete(remote.skus())) {
       throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
     }
@@ -462,53 +502,96 @@ public class ProductSyncWorker implements ApplicationRunner {
     for (Long skuId : plan.deletions()) {
       changeSku(() -> weidian.deleteSku(remote.shopId(), remote.itemId(), skuId));
     }
+    boolean stockPushed = false;
     if (rows.isEmpty()
         && remote.skus() != null
         && remote.skus().isEmpty()
         && product.getStock() != null) {
       weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
+      stockPushed = true;
     }
-    return plan.remark();
+    return new SourcePush(plan.remark(), plan, stockPushed);
   }
 
   /**
-   * Re-reads the item after a source push, carrying the attrList from the pre-push read so a
-   * Weidian response that omits attrList after {@code sku.delete} still resolves model attributes.
-   * A response whose model attributes still cannot be read is retried once after two seconds; if it
-   * is still unreadable the detail fails without overwriting the old baseline (task 180).
+   * Re-reads the item after a push and refreshes the baseline (ADR-041 §4 step 6). Weidian's writes
+   * are eventually consistent, so the first read right after the write can still return the old
+   * values; poll briefly until the read confirms the values this push wrote. Carries the attrList
+   * from the pre-push read so a Weidian response that omits attrList after {@code sku.delete} still
+   * resolves model attributes; if the attributes cannot be read at all, fail after one retry as
+   * before (task 180). A read that never confirms the pushed values fails the detail without
+   * overwriting the baseline, so the old values are not stored as a baseline and mistaken for a
+   * Weidian change on the next round.
    */
   private String rereadSourceBaseline(
       ProductDO product,
       ProductSyncTaskItemDO source,
       List<ProductSkuDO> rows,
+      SourcePush pushed,
       String knownAttrListJson) {
-    for (int attempt = 0; attempt < 2; attempt++) {
+    String mismatch = null;
+    for (int attempt = 0; attempt < REREAD_ATTEMPTS; attempt++) {
       RemoteItem after = read(source.getShopId(), source.getWeidianItemId(), knownAttrListJson);
-      if (attributesReadable(after, rows)) {
-        verifySource(product, after);
-        return ProductSyncSnapshots.of(after, rows);
-      }
-      if (attempt == 0) {
-        try {
-          Thread.sleep(ATTRIBUTE_REREAD_DELAY.toMillis());
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-          throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY, e);
+      if (!attributesReadable(after, rows)) {
+        if (attempt == 0) {
+          pauseBeforeReread();
+          continue;
+        }
+        if (mismatch == null) {
+          throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
+        }
+      } else {
+        mismatch = sourceMismatch(product, after, rows, pushed);
+        if (mismatch == null) {
+          return ProductSyncSnapshots.of(after, rows);
         }
       }
+      if (attempt + 1 < REREAD_ATTEMPTS) {
+        pauseBeforeReread();
+      }
     }
-    throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
+    throw new IllegalStateException(mismatch == null ? ATTRIBUTE_READ_ANOMALY : mismatch);
   }
 
   static void verifySource(ProductDO product, RemoteItem after) {
+    String mismatch = sourceMismatch(product, after, List.of(), null);
+    if (mismatch != null) {
+      throw new IllegalStateException(mismatch);
+    }
+  }
+
+  /** Null when the read reflects this push, otherwise the operator-facing reason it does not. */
+  private static String sourceMismatch(
+      ProductDO product, RemoteItem after, List<ProductSkuDO> rows, SourcePush pushed) {
     if (product.getStatus() != null
         && !Objects.equals(product.getStatus(), ProductSyncSnapshots.status(after))) {
-      throw new IllegalStateException("微店回读未确认商品上下架状态，请核对后重试，商品 ID " + product.getWeidianItemId());
+      return "微店回读未确认商品上下架状态，请核对后重试，商品 ID " + product.getWeidianItemId();
     }
     if (!Objects.equals(
         ProductRules.blankToNull(product.getName()), ProductRules.blankToNull(after.name()))) {
-      throw new IllegalStateException("微店回读未确认商品标题，请核对后重试，商品 ID " + product.getWeidianItemId());
+      return "微店回读未确认商品标题，请核对后重试，商品 ID " + product.getWeidianItemId();
     }
+    BigDecimal expectedPrice = rows.isEmpty() ? product.getPrice() : lowestSkuPrice(rows);
+    BigDecimal readPrice = ProductSyncSnapshots.effectivePrice(after);
+    if (expectedPrice != null && readPrice != null && readPrice.compareTo(expectedPrice) != 0) {
+      return "微店回读未确认商品价格，请核对后重试，商品 ID " + product.getWeidianItemId();
+    }
+    if (after.images() != null
+        && !sameImages(ProductSyncSnapshots.images(product), ProductSyncSnapshots.images(after))) {
+      return "微店回读未确认商品图片，请核对后重试，商品 ID " + product.getWeidianItemId();
+    }
+    Integer readStock = ProductSyncSnapshots.effectiveStock(after);
+    if (pushed != null
+        && pushed.stockPushed()
+        && product.getStock() != null
+        && readStock != null
+        && !Objects.equals(product.getStock(), readStock)) {
+      return "微店回读未确认商品库存，请核对后重试，商品 ID " + product.getWeidianItemId();
+    }
+    if (pushed != null && !modelsMatchPush(after, pushed.plan())) {
+      return "微店回读未确认商品型号价格或库存，请核对后重试，商品 ID " + product.getWeidianItemId();
+    }
+    return null;
   }
 
   private static boolean attributesReadable(RemoteItem item, List<ProductSkuDO> rows) {
@@ -536,6 +619,114 @@ public class ProductSyncWorker implements ApplicationRunner {
       }
     }
     return true;
+  }
+
+  /**
+   * True when the read model list reflects the models this push updated, added and deleted. Only
+   * the models that were actually written are checked; models left untouched (ambiguous or
+   * unmatchable) keep their previous state.
+   */
+  private static boolean modelsMatchPush(RemoteItem after, SkuPlan plan) {
+    if (plan == null) {
+      return true;
+    }
+    List<RemoteSku> skus = after.skus();
+    if (skus == null) {
+      return plan.values().isEmpty() && plan.additions().isEmpty() && plan.deletions().isEmpty();
+    }
+    for (SkuValue value : plan.values()) {
+      RemoteSku matched = null;
+      for (RemoteSku sku : skus) {
+        if (Objects.equals(sku.skuId(), value.skuId())) {
+          matched = sku;
+          break;
+        }
+      }
+      if (matched == null
+          || !samePrice(matched.price(), value.price())
+          || !Objects.equals(matched.stock(), value.stock())) {
+        return false;
+      }
+    }
+    for (SkuAddition addition : plan.additions()) {
+      String key = ProductSkuKey.of(addition.attributes());
+      boolean found = false;
+      for (RemoteSku sku : skus) {
+        if (ProductSyncSnapshots.storable(sku)
+            && ProductSkuKey.of(sku.attributes()).equals(key)
+            && samePrice(sku.price(), addition.price())
+            && Objects.equals(sku.stock(), addition.stock())) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        return false;
+      }
+    }
+    for (Long deletedId : plan.deletions()) {
+      for (RemoteSku sku : skus) {
+        if (Objects.equals(sku.skuId(), deletedId)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private static boolean samePrice(BigDecimal left, BigDecimal right) {
+    return left == null ? right == null : right != null && left.compareTo(right) == 0;
+  }
+
+  /** Weidian reads upgrade http image addresses to https (task 131); compare both sides so. */
+  private static boolean sameImages(List<String> expected, List<String> read) {
+    if (expected.size() != read.size()) {
+      return false;
+    }
+    for (int i = 0; i < expected.size(); i++) {
+      String left = expected.get(i);
+      String right = read.get(i);
+      if (left != null && left.startsWith("http://")) {
+        left = "https://" + left.substring("http://".length());
+      }
+      if (!Objects.equals(left, right)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Confirms a copy's sale status after the push. Weidian may return the old status briefly, so
+   * poll until it reflects the system status.
+   */
+  private void confirmCopyStatus(ProductDO product, ProductSyncTaskItemDO copy, RemoteItem remote) {
+    if (product.getStatus() == null
+        || Objects.equals(product.getStatus(), ProductSyncSnapshots.status(remote))) {
+      return;
+    }
+    for (int attempt = 0; attempt < REREAD_ATTEMPTS; attempt++) {
+      RemoteItem after = read(copy.getShopId(), copy.getWeidianItemId(), remote.attrListJson());
+      if (Objects.equals(product.getStatus(), ProductSyncSnapshots.status(after))) {
+        return;
+      }
+      if (attempt + 1 < REREAD_ATTEMPTS) {
+        pauseBeforeReread();
+      }
+    }
+    throw new IllegalStateException("微店回读未确认子商品上下架状态，请核对后重试");
+  }
+
+  private void pauseBeforeReread() {
+    if (rereadDelay.isZero() || rereadDelay.isNegative()) {
+      return;
+    }
+    try {
+      Thread.sleep(rereadDelay.toMillis());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("微店回读被中断，请稍后重试", e);
+    }
   }
 
   /**
@@ -753,6 +944,8 @@ public class ProductSyncWorker implements ApplicationRunner {
 
   private record SkuPlan(
       List<SkuValue> values, List<SkuAddition> additions, List<Long> deletions, String remark) {}
+
+  private record SourcePush(String remark, SkuPlan plan, boolean stockPushed) {}
 
   /**
    * Reads one target item. {@code knownAttrListJson} is the baseline's attrList when there is one

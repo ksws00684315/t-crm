@@ -116,7 +116,8 @@ class ProductSyncWorkerTest {
             tx,
             Duration.ofMinutes(5),
             new DirectExecutor(),
-            true);
+            true,
+            Duration.ZERO);
     when(tenants.enabledTenantIds()).thenReturn(List.of(TENANT_ID));
     when(tasks.selectById(TASK_ID)).thenReturn(task());
     when(tasks.selectOne(any())).thenReturn(null);
@@ -159,7 +160,8 @@ class ProductSyncWorkerTest {
             tx,
             Duration.ofMinutes(5),
             new DirectExecutor(),
-            false);
+            false,
+            Duration.ZERO);
 
     disabled.scheduled();
     disabled.run(null);
@@ -352,15 +354,26 @@ class ProductSyncWorkerTest {
                 "[{\"attrKey\":\"尺寸:S;颜色:红色\",\"attrValues\":[{\"attrTitle\":\"颜色\","
                     + "\"attrValue\":\"红色\"},{\"attrTitle\":\"尺寸\",\"attrValue\":\"S\"}],"
                     + "\"price\":\"10.00\",\"stock\":1}]"));
-    when(weidian.probe(anyLong(), anyString()))
-        .thenReturn(
-            Optional.of(
-                remoteWithSkus(
-                    SHOP_ID,
-                    "9001",
-                    List.of(
-                        remoteSku(
-                            List.of(201L, 101L), List.of(attr("尺寸", "S"), attr("颜色", "红色")))))));
+    RemoteItem before =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            List.of(remoteSku(List.of(201L, 101L), List.of(attr("尺寸", "S"), attr("颜色", "红色")))));
+    RemoteItem after =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            "9.00",
+            null,
+            List.of(
+                remoteSku(
+                    9001L,
+                    List.of(201L, 101L),
+                    List.of(attr("尺寸", "S"), attr("颜色", "红色")),
+                    "9.00",
+                    2)));
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(before), Optional.of(after));
     when(items.listByTask(TASK_ID))
         .thenReturn(List.of(source("pending", null)))
         .thenReturn(List.of(source("success", 5L)));
@@ -372,6 +385,8 @@ class ProductSyncWorkerTest {
     assertThat(values.getValue().skus())
         .containsExactly(new SkuValue(9001L, new BigDecimal("9.00"), 2));
     verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+    assertThat(itemUpdateValues())
+        .anySatisfy(update -> assertThat(update).contains(ProductSyncTasks.ITEM_SUCCESS));
   }
 
   @Test
@@ -384,8 +399,144 @@ class ProductSyncWorkerTest {
         .thenReturn(List.of(source("failed", null)));
     worker.processTask(TASK_ID, Set.of(TENANT_ID));
     verify(weidian).update(any(), any());
+    verify(weidian, times(1 + ProductSyncWorker.REREAD_ATTEMPTS)).probe(anyLong(), anyString());
     assertThat(itemUpdateValues())
         .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_FAILED));
+  }
+
+  @Test
+  void shouldWaitForThePushedPrice_whenTheFirstSourceRereadIsStale() {
+    RemoteItem old =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("19.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            5,
+            List.of(),
+            true,
+            null);
+    RemoteItem fresh =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            5,
+            List.of(),
+            true,
+            null);
+    ProductSyncStateDO baseline = state();
+    baseline.setRemoteSnapshot(ProductSyncSnapshots.of(old, List.of()));
+    when(states.selectOne(any())).thenReturn(baseline);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(baseline);
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(old), Optional.of(old), Optional.of(fresh));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, times(3)).probe(anyLong(), anyString());
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SUCCESS));
+    assertThat(stateUpdateValues())
+        .anySatisfy(text -> assertThat(text).contains("\"price\":\"20.00\""));
+  }
+
+  @Test
+  void shouldFailWithoutWritingTheBaseline_whenTheSourceRereadStaysAtTheOldPrice() {
+    RemoteItem old =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("19.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            5,
+            List.of(),
+            true,
+            null);
+    ProductSyncStateDO baseline = state();
+    baseline.setRemoteSnapshot(ProductSyncSnapshots.of(old, List.of()));
+    when(states.selectOne(any())).thenReturn(baseline);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(baseline);
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(old));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, times(1 + ProductSyncWorker.REREAD_ATTEMPTS)).probe(anyLong(), anyString());
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(
+                                    text -> assertThat((String) text).contains("微店回读未确认商品价格"))));
+    assertThat(taskUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_FAILED));
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> stateUpdates =
+        ArgumentCaptor.forClass(Wrapper.class);
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), stateUpdates.capture());
+    assertThat(
+            stateUpdates.getAllValues().stream()
+                .map(wrapper -> ((LambdaUpdateWrapper<?>) wrapper).getSqlSet())
+                .filter(sql -> sql != null && sql.contains("remote_snapshot")))
+        .isEmpty();
+  }
+
+  @Test
+  void shouldWaitForThePushedModelPrice_whenTheFirstSourceRereadIsStale() {
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    RemoteItem before =
+        remoteWithSkus(
+            SHOP_ID, "9001", List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")))));
+    RemoteItem stale =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            "9.00",
+            null,
+            List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "10.00", 1)));
+    RemoteItem fresh =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            "9.00",
+            null,
+            List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "9.00", 2)));
+    ProductSyncStateDO baseline = state();
+    baseline.setRemoteSnapshot(ProductSyncSnapshots.of(before, List.of()));
+    when(states.selectOne(any())).thenReturn(baseline);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(baseline);
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(before), Optional.of(stale), Optional.of(fresh));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, times(3)).probe(anyLong(), anyString());
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SUCCESS));
+    assertThat(stateUpdateValues())
+        .anySatisfy(text -> assertThat(text).contains("\"price\":\"9.00\""));
   }
 
   @Test
@@ -398,9 +549,30 @@ class ProductSyncWorkerTest {
         .thenReturn(List.of(source("pending", null), copyItem("pending", null)))
         .thenReturn(List.of(source("success", 5L), copyItem("failed", null)));
     worker.processTask(TASK_ID, Set.of(TENANT_ID));
-    verify(weidian, times(2)).probe(4L, "7001");
+    verify(weidian, times(1 + ProductSyncWorker.REREAD_ATTEMPTS)).probe(4L, "7001");
     assertThat(itemUpdateValues())
         .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_FAILED));
+  }
+
+  @Test
+  void shouldWaitForTheCopyStatus_whenTheFirstStatusRereadIsStale() {
+    var off =
+        new RemoteItem(
+            4L, "7001", "t1217_copy", BigDecimal.TEN, List.of(), false, 5, List.of(), true, null);
+    var on =
+        new RemoteItem(
+            4L, "7001", "t1217_copy", BigDecimal.TEN, List.of(), true, 5, List.of(), true, null);
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(weidian.probe(4L, "7001")).thenReturn(Optional.of(off), Optional.of(off), Optional.of(on));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, times(3)).probe(4L, "7001");
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SUCCESS));
   }
 
   @Test
@@ -601,25 +773,28 @@ class ProductSyncWorkerTest {
                     + "\"attrValue\":\"红色\"}],\"price\":\"9.00\",\"stock\":2},"
                     + "{\"attrKey\":\"颜色:蓝色\",\"attrValues\":[{\"attrTitle\":\"颜色\","
                     + "\"attrValue\":\"蓝色\"}],\"price\":\"7.50\",\"stock\":0}]"));
-    when(weidian.probe(anyLong(), anyString()))
-        .thenReturn(
-            Optional.of(
-                remoteWithSkus(
-                    SHOP_ID,
-                    "9001",
-                    List.of(
-                        new RemoteSku(
-                            9001L,
-                            List.of(101L),
-                            List.of(attr("颜色", "红色")),
-                            new BigDecimal("9.00"),
-                            2),
-                        new RemoteSku(
-                            9002L,
-                            List.of(102L),
-                            List.of(attr("颜色", "蓝色")),
-                            new BigDecimal("7.50"),
-                            0)))));
+    RemoteItem before =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            List.of(
+                new RemoteSku(
+                    9001L, List.of(101L), List.of(attr("颜色", "红色")), new BigDecimal("9.00"), 2),
+                new RemoteSku(
+                    9002L, List.of(102L), List.of(attr("颜色", "蓝色")), new BigDecimal("7.50"), 0)));
+    RemoteItem after =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            "7.50",
+            null,
+            List.of(
+                new RemoteSku(
+                    9001L, List.of(101L), List.of(attr("颜色", "红色")), new BigDecimal("9.00"), 2),
+                new RemoteSku(
+                    9002L, List.of(102L), List.of(attr("颜色", "蓝色")), new BigDecimal("7.50"), 0)));
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(before), Optional.of(after));
     when(items.listByTask(TASK_ID))
         .thenReturn(List.of(source("pending", null)))
         .thenReturn(List.of(source("success", 5L)));
@@ -629,6 +804,8 @@ class ProductSyncWorkerTest {
     ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
     verify(weidian).update(any(RemoteItem.class), values.capture());
     assertThat(values.getValue().price()).isEqualByComparingTo("7.50");
+    assertThat(itemUpdateValues())
+        .anySatisfy(update -> assertThat(update).contains(ProductSyncTasks.ITEM_SUCCESS));
   }
 
   @Test
@@ -764,10 +941,12 @@ class ProductSyncWorkerTest {
         remoteWithSkus(
             SHOP_ID,
             "9001",
+            "t169_系统名",
+            "7.50",
+            null,
             List.of(
-                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
-                remoteSku(9002L, List.of(103L), List.of(attr("颜色", "绿色"))),
-                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")))));
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "9.00", 2),
+                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")), "7.50", 0)));
     when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(before), Optional.of(after));
     when(items.listByTask(TASK_ID))
         .thenReturn(List.of(source("pending", null)))
@@ -785,6 +964,8 @@ class ProductSyncWorkerTest {
     verify(weidian).update(any(RemoteItem.class), values.capture());
     assertThat(values.getValue().skus())
         .containsExactly(new SkuValue(9001L, new BigDecimal("9.00"), 2));
+    assertThat(itemUpdateValues())
+        .anySatisfy(update -> assertThat(update).contains(ProductSyncTasks.ITEM_SUCCESS));
   }
 
   @Test
@@ -835,22 +1016,38 @@ class ProductSyncWorkerTest {
             List.of(
                 remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
                 remoteSku(9002L, List.of(103L), List.of(attr("颜色", "绿色")))));
-    RemoteItem after =
+    RemoteItem partialAfter =
         remoteWithSkus(
             SHOP_ID,
             "9001",
+            "t169_系统名",
+            "7.50",
+            null,
             List.of(
-                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
-                remoteSku(9002L, List.of(103L), List.of(attr("颜色", "绿色"))),
-                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")))));
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "9.00", 2),
+                remoteSku(9002L, List.of(103L), List.of(attr("颜色", "绿色")), "10.00", 1),
+                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")), "7.50", 0)));
+    RemoteItem completeAfter =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            "7.50",
+            null,
+            List.of(
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "9.00", 2),
+                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")), "7.50", 0)));
     ProductSyncStateDO stateBefore = state();
     stateBefore.setRemoteSnapshot(ProductSyncSnapshots.of(before, List.of()));
     ProductSyncStateDO stateAfter = state();
-    stateAfter.setRemoteSnapshot(ProductSyncSnapshots.of(after, List.of()));
+    stateAfter.setRemoteSnapshot(ProductSyncSnapshots.of(partialAfter, List.of()));
     when(states.selectOne(any())).thenReturn(stateBefore, stateAfter);
     when(weidian.probe(anyLong(), anyString()))
         .thenReturn(
-            Optional.of(before), Optional.of(after), Optional.of(after), Optional.of(after));
+            Optional.of(before),
+            Optional.of(partialAfter),
+            Optional.of(partialAfter),
+            Optional.of(completeAfter));
     when(weidian.retryable(any())).thenReturn(true);
     org.mockito.Mockito.doThrow(new WeidianApiException(10004, "busy", true))
         .doNothing()
@@ -908,7 +1105,7 @@ class ProductSyncWorkerTest {
             SHOP_ID,
             "9001",
             "t169_系统名",
-            new BigDecimal("20.00"),
+            new BigDecimal("10.00"),
             List.of("https://img.test/a.jpg"),
             true,
             null,
@@ -968,13 +1165,13 @@ class ProductSyncWorkerTest {
             SHOP_ID,
             "9001",
             "t169_系统名",
-            new BigDecimal("20.00"),
+            new BigDecimal("7.50"),
             List.of("https://img.test/a.jpg"),
             true,
             null,
             List.of(
-                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色"))),
-                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")))),
+                remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "10.00", 1),
+                remoteSku(9003L, List.of(102L), List.of(attr("颜色", "蓝色")), "7.50", 0)),
             true,
             null,
             attrList);
@@ -1290,6 +1487,21 @@ class ProductSyncWorkerTest {
         null);
   }
 
+  private static RemoteItem remoteWithSkus(
+      long shopId, String itemId, String name, String price, Integer stock, List<RemoteSku> skus) {
+    return new RemoteItem(
+        shopId,
+        itemId,
+        name,
+        new BigDecimal(price),
+        List.of("https://img.test/a.jpg"),
+        true,
+        stock,
+        skus,
+        true,
+        null);
+  }
+
   private static RemoteSku remoteSku(List<Long> attributeIds, List<ItemAttribute> attributes) {
     return remoteSku(9001L, attributeIds, attributes);
   }
@@ -1297,6 +1509,15 @@ class ProductSyncWorkerTest {
   private static RemoteSku remoteSku(
       Long skuId, List<Long> attributeIds, List<ItemAttribute> attributes) {
     return new RemoteSku(skuId, attributeIds, attributes, new BigDecimal("10.00"), 1);
+  }
+
+  private static RemoteSku remoteSku(
+      Long skuId,
+      List<Long> attributeIds,
+      List<ItemAttribute> attributes,
+      String price,
+      int stock) {
+    return new RemoteSku(skuId, attributeIds, attributes, new BigDecimal(price), stock);
   }
 
   private static ItemAttribute attr(String name, String value) {
