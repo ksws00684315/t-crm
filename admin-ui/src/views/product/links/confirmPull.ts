@@ -6,6 +6,7 @@ export function confirmPull(t: (key: string) => string, all = false): Promise<bo
     t(all ? "productLinks.pullAll" : "productLinks.pullOne"),
     {
       type: "warning",
+      customStyle: { maxWidth: "min(500px, 94vw)" },
       confirmButtonText: t("productLinks.confirmPull"),
       cancelButtonText: t("common.cancel")
     }
