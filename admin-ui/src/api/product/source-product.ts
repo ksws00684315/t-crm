@@ -15,6 +15,8 @@ export interface SourceProduct {
   priceCurrency: string | null;
   status: 0 | 1;
   createTime: string | null;
+  modelCount?: number;
+  stock?: number | string | null;
   salesQuantity?: string | null;
   updateTime: string | null;
 }
@@ -68,29 +70,14 @@ export interface SourceProductQuery {
   size: number;
 }
 
-export interface ProductInventory {
-  categories?: string[];
-  images?: string[];
-  categoryPath?: string | null;
-  stock: string | null;
-  variants: Array<{
-    name: string | null;
-    price: string | null;
-    stock: number | null;
-    code: string | null;
-    options?: string[];
-    imageUrl?: string | null;
-  }>;
+export function listRefreshTargets(): Promise<string[]> {
+  return http.request({ method: "get", url: "/product/products/refresh-targets" });
 }
 
 export function getSourceDetailBlocks(
   id: string
 ): Promise<Array<{ text: string | null; imageUrl: string | null }> | null> {
   return http.request({ method: "get", url: `/product/products/${id}/detail-blocks` });
-}
-
-export function getSourceInventory(id: string): Promise<ProductInventory | null> {
-  return http.request({ method: "get", url: `/product/products/${id}/inventory` });
 }
 
 export function addSourceProduct(shopId: string, itemId: string): Promise<string> {

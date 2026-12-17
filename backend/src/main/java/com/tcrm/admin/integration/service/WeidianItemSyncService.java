@@ -130,7 +130,8 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
             remoteSkus(effectiveRaw),
             sellerConfirmed,
             new CarryOver(effectiveRaw),
-            attrListJson(effectiveRaw)));
+            attrListJson(effectiveRaw),
+            WeidianItemCopyService.categoryPath(effectiveRaw)));
   }
 
   @Override
@@ -373,7 +374,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     }
     return switch (status.strip().toLowerCase(java.util.Locale.ROOT)) {
       case "onsale", "1" -> true;
-      case "offsale", "instock", "2" -> false;
+      case "offsale", "instock", "0", "2" -> false;
       default -> null;
     };
   }

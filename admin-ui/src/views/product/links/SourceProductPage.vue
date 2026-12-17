@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmPull } from "./confirmPull";
 import { ArrowLeft, Close, Picture, Plus } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import { computed, onMounted, reactive, ref } from "vue";
@@ -7,7 +8,6 @@ import { useRoute, useRouter } from "vue-router";
 import {
   editSourceProduct,
   getSourceDetailBlocks,
-  getSourceInventory,
   getSourceProduct,
   refreshSourceProduct,
   uploadSourceProductImage,
@@ -31,7 +31,24 @@ const tabs = useTabsStore();
 const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const detail = ref<SourceProductDetail | null>(null);
-const inventory = ref<Awaited<ReturnType<typeof getSourceInventory>>>(null);
+const inventory = computed(() => {
+  const item = detail.value;
+  if (!item) return null;
+  const skus = item.skus ?? [];
+  const categories = skus[0]?.attrValues.map(attr => attr.attrTitle) ?? [];
+  return {
+    categories,
+    stock: item.stock,
+    images: item.images?.length ? item.images : item.imageUrl ? [item.imageUrl] : [],
+    categoryPath: item.category,
+    variants: skus.map(sku => {
+      const options = categories.map(
+        title => sku.attrValues.find(attr => attr.attrTitle === title)?.attrValue ?? ""
+      );
+      return { ...sku, name: options.join(" / "), options };
+    })
+  };
+});
 const modelType = computed(() => {
   if (!inventory.value) return undefined;
   return inventory.value.variants.length || inventory.value.categories?.length
@@ -52,9 +69,7 @@ const incomplete = computed(() => {
   const item = detail.value;
   if (!item?.revision) return false;
   if (!item.remoteLoaded) return true;
-  const count = item.skus?.length ?? 0;
-  const live = inventory.value?.variants;
-  return (!count && item.stock == null) || (!!live?.length && live.length > count);
+  return !item.skus?.length && item.stock == null;
 });
 const ready = computed(
   () => detail.value?.remoteLoaded === true && detail.value.revision != null && !incomplete.value
@@ -292,7 +307,7 @@ async function loadDetail(): Promise<void> {
   try {
     detail.value = await getSourceProduct(props.productId);
     if (props.startInEdit) beginEdit();
-    if (props.startInEdit) void loadRemote();
+    void loadBlocks();
   } catch (error) {
     detailFailed.value = true;
     notifyError(error);
@@ -301,48 +316,17 @@ async function loadDetail(): Promise<void> {
   }
 }
 
-// Earlier refreshes stored prices and quantities without model images. Recover
-// only exact, unambiguous matches. The inventory order can differ from the form.
-function recoverModelImages() {
-  const categories = inventory.value?.categories;
-  if (!categories?.length || !hasVariantOptions.value) return;
-  const images = new Map<string, string | null>();
-  for (const variant of inventory.value?.variants ?? []) {
-    const key = skuCombinationKey(
-      categories.map((attrTitle, index) => ({
-        attrTitle,
-        attrValue: variant.options![index]
-      }))
-    );
-    images.set(key, images.has(key) ? null : (variant.imageUrl ?? null));
-  }
-  const byId = new Map(form.skus.map(row => [row.id, row]));
-  for (const original of detail.value?.skus ?? []) {
-    const row = byId.get(original.id);
-    if (!row || original.imageUrl || row.imageUrl) continue;
-    const url = images.get(skuCombinationKey(original.attrValues));
-    if (url && IMAGE_URL.test(url)) {
-      original.imageUrl = url;
-      row.imageUrl = url;
-    }
-  }
-}
-
-let remoteRequest = 0;
-async function loadRemote(): Promise<void> {
-  const request = ++remoteRequest;
+let blockRequest = 0;
+async function loadBlocks(): Promise<void> {
+  const request = ++blockRequest;
   remoteLoading.value = true;
   try {
-    const [currentInventory, currentBlocks] = await Promise.all([
-      getSourceInventory(props.productId).catch(() => null),
-      getSourceDetailBlocks(props.productId).catch(() => null)
-    ]);
-    if (request !== remoteRequest) return;
-    inventory.value = currentInventory;
-    blocks.value = currentBlocks;
-    recoverModelImages();
+    const data = await getSourceDetailBlocks(props.productId);
+    if (request === blockRequest) blocks.value = data;
+  } catch (error) {
+    if (request === blockRequest) notifyError(error);
   } finally {
-    if (request === remoteRequest) remoteLoading.value = false;
+    if (request === blockRequest) remoteLoading.value = false;
   }
 }
 
@@ -389,9 +373,10 @@ async function refreshBaseline(): Promise<void> {
   if (!canEdit.value || refreshing.value) return;
   refreshing.value = true;
   try {
+    if (!(await confirmPull(t))) return;
     detail.value = await refreshSourceProduct(props.productId);
     beginEdit();
-    void loadRemote();
+    void loadBlocks();
   } catch (error) {
     notifyError(error);
   } finally {
@@ -637,6 +622,12 @@ onMounted(loadDetail);
           <template #header
             ><h2>{{ t("productLinks.basicInfo") }}</h2></template
           >
+          <el-alert
+            v-if="incomplete"
+            type="warning"
+            :closable="false"
+            :title="t('productLinks.incomplete')"
+          />
           <el-form
             v-if="editing"
             ref="formRef"
@@ -648,9 +639,6 @@ onMounted(loadDetail);
             :disabled="saving"
             @submit.prevent="save"
           >
-            <el-form-item v-if="incomplete"
-              ><el-alert type="warning" :closable="false" :title="t('productLinks.incomplete')"
-            /></el-form-item>
             <el-form-item v-if="!ready" :label="t('productLinks.syncBaseline')">
               <el-button :loading="refreshing" :disabled="!canEdit" @click="refreshBaseline">
                 {{ t("productLinks.refreshForEdit") }}

@@ -659,9 +659,13 @@ public class ProductSyncService {
     boolean hasName = remote.name() != null && !remote.name().isBlank();
     boolean hasImages = !images.isEmpty();
     boolean hasStock = remoteSkus != null && (!remoteSkus.isEmpty() || stock != null);
-    if (hasName || hasImages || price != null || hasStock || status != null) {
+    String category = ProductRules.blankToNull(remote.categoryPath());
+    if (hasName || hasImages || price != null || hasStock || status != null || category != null) {
       LambdaUpdateWrapper<ProductDO> update =
           new LambdaUpdateWrapper<ProductDO>().eq(ProductDO::getId, product.getId());
+      if (category != null && category.length() <= ProductRules.MAX_CATEGORY) {
+        update.set(ProductDO::getCategory, category);
+      }
       if (hasName) {
         update.set(ProductDO::getName, remote.name().strip());
       }

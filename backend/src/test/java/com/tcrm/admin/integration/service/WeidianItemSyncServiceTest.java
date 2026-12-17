@@ -61,6 +61,21 @@ class WeidianItemSyncServiceTest {
   }
 
   @Test
+  void readsZeroStringAsOffSale() {
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(
+            parser.item(
+                json.readTree(
+                    """
+        {"itemid":"7001","item_name":"Target","seller_id":"shop-1","price":"99.00",
+         "status":"0","categoryPath":["Clothing","Hats"],"imgs":["https://img.example/a.jpg"],"skus":[]}
+        """)));
+    var read = service.probe(1L, "7001").orElseThrow();
+    assertThat(read.onSale()).isFalse();
+    assertThat(read.categoryPath()).isEqualTo("Clothing > Hats");
+  }
+
+  @Test
   void attachesTheTemporaryDetailIdToTheTargetUpdate() {
     when(weidian.itemForSync(eq(1L), any()))
         .thenReturn(

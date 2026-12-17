@@ -407,9 +407,10 @@ public class ProductSyncWorker implements ApplicationRunner {
    * stock call.
    */
   private String pushSource(ProductDO product, RemoteItem remote, List<ProductSkuDO> rows) {
-    if (remote.skus() != null
-        && (!ProductSyncSnapshots.complete(remote.skus())
-            || (rows.isEmpty() && !remote.skus().isEmpty()))) {
+    if (remote.skus() != null && rows.isEmpty() && !remote.skus().isEmpty()) {
+      throw new IllegalStateException("本地缺少型号映射，请从微店更新商品并核对型号后再同步");
+    }
+    if (remote.skus() != null && !ProductSyncSnapshots.complete(remote.skus())) {
       throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
     }
     SkuPlan plan = skuPlan(rows, remote.skus());
@@ -461,10 +462,11 @@ public class ProductSyncWorker implements ApplicationRunner {
   static void verifySource(ProductDO product, RemoteItem after) {
     if (product.getStatus() != null
         && !Objects.equals(product.getStatus(), ProductSyncSnapshots.status(after))) {
-      throw new IllegalStateException("微店回读未确认商品上下架状态，请核对后重试");
+      throw new IllegalStateException("微店回读未确认商品上下架状态，请核对后重试，商品 ID " + product.getWeidianItemId());
     }
-    if (!Objects.equals(product.getName(), after.name())) {
-      throw new IllegalStateException("微店回读未确认商品标题，请核对后重试");
+    if (!Objects.equals(
+        ProductRules.blankToNull(product.getName()), ProductRules.blankToNull(after.name()))) {
+      throw new IllegalStateException("微店回读未确认商品标题，请核对后重试，商品 ID " + product.getWeidianItemId());
     }
   }
 

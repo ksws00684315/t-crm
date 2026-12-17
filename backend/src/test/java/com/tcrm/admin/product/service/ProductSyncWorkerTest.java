@@ -375,8 +375,38 @@ class ProductSyncWorkerTest {
   }
 
   @Test
+  void failsSourceWhenTitleReadBackAfterWriteIsStale() {
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(remote("t169_系统名")))
+        .thenReturn(Optional.of(remote("t1217_old")));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+    verify(weidian).update(any(), any());
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_FAILED));
+  }
+
+  @Test
+  void failsCopyWhenStatusReadBackAfterWriteIsStale() {
+    var off =
+        new RemoteItem(
+            4L, "7001", "t1217_copy", BigDecimal.TEN, List.of(), false, 5, List.of(), true, null);
+    when(weidian.probe(4L, "7001")).thenReturn(Optional.of(off));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null), copyItem("pending", null)))
+        .thenReturn(List.of(source("success", 5L), copyItem("failed", null)));
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+    verify(weidian, times(2)).probe(4L, "7001");
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_FAILED));
+  }
+
+  @Test
   void rejectsUnconfirmedSaleAndTitleChanges() {
     ProductDO desired = product();
+    ProductSyncWorker.verifySource(desired, remote(" t169_系统名 "));
     desired.setStatus(0);
     assertThatThrownBy(() -> ProductSyncWorker.verifySource(desired, remote("t169_系统名")))
         .isInstanceOf(IllegalStateException.class);

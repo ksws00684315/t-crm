@@ -150,6 +150,68 @@ class ProductSyncServiceTest {
   }
 
   @Test
+  void incompleteReadPreservesRowsAndBlocksEditingWithoutCreatingCopyTasks() {
+    var bad = new RemoteSku(1L, List.of(2L), List.of(), BigDecimal.TEN, 3);
+    var remote =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t1217_partial",
+            BigDecimal.TEN,
+            List.of(),
+            true,
+            1,
+            List.of(bad),
+            true,
+            null);
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+    when(kolItems.countCurrentByProduct(PRODUCT_ID)).thenReturn(2);
+    sync.refresh(PRODUCT_ID);
+    var saved = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(saved.capture());
+    var state = saved.getValue();
+    assertThat(state.getSyncStatus()).isEqualTo(ProductSyncTasks.FAILED);
+    assertThat(state.getLastError()).isNotBlank();
+    assertThat(ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())).isTrue();
+    verify(tasks, never()).insert(any(ProductSyncTaskDO.class));
+    when(states.selectOne(any())).thenReturn(state);
+    var local =
+        new ProductService(
+            products,
+            mock(com.tcrm.admin.product.mapper.ShopMapper.class),
+            kolItems,
+            skus,
+            states,
+            mock(ProductCodeGenerator.class),
+            current,
+            events,
+            mock(com.tcrm.admin.product.api.ProductInventoryApi.class));
+    var stored = local.get(PRODUCT_ID);
+    assertThat(stored.remoteLoaded()).isFalse();
+    assertThat(stored.modelCount()).isOne();
+    assertThat(stored.totalStock()).isEqualTo(3L);
+  }
+
+  @Test
+  void distinguishesOldPlaceholderZeroFromVerifiedEmptyStock() {
+    assertThat(ProductSyncSnapshots.incompleteModels("{\"stock\":0,\"skus\":[]}")).isTrue();
+    var item =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t1217_zero",
+            BigDecimal.TEN,
+            List.of(),
+            false,
+            0,
+            List.of(),
+            true,
+            null);
+    assertThat(ProductSyncSnapshots.incompleteModels(ProductSyncSnapshots.of(item, List.of())))
+        .isFalse();
+  }
+
+  @Test
   void addsSellerItemWithBaseline() {
     when(products.findDeletedShopItemId(SHOP_ID, "9001")).thenReturn(null);
     var remote =

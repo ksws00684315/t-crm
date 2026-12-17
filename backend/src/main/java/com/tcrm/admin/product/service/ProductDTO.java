@@ -36,4 +36,6 @@ public record ProductDTO(
     List<ProductSkuDTO> skus,
     Instant createTime,
     Instant updateTime,
-    Long salesQuantity) {}
+    Long salesQuantity,
+    Integer modelCount,
+    Long totalStock) {}

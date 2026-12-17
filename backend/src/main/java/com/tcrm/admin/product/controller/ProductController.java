@@ -48,6 +48,12 @@ public class ProductController {
     return R.ok(products.page(q.toFilter()).map(ProductVO::from));
   }
 
+  @GetMapping("/refresh-targets")
+  @SaCheckPermission("product:edit")
+  public R<java.util.List<Long>> refreshTargets() {
+    return R.ok(products.refreshTargets());
+  }
+
   @GetMapping("/{id}")
   @SaCheckPermission("product:view")
   public R<ProductDetailVO> get(@PathVariable @Min(1) Long id) {

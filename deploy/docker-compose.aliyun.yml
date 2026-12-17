@@ -82,8 +82,8 @@ services:
       # Required Weidian OAuth callback base (https, no trailing slash).
       TCRM_ADMIN_BASE_URL: ${TCRM_ADMIN_BASE_URL}
       # Preview/verification write guard: leave empty in production (all writes allowed).
-      CRM_PRODUCTSYNC_ENABLED: ${TCRM_PRODUCT_SYNC_ENABLED:-false}
-      CRM_WEIDIANPUSH_ENABLED: ${TCRM_WEIDIAN_PUSH_ENABLED:-false}
+      TCRM_PRODUCT_SYNC_ENABLED: ${TCRM_PRODUCT_SYNC_ENABLED:-false}
+      TCRM_WEIDIAN_PUSH_ENABLED: ${TCRM_WEIDIAN_PUSH_ENABLED:-false}
       TCRM_WEIDIAN_WRITE_ALLOWLIST: ${TCRM_WEIDIAN_WRITE_ALLOWLIST:-}
       # Required default for the system configuration url.redirect-fallback (task 34).
       TCRM_REDIRECT_FALLBACK_URL: ${TCRM_REDIRECT_FALLBACK_URL}

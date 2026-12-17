@@ -1,20 +1,30 @@
 <script setup lang="ts">
-import { ArrowDown, Picture } from "@element-plus/icons-vue";
+import { Picture } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { computed, onActivated, onDeactivated, onMounted, reactive, ref } from "vue";
+import {
+  computed,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onBeforeUnmount,
+  reactive,
+  ref
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import {
-  getSourceInventory,
+  listRefreshTargets,
+  refreshSourceProduct,
   listSourceProducts,
   addSourceProduct,
   setSourceProductStatus,
-  type ProductInventory,
   type SourceProduct,
   type SourceProductQuery
 } from "@/api/product/source-product";
 import { listShops } from "@/api/product/shop";
 import type { ShopOptionVO } from "@/api/types";
+import { ApiError } from "@/utils/http/error";
+import { confirmPull } from "./confirmPull";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
@@ -45,7 +55,6 @@ const blankFilters = () => ({
 const form = reactive(blankFilters());
 const filters = ref(blankFilters());
 const rows = ref<SourceProduct[]>([]);
-const inventory = ref<Record<string, ProductInventory | null>>({});
 const page = ref(1);
 const size = ref(readPageSize("source-product-catalogue", 20));
 const total = ref(0);
@@ -115,7 +124,7 @@ const columns = computed<DataColumn[]>(() => [
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
   { key: "status", label: t("common.status"), minWidth: 85 },
   { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 125 },
-  { key: "actions", label: t("common.actions"), minWidth: 205 }
+  { key: "actions", label: t("common.actions"), minWidth: 252 }
 ]);
 
 const filterCount = computed(
@@ -148,6 +157,14 @@ function actions(row: SourceProduct): RowAction[] {
       testId: "source-product-edit",
       hidden: !abilities.value.canEditProduct,
       onClick: () => openProduct(row.id, true)
+    },
+    {
+      key: "update",
+      label: t("productLinks.pullOne"),
+      testId: "source-product-update",
+      hidden: !abilities.value.canEditProduct,
+      disabled: pending.value !== null,
+      onClick: () => void pull(row)
     },
     {
       key: "update-log",
@@ -195,17 +212,67 @@ async function changeStatus(row: SourceProduct, action: string): Promise<void> {
   }
 }
 
-/** Read only the visible page, allowing list/filter results to render before Weidian responds. */
-async function loadInventory(products: SourceProduct[], sequence: number): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (sequence === request && next < products.length) {
-      const product = products[next++];
-      const snapshot = await getSourceInventory(product.id).catch(() => null);
-      if (sequence === request) inventory.value[product.id] = snapshot;
+const progress = ref<{ done: number; total: number } | null>(null);
+const stopped = ref(false);
+let disposed = false;
+onBeforeUnmount(() => {
+  disposed = true;
+  stopped.value = true;
+});
+
+async function pull(row?: SourceProduct): Promise<void> {
+  if (pending.value || !abilities.value.canEditProduct) return;
+  pending.value = row?.id ?? "all";
+  stopped.value = false;
+  try {
+    if (!(await confirmPull(t, !row)) || disposed) return;
+    if (row) {
+      const updated = await refreshSourceProduct(row.id);
+      if (updated.remoteLoaded === false) ElMessage.warning(t("productLinks.incomplete"));
+      else ElMessage.success(t("productLinks.pullCompleted"));
+    } else {
+      const ids = [...new Set(await listRefreshTargets())];
+      if (!ids.length) {
+        ElMessage.info(t("productLinks.nothingToPull"));
+        return;
+      }
+      progress.value = { done: 0, total: ids.length };
+      let failed = 0;
+      const tenant = user.user?.tenantId;
+      // Do not queue thousands of requests or retry a potentially billable read.
+      for (const id of ids) {
+        if (stopped.value || tenant !== user.user?.tenantId || !abilities.value.canEditProduct)
+          break;
+        try {
+          const updated = await refreshSourceProduct(id);
+          if (updated.remoteLoaded === false) failed++;
+        } catch (error) {
+          failed++;
+          const halt = error instanceof ApiError && [0, 401, 403, 429].includes(error.status);
+          if (failed === 1 || halt) notifyError(error);
+          if (halt) stopped.value = true;
+        }
+        progress.value.done++;
+      }
+      if (disposed) return;
+      const { done, total } = progress.value;
+      ElMessage({
+        type: failed || stopped.value ? "warning" : "success",
+        message: t("productLinks.pullSummary", {
+          total,
+          ok: done - failed,
+          failed,
+          left: total - done
+        })
+      });
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(3, products.length) }, worker));
+    if (!disposed) await load();
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    progress.value = null;
+    pending.value = null;
+  }
 }
 
 async function load(): Promise<void> {
@@ -238,8 +305,6 @@ async function load(): Promise<void> {
     }
     rows.value = result.items;
     total.value = Number(result.total);
-    inventory.value = {};
-    void loadInventory(result.items, id);
   } catch (error) {
     if (id !== request) return;
     rows.value = [];
@@ -311,6 +376,14 @@ onActivated(() => {
       @reset="reset"
     >
       <template #actions>
+        <el-button
+          v-if="abilities.canEditProduct"
+          :disabled="pending !== null"
+          :loading="pending === 'all'"
+          data-test="source-pull-all"
+          @click="pull()"
+          >{{ t("productLinks.pullAll") }}</el-button
+        >
         <el-button
           v-if="abilities.canEditProduct"
           type="primary"
@@ -402,6 +475,12 @@ onActivated(() => {
         </div>
       </template>
     </ListSearch>
+    <div v-if="progress" class="pull-progress">
+      <span>{{ t("productLinks.pullProgress", progress) }}</span>
+      <el-button link type="primary" :disabled="stopped" @click="stopped = true">{{
+        t("productLinks.stopPull")
+      }}</el-button>
+    </div>
     <el-dialog
       v-model="addVisible"
       :title="t('productLinks.add')"
@@ -471,7 +550,7 @@ onActivated(() => {
         >
       </template>
       <template #header-stock>
-        <el-tooltip :content="t('productLinks.stockScope')"
+        <el-tooltip :content="t('productLinks.savedStockScope')"
           ><span>{{ t("productLinks.stock") }}</span></el-tooltip
         >
       </template>
@@ -497,46 +576,13 @@ onActivated(() => {
             >
               {{ asProduct(row).name }}
             </button>
-            <el-popover
-              v-if="inventory[asProduct(row).id]?.variants.length"
-              :trigger="['hover', 'focus', 'click']"
-              placement="bottom-start"
-              :width="440"
+            <span
+              v-if="asProduct(row).modelCount"
+              class="variant-count"
+              data-test="source-product-variants"
             >
-              <template #reference>
-                <el-button type="primary" link data-test="source-product-variants">
-                  {{
-                    t("productLinks.variantCount", {
-                      count: inventory[asProduct(row).id]?.variants.length
-                    })
-                  }}
-                  <el-icon class="variant-chevron"><ArrowDown /></el-icon>
-                </el-button>
-              </template>
-              <el-scrollbar max-height="320px">
-                <table class="variant-table">
-                  <thead>
-                    <tr>
-                      <th>{{ t("productLinks.variantName") }}</th>
-                      <th>{{ t("productLinks.price") }}</th>
-                      <th>{{ t("productLinks.stock") }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr
-                      v-for="(variant, index) in inventory[asProduct(row).id]?.variants"
-                      :key="index"
-                    >
-                      <td>{{ variant.name || "—" }}</td>
-                      <td>
-                        {{ variant.price == null ? "—" : formatAmountWithCurrency(variant.price) }}
-                      </td>
-                      <td>{{ variant.stock ?? "—" }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </el-scrollbar>
-            </el-popover>
+              {{ t("productLinks.variantCount", { count: asProduct(row).modelCount }) }}
+            </span>
           </div>
         </div>
       </template>
@@ -544,7 +590,7 @@ onActivated(() => {
         {{ formatAmountWithCurrency(asProduct(row).price, asProduct(row).priceCurrency) }}
       </template>
       <template #cell-sales="{ row }">{{ asProduct(row).salesQuantity ?? "—" }}</template>
-      <template #cell-stock="{ row }">{{ inventory[asProduct(row).id]?.stock ?? "—" }}</template>
+      <template #cell-stock="{ row }">{{ asProduct(row).stock ?? "—" }}</template>
       <template #cell-createTime="{ row }">{{ formatInstant(asProduct(row).createTime) }}</template>
       <template #cell-status="{ row }">
         <el-tag :type="asProduct(row).status === 1 ? 'success' : 'info'" effect="light">
@@ -616,21 +662,16 @@ onActivated(() => {
 .product-name:hover {
   color: var(--el-color-primary);
 }
-.variant-chevron {
-  margin-inline-start: var(--tcrm-space-1);
+.variant-count {
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
 }
-.variant-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.variant-table th,
-.variant-table td {
-  padding: var(--tcrm-space-2);
-  border-bottom: 1px solid var(--tcrm-color-border);
-  text-align: left;
-}
-.variant-table th {
-  background: var(--tcrm-color-muted);
+.pull-progress {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  background: var(--el-color-primary-light-9);
 }
 @media (max-width: 950px) {
   .link-filters {

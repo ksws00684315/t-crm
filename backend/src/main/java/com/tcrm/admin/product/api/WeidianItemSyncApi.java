@@ -142,7 +142,35 @@ public interface WeidianItemSyncApi {
       List<RemoteSku> skus,
       boolean sellerConfirmed,
       WeidianItemCarryOver carryOver,
-      String attrListJson) {
+      String attrListJson,
+      String categoryPath) {
+    public RemoteItem(
+        long shopId,
+        String itemId,
+        String name,
+        BigDecimal price,
+        List<String> images,
+        Boolean onSale,
+        Integer stock,
+        List<RemoteSku> skus,
+        boolean sellerConfirmed,
+        WeidianItemCarryOver carryOver,
+        String attrListJson) {
+      this(
+          shopId,
+          itemId,
+          name,
+          price,
+          images,
+          onSale,
+          stock,
+          skus,
+          sellerConfirmed,
+          carryOver,
+          attrListJson,
+          null);
+    }
+
     /** Compatibility constructor for callers/tests that do not carry an attrList. */
     public RemoteItem(
         long shopId,

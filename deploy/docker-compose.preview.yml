@@ -43,6 +43,8 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       TCRM_ADMIN_PORT: "8080"
+      TCRM_PRODUCT_SYNC_ENABLED: ${TCRM_PRODUCT_SYNC_ENABLED:-false}
+      TCRM_WEIDIAN_PUSH_ENABLED: ${TCRM_WEIDIAN_PUSH_ENABLED:-false}
       # Defaults point at the shared local-infra containers; external middleware overrides these
       # with host.docker.internal and the host tunnel ports (task 109).
       TCRM_DB_HOST: ${TCRM_PREVIEW_DB_HOST:-tcrm-postgres}
