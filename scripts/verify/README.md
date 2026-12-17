@@ -152,7 +152,7 @@ python3 scripts/verify/weidian_sync_verify.py \
 
 ## 源商品同步交付验收（发布开关配合，不含消息推送）
 
-交付验收在任务 165 脚本之外覆盖：有/无型号首次接入、删型号后无 `attrList` 状态（有基线继续同步；无基线首次导入报错可读且不假成功）、无型号 `stock.update` 真实调用、系统内价格/型号增删与多属性限制、至少两个经复制流程创建的有效副本及其属性 ID 映射和 `sku.add`/`sku.delete`、失败/部分失败重试/冲突（`SYSTEM`/`WEIDIAN`）/店铺停用/未授权分支、按后端 `Weidian API method=...` 日志逐方法统计调用量和收尾清理。
+交付验收在任务 165 脚本之外覆盖：有/无型号首次接入、删型号后无 `attrList` 状态（有基线继续同步；无基线首次导入报错可读且不假成功）、无型号 `stock.update` 真实调用、系统内价格/型号增删与多属性限制、至少两个经复制流程创建的有效副本及其属性 ID 映射和 `sku.add`/`sku.delete`、失败/部分失败重试（需外部已有 `partial_failed` 样本）/冲突（`SYSTEM`/`WEIDIAN`）/未授权分支、按后端 `Weidian API method=...` 日志逐方法统计调用量和收尾清理；脚本不改店铺状态。
 
 - 脚本：`weidian_delivery_verify.py`（复用 `weidian_sync_verify.py` 的 `psql`/HTTP/AES/同步状态 helper）。
 - 逐条验收清单、负责人授权与准备事项、运行命令、判定标准、清理清单见 [`weidian_delivery_acceptance.md`](weidian_delivery_acceptance.md)。

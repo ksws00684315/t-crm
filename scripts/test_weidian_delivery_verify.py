@@ -758,5 +758,80 @@ class ConflictRestoreStep8Test(unittest.TestCase):
         self.assertNotIn("冲突处理 SYSTEM", evidence)
 
 
+class NoShopStatusWriteTest(unittest.TestCase):
+    """The delivery script must never change shop status (owner decision 2026-12-17)."""
+
+    def test_script_shouldNotContainShopStatusWritePath(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("/admin-api/product/shops/", text)
+        self.assertNotIn("SUPER_ADMIN", text)
+        self.assertNotIn("set_shop_status", text)
+        self.assertNotIn("restore_shops", text)
+        self.assertNotIn("shop_restores", text)
+
+    def test_step6DryRun_shouldNotDescribeShopDisableAndRequiresExternalSample(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = delivery.main([*BASE, "--steps", "6,8", "--dry-run"])
+        text = output.getvalue()
+        self.assertEqual(code, 0)
+        self.assertIn("=== 第 6 步 失败与异常分支（写入）", text)
+        self.assertIn("partial_failed", text)
+        self.assertIn("需外部已有样本", text)
+        self.assertNotIn("SUPER_ADMIN", text)
+        self.assertNotIn("停用", text)
+        self.assertNotIn("shops/<shop>/status", text)
+
+
+class Step6ExternalSampleTest(unittest.TestCase):
+    class FakeStep6(delivery.DeliveryRunner):
+        def __init__(self):
+            self.item_list = [NO_SKU]
+            self.steps = {6, 8}
+            self.step_titles = dict(delivery.DELIVERY_TITLES)
+            self.write_allowed = {NO_SKU}
+            self.originals = {}
+            self.results = []
+            self.recorded_steps = set()
+            self.args = types.SimpleNamespace(conflict_decision=None, wait_seconds=180)
+            self.source_rows = {NO_SKU: {"shop_id": 1, "auth_status": "AUTHORIZED"}}
+            self.pid = {NO_SKU: 7}
+            self.api = types.SimpleNamespace(
+                get=lambda path: {"before": {}, "after": {}}
+            )
+            self.db = types.SimpleNamespace(rows=self.rows)
+
+        def rows(self, sql, **kwargs):
+            return []
+
+        def pid_of(self, item):
+            return self.pid[item]
+
+        def latest_conflict_task(self, product_id):
+            return None
+
+        def latest_partial_failed_task(self, product_id):
+            return None
+
+        def read_update_logs(self, product_id):
+            return [{"revision": 3, "changedFields": ["name"]}]
+
+        def record_step(self, step, actual, status, evidence):
+            self.results.append(
+                {"step": step, "actual": actual, "status": status, "evidence": evidence}
+            )
+
+    def test_step6_shouldRecordUnverified_whenNoExternalPartialFailedSample(self):
+        runner = self.FakeStep6()
+        runner.step6()
+        result = runner.results[-1]
+        self.assertEqual(result["status"], "UNVERIFIED")
+        text = "\n".join(result["evidence"])
+        self.assertIn("脚本不再停用店铺制造 partial_failed 样本，需外部样本", text)
+        self.assertIn("partial_failed 重试未覆盖", text)
+        self.assertIn("未授权分支未覆盖", text)
+        self.assertIn("更新日志展示", text)
+
+
 if __name__ == "__main__":
     unittest.main()

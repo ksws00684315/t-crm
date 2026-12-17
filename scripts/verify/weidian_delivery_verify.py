@@ -21,9 +21,10 @@ Safety:
 - All writes go through the admin API (the backend's own sync path). SQL is
   read-only; the script never updates the database, shop authorization table
   or secrets.
-- Shop-status changes for the failure branch are restored in the same step
-  (and on failure paths); a failed step stops the run and step 8 restores the
-  system-side values of the source items.
+- Shop status is never changed by this script (no shop disable branches); a
+  failed step stops the run and step 8 restores the system-side values of the
+  source items. ``partial_failed`` retry is only verified when an externally
+  prepared ``partial_failed`` task already exists.
 - Credentials stay in --token/--username/--password or PGUSER/PGPASSWORD and
   are never printed or written to the report; the DSN is printed only as
   host:port/db.
@@ -80,7 +81,7 @@ DELIVERY_EXPECTED = {
     3: "系统内改名称/图片/价格/上下架/库存与型号价格库存均同步成功；stock.update 有后端方法调用证据；更新日志可读",
     4: "系统内新增并删除（或删除再加回）已有属性值组合的型号成功；删除后无 attrList 时基线沿用且可继续刷新/编辑；多属性限制有结论",
     5: "至少 2 个有效副本映射正确；副本收到名称/图片/价格/上下架/型号价格库存同步；副本属性 ID 映射与副本 sku.add/sku.delete 有证据",
-    6: "店铺停用分支与失败反馈可读；冲突按 SYSTEM/WEIDIAN 可处理（有冲突样本时）；partial_failed 重试不重复提交源商品；未授权与真实微店错误码按证据判读",
+    6: "冲突按 SYSTEM/WEIDIAN 可处理（有冲突样本时）；失败反馈、任务明细错误与更新日志可读；partial_failed 重试不重复提交源商品（需外部已有样本）；未授权与真实微店错误码按证据判读",
     7: "按后端日志 Weidian API 方法调用计数，写/读调用分开；清理清单完整",
     8: "第 2/3/4/5/6 步改过的系统字段（name/images/price/category/rate/status/stock/skus）恢复为原值",
 }
@@ -180,9 +181,7 @@ class DeliveryRunner(verify.Runner):
         self.copy_by_item = {}
         self.fresh_row = None
         self.operation_tasks = []
-        self.shop_restores = {}
         self.log_start_index = None
-        self.touched_shops = set()
         self.result_extra = []
 
     # ------------------------------------------------------------------ setup
@@ -306,17 +305,6 @@ class DeliveryRunner(verify.Runner):
             if item in self.copy_by_item:
                 raise VerifyError(f"副本 item={item} 重复出现在多个源商品下")
             self.copy_by_item[item] = row
-
-    def current_shop_state(self, shop_id):
-        return self.db.one(
-            "select coalesce(json_agg(t), '[]')::text from ("
-            " select sh.id, sh.shop_name, sh.status as shop_status, sh.weidian_shop_id,"
-            "        coalesce(a.status, 'UNAUTHORIZED') as auth_status"
-            "   from crm_shop sh"
-            "   left join crm_weidian_shop_auth a on a.shop_id = sh.id and a.is_deleted = false"
-            "  where sh.id = :shop and sh.is_deleted = false) t",
-            shop=shop_id,
-        )
 
     # ------------------------------------------------------------- log helpers
     def log_length(self):
@@ -504,46 +492,6 @@ class DeliveryRunner(verify.Runner):
             raise StepFailure(f"item={item} {label} 后找不到源商品", evidence)
         return row, row.get("remote_snapshot") or {}, task, items, None
 
-    def set_shop_status(self, shop_id, status, item, label):
-        self.guard_write(
-            item, f"PUT /admin-api/product/shops/{shop_id}/status status={status}（{label}）"
-        )
-        self.mark_write_started(item)
-        self.api.put(f"/admin-api/product/shops/{shop_id}/status", {"status": status})
-        self.touched_shops.add(shop_id)
-
-    def restore_shops(self):
-        problems = []
-        for shop_id, status in list(self.shop_restores.items()):
-            try:
-                self.api.put(
-                    f"/admin-api/product/shops/{shop_id}/status", {"status": status}
-                )
-                current = self.current_shop_state(shop_id)
-                if current is None or current.get("shop_status") != status:
-                    problems.append(
-                        f"店铺 {shop_id} 未能恢复为 status={status}：{current}"
-                    )
-                else:
-                    self.shop_restores.pop(shop_id, None)
-            except Exception as exc:  # restoration failure must be visible and loud
-                problems.append(f"店铺 {shop_id} 恢复 status={status} 失败：{exc}")
-        return problems
-
-    def ensure_shop_restored(self, problems):
-        for shop_id, status in list(self.shop_restores.items()):
-            try:
-                self.guard_write(
-                    self.item_list[0] if self.item_list else shop_id,
-                    f"PUT /admin-api/product/shops/{shop_id}/status status={status}（失败收尾恢复）",
-                )
-                self.api.put(
-                    f"/admin-api/product/shops/{shop_id}/status", {"status": status}
-                )
-                self.shop_restores.pop(shop_id, None)
-            except Exception as exc:
-                problems.append(f"店铺 {shop_id} 恢复失败：{exc}")
-
     # --------------------------------------------------------------- lifecycle
     def run(self):
         print(f"微店源商品同步交付验收 后端={self.args.base_url} 店铺={self.args.shop_id}")
@@ -628,16 +576,9 @@ class DeliveryRunner(verify.Runner):
                 if stopped_at is None:
                     stopped_at = step
                     self.auto_restore(step)
-        if stopped_at is not None:
-            problems = self.restore_shops()
-            if problems:
-                self.result_extra.extend(problems)
         return self.finish(stopped_at)
 
     def auto_restore(self, failed_step):
-        shop_problems = self.restore_shops()
-        if shop_problems:
-            self.result_extra.extend(shop_problems)
         if failed_step == 8 or not self.applied:
             return
         if not self.originals:
@@ -2215,19 +2156,143 @@ class DeliveryRunner(verify.Runner):
             product=product_id,
         )
 
-    def find_copy_for_partial(self):
-        for copy in self.copies:
-            product_id = copy.get("product_id")
-            source_item = next(
-                (item for item in self.item_list if self.pid_of(item) == product_id), None
-            )
-            if not source_item:
+    def latest_partial_failed_task(self, product_id):
+        return self.db.one(
+            "select coalesce(json_agg(t), '[]')::text from ("
+            " select id, trigger_type, based_on_revision, include_source, status,"
+            "        total_count, success_count, fail_count, skip_count,"
+            "        started_at, finished_at, error_message"
+            "   from crm_product_sync_task"
+            "  where product_id = :product and status = 'partial_failed'"
+            "  order by id desc limit 1) t",
+            product=product_id,
+        )
+
+    def verify_update_log_display(self, product_id, evidence):
+        """Read-only check that update logs list and before/after detail are readable."""
+        logs = self.read_update_logs(product_id)
+        if not logs:
+            return f"product={product_id} 更新日志为空，展示未覆盖"
+        latest = None
+        for row in logs:
+            try:
+                revision = int(str(row.get("revision")))
+            except (TypeError, ValueError):
                 continue
-            source_row = self.source_rows[source_item]
-            if str(copy.get("shop_id")) != str(source_row.get("shop_id")):
-                if copy.get("shop_status") == 1 and copy.get("auth_status") == "AUTHORIZED":
-                    return source_item, product_id, copy
-        return None, None, None
+            if latest is None or revision > latest[0]:
+                latest = (revision, row)
+        if latest is None:
+            return f"product={product_id} 更新日志缺 revision，展示未覆盖"
+        revision, row = latest
+        values = self.api.get(
+            f"/admin-api/product/products/{product_id}/update-logs/{revision}"
+        )
+        if values is None:
+            return f"product={product_id} 更新日志 revision={revision} 的 before/after 详情为空"
+        evidence.append(
+            f"  更新日志展示：product={product_id} 共 {len(logs)} 条，最新 revision={revision} "
+            f"字段={row.get('changedFields') or []}，before/after 详情可读"
+        )
+        return None
+
+    def verify_partial_failed_retry(self, item, product_id, task, evidence, problems):
+        evidence.append(
+            f"外部 partial_failed 样本 item={item} product={product_id} task={task.get('id')}"
+        )
+        items = self.task_items(task["id"])
+        self.append_task_evidence(evidence, task, items, f"partial_failed 样本 {task.get('id')}")
+        self.append_item_evidence(evidence, items)
+        src_rows = [
+            e
+            for e in items
+            if e.get("target_type") == "SOURCE" and str(e.get("weidian_item_id")) == item
+        ]
+        failed_copies = [
+            e
+            for e in items
+            if e.get("target_type") == "COPY" and e.get("status") == "failed"
+        ]
+        if not src_rows or src_rows[0].get("status") != "success":
+            problems.append(f"partial_failed 样本任务 {task.get('id')} 的源商品明细未成功")
+        if not failed_copies:
+            problems.append(f"partial_failed 样本任务 {task.get('id')} 没有 failed 副本明细")
+            return
+        failed_copy_items = []
+        for entry in failed_copies:
+            copy_item = str(entry.get("weidian_item_id"))
+            failed_copy_items.append(copy_item)
+            err = str(entry.get("error_message") or "")
+            if not err:
+                problems.append(f"partial_failed 样本副本 {copy_item} 缺失败原因")
+            else:
+                evidence.append(f"partial_failed 样本副本 {copy_item} 失败原因可读：{err}")
+        old_source_attempts = src_rows[0].get("attempts") if src_rows else None
+        self.ensure_originals(item)
+        retry_since = self.latest_task_id(product_id)
+        retry_log_index = self.log_length()
+        self.guard_write(item, f"POST /admin-api/product/sync-tasks/{task['id']}/retries")
+        self.mark_write_started(item)
+        self.api.post(f"/admin-api/product/sync-tasks/{task['id']}/retries")
+        retry_task = self.wait_task(
+            product_id, retry_since, f"partial_failed 重试 item={item}"
+        )
+        retry_items = self.task_items(retry_task["id"])
+        self.record_operation(
+            "partial_retry", item, product_id, retry_task, retry_items, "partial_failed 重试"
+        )
+        self.append_task_evidence(
+            evidence, retry_task, retry_items, f"partial_failed 重试任务 {retry_task.get('id')}"
+        )
+        self.append_item_evidence(evidence, retry_items)
+        if retry_task.get("status") != "completed" or not self.all_items_success(retry_items):
+            problems.append(
+                f"partial_failed 重试任务未全部成功：{self.task_summary(retry_task, retry_items)}"
+            )
+        retry_sources = [e for e in retry_items if e.get("target_type") == "SOURCE"]
+        if retry_sources:
+            problems.append(
+                "partial_failed 重试重复包含 SOURCE 明细："
+                + str([(e.get("weidian_item_id"), e.get("status")) for e in retry_sources])
+            )
+        retry_copies = {
+            str(e.get("weidian_item_id")): e
+            for e in retry_items
+            if e.get("target_type") == "COPY"
+        }
+        for copy_item in failed_copy_items:
+            if copy_item not in retry_copies:
+                problems.append(f"partial_failed 重试任务未包含失败副本 {copy_item}")
+            elif retry_copies[copy_item].get("status") != "success":
+                problems.append(
+                    f"partial_failed 重试副本 {copy_item} 状态 "
+                    f"{retry_copies[copy_item].get('status')}"
+                )
+        old_items_after = self.task_items(task["id"])
+        old_src_after = [
+            e
+            for e in old_items_after
+            if e.get("target_type") == "SOURCE" and e.get("weidian_item_id") == item
+        ]
+        if old_src_after and old_src_after[0].get("attempts") != old_source_attempts:
+            problems.append(
+                "partial_failed 重试后旧任务源商品明细 attempts 被改动（疑似重复提交）"
+            )
+        source_log_entries = self.log_entries_for(item, retry_log_index)
+        if source_log_entries:
+            problems.append(
+                "partial_failed 重试窗口出现源商品 vdian.item.get 日志，疑似重复提交源商品"
+            )
+        evidence.append(
+            "partial_failed 重试结论：新任务明细="
+            + repr(
+                [
+                    (e.get("target_type"), e.get("weidian_item_id"), e.get("status"))
+                    for e in retry_items
+                ]
+            )
+            + "；无 SOURCE；旧任务源商品 attempts 未变；"
+            f"重试窗口源商品 item.get 行数={len(source_log_entries)}"
+        )
 
     def step6(self):
         evidence = []
@@ -2370,309 +2435,23 @@ class DeliveryRunner(verify.Runner):
                 "按清单在预览库仅对测试店铺临时置 status='EXPIRED' 后单独重跑第 6 步（随后恢复 AUTHORIZED）"
             )
 
-        # ---- 3. shop disabled branch (disable source shop, refresh failure, edit task failure, update log)
-        item = self.item_list[0]
-        product_id = self.pid_of(item)
-        row = self.source_rows[item]
-        shop_id = row.get("shop_id")
-        if any(status != "AUTHORIZED" for _, status in source_auth):
-            unverified.append("源商品店铺授权非 AUTHORIZED，跳过停用分支自动演练")
+        # ---- 3. partial_failed retry (only an externally prepared sample)
+        samples = []
+        for item in self.item_list:
+            product_id = self.pid_of(item)
+            partial_task = self.latest_partial_failed_task(product_id)
+            if partial_task:
+                samples.append((item, product_id, partial_task))
+        if not samples:
+            unverified.append(
+                "脚本不再停用店铺制造 partial_failed 样本，需外部样本："
+                "未找到所选源商品最近一次 status=partial_failed 的任务，partial_failed 重试未覆盖"
+            )
         else:
-            state = self.current_shop_state(shop_id)
-            original_shop_status = state.get("shop_status") if state else None
-            if original_shop_status != 1:
-                unverified.append(f"源商品店铺 {shop_id} 当前 status={original_shop_status}，跳过停用分支")
-            else:
-                self.ensure_originals(item)
-                detail = self.get_detail(product_id)
-                before_revision = detail.get("revision")
-                marker_name = ((detail.get("name") or "")[:190] + " [TDF]").strip()
-                if marker_name == detail.get("name"):
-                    marker_name = ((detail.get("name") or "")[:188] + " [TDF2]").strip()
-                disabled = False
-                try:
-                    self.shop_restores[shop_id] = 1
-                    self.set_shop_status(shop_id, 0, item, "停用分支：停用源商品店铺")
-                    disabled = True
-                    refresh_error = None
-                    self.guard_write(
-                        item,
-                        f"POST /admin-api/product/products/{product_id}/remote-refreshes"
-                        "（停用分支）",
-                    )
-                    self.mark_write_started(item)
-                    try:
-                        self.api.post(
-                            f"/admin-api/product/products/{product_id}/remote-refreshes"
-                        )
-                    except VerifyError as exc:
-                        refresh_error = str(exc)
-                    if not refresh_error:
-                        problems.append("店铺停用后刷新接口没有返回错误")
-                    elif not any(
-                        token in refresh_error
-                        for token in ("停用", "SHOP_DISABLED", "SHOP", "code=")
-                    ):
-                        problems.append(f"店铺停用后刷新错误反馈不可读：{refresh_error}")
-                    else:
-                        evidence.append(f"店铺停用后刷新接口反馈可读：{refresh_error}")
-                    # Re-read detail in case a refresh succeeded and bumped revision.
-                    detail = self.get_detail(product_id)
-                    since = self.latest_task_id(product_id)
-                    self.send_edit(item, detail, "停用分支：改名触发失败任务", name=marker_name)
-                    task = self.wait_task(product_id, since, f"停用分支编辑 item={item}")
-                    items = self.task_items(task["id"])
-                    self.record_operation("shop_disabled_failure", item, product_id, task, items, "店铺停用失败")
-                    self.append_task_evidence(evidence, task, items, f"item={item} 停用分支编辑")
-                    self.append_item_evidence(evidence, items)
-                    source_failed = [
-                        e
-                        for e in items
-                        if e.get("target_type") == "SOURCE" and e.get("status") == "failed"
-                    ]
-                    if task.get("status") == "completed":
-                        problems.append("店铺停用后编辑任务仍 completed（假成功）")
-                    else:
-                        if not source_failed:
-                            problems.append("店铺停用后源商品明细没有 failed 记录")
-                        else:
-                            error_text = str(source_failed[0].get("error_message") or "")
-                            if not error_text or not (
-                                "停用" in error_text or "店铺" in error_text or "SHOP" in error_text
-                            ):
-                                problems.append(f"店铺停用任务明细错误不可读：{error_text!r}")
-                            else:
-                                evidence.append(
-                                    f"店铺停用任务明细失败原因可读：{error_text}"
-                                )
-                    logs_problems = self.verify_update_log_readback(
-                        product_id, before_revision, ["name"], evidence
-                    )
-                    problems.extend(logs_problems)
-                except TaskConflict:
-                    raise
-                except VerifyError as exc:
-                    if disabled:
-                        problems.append(f"店铺停用分支执行异常：{exc}")
-                    else:
-                        unverified.append(
-                            f"无法调用店铺状态接口（需要 SUPER_ADMIN 角色）：{exc}；"
-                            "停用分支未覆盖"
-                        )
-                finally:
-                    if not disabled:
-                        current = self.current_shop_state(shop_id)
-                        if current and current.get("shop_status") == 1:
-                            # Status API refused before changing anything; nothing to restore.
-                            self.shop_restores.pop(shop_id, None)
-                    restore_problems = self.restore_shops()
-                    if restore_problems:
-                        problems.extend(restore_problems)
-                    elif disabled:
-                        evidence.append(f"店铺 {shop_id} 已恢复启用")
-
-        # ---- 4. partial_failed retry (needs a copy in another shop)
-        if any(status != "AUTHORIZED" for _, status in source_auth):
-            unverified.append("源商品店铺授权非 AUTHORIZED，跳过 partial_failed 重试演练")
-        else:
-            source_item, src_pid, copy = self.find_copy_for_partial()
-            if not copy:
-                unverified.append(
-                    "没有位于其它已启用、已授权店铺的有效副本，无法制造源商品成功/副本失败的 "
-                    "partial_failed；请准备此类副本后重跑第 6 步（如已人工停用副本店铺，脚本会在该分支读取前拒绝执行）"
+            for item, product_id, partial_task in samples:
+                self.verify_partial_failed_retry(
+                    item, product_id, partial_task, evidence, problems
                 )
-            else:
-                copy_shop_id = copy.get("shop_id")
-                copy_item = str(copy.get("weidian_item_id"))
-                copy_state = self.current_shop_state(copy_shop_id)
-                if copy_state and copy_state.get("shop_status") == 1:
-                    self.ensure_originals(source_item)
-                    detail = self.get_detail(src_pid)
-                    current_name = detail.get("name") or ""
-                    marker = (current_name[:190] + " [TDP]").strip()
-                    if marker == current_name:
-                        marker = (current_name[:188] + " [TDP2]").strip()
-                    self.shop_restores[copy_shop_id] = 1
-                    try:
-                        try:
-                            self.set_shop_status(
-                                copy_shop_id, 0, source_item, "partial_failed：停用副本店铺"
-                            )
-                        except VerifyError as exc:
-                            current = self.current_shop_state(copy_shop_id)
-                            if current and current.get("shop_status") == 1:
-                                self.shop_restores.pop(copy_shop_id, None)
-                                unverified.append(
-                                    "无法停用副本店铺（需要 SUPER_ADMIN 或接口拒绝）："
-                                    f"{exc}；partial_failed 未覆盖"
-                                )
-                                return self._finish_step6(evidence, problems, unverified)
-                            raise StepFailure(
-                                f"停用副本店铺 {copy_shop_id} 失败且状态未知：{exc}", evidence
-                            ) from exc
-                        since = self.latest_task_id(src_pid)
-                        self.send_edit(
-                            source_item,
-                            detail,
-                            "partial_failed：改名触发部分失败",
-                            name=marker,
-                        )
-                        old_task = self.wait_task(src_pid, since, f"partial_failed item={source_item}")
-                        old_items = self.task_items(old_task["id"])
-                        self.record_operation(
-                            "partial_failed",
-                            source_item,
-                            src_pid,
-                            old_task,
-                            old_items,
-                            "partial_failed 触发",
-                        )
-                        self.append_task_evidence(
-                            evidence, old_task, old_items, f"partial_failed 任务 {old_task.get('id')}"
-                        )
-                        self.append_item_evidence(evidence, old_items)
-                        src_rows = [
-                            e
-                            for e in old_items
-                            if e.get("target_type") == "SOURCE" and e.get("weidian_item_id") == source_item
-                        ]
-                        copy_rows = [
-                            e
-                            for e in old_items
-                            if e.get("target_type") == "COPY"
-                            and str(e.get("weidian_item_id")) == copy_item
-                        ]
-                        if old_task.get("status") != "partial_failed":
-                            problems.append(
-                                f"partial_failed 触发任务状态 {old_task.get('status')}，"
-                                f"期望 partial_failed：{self.task_summary(old_task, old_items)}"
-                            )
-                        if not src_rows or src_rows[0].get("status") != "success":
-                            problems.append("partial_failed 任务的源商品明细未成功")
-                        if not copy_rows or copy_rows[0].get("status") != "failed":
-                            problems.append(
-                                f"partial_failed 任务的副本 {copy_item} 明细未失败："
-                                f"{copy_rows}"
-                            )
-                        else:
-                            err = str(copy_rows[0].get("error_message") or "")
-                            if not err:
-                                problems.append(f"partial_failed 副本 {copy_item} 缺失败原因")
-                            else:
-                                evidence.append(
-                                    f"partial_failed 副本 {copy_item} 失败原因可读：{err}"
-                                )
-                        old_source_attempts = src_rows[0].get("attempts") if src_rows else None
-                        # Restore the copy shop before retry.
-                        self.guard_write(
-                            source_item,
-                            f"PUT /admin-api/product/shops/{copy_shop_id}/status status=1"
-                            "（partial_failed：恢复副本店铺）",
-                        )
-                        self.api.put(
-                            f"/admin-api/product/shops/{copy_shop_id}/status", {"status": 1}
-                        )
-                        self.shop_restores.pop(copy_shop_id, None)
-                        copy_state_after = self.current_shop_state(copy_shop_id)
-                        if not copy_state_after or copy_state_after.get("shop_status") != 1:
-                            raise StepFailure(
-                                f"副本店铺 {copy_shop_id} 未能恢复启用：{copy_state_after}",
-                                evidence,
-                            )
-                        # Retry: new task contains only the failed copy, not SOURCE.
-                        retry_since = self.latest_task_id(src_pid)
-                        retry_log_index = self.log_length()
-                        self.guard_write(
-                            source_item,
-                            f"POST /admin-api/product/sync-tasks/{old_task['id']}/retries",
-                        )
-                        self.mark_write_started(source_item)
-                        self.api.post(
-                            f"/admin-api/product/sync-tasks/{old_task['id']}/retries"
-                        )
-                        retry_task = self.wait_task(
-                            src_pid, retry_since, f"partial_failed 重试 item={source_item}"
-                        )
-                        retry_items = self.task_items(retry_task["id"])
-                        self.record_operation(
-                            "partial_retry",
-                            source_item,
-                            src_pid,
-                            retry_task,
-                            retry_items,
-                            "partial_failed 重试",
-                        )
-                        self.append_task_evidence(
-                            evidence,
-                            retry_task,
-                            retry_items,
-                            f"partial_failed 重试任务 {retry_task.get('id')}",
-                        )
-                        self.append_item_evidence(evidence, retry_items)
-                        if retry_task.get("status") != "completed" or not self.all_items_success(
-                            retry_items
-                        ):
-                            problems.append(
-                                f"partial_failed 重试任务未全部成功："
-                                f"{self.task_summary(retry_task, retry_items)}"
-                            )
-                        retry_sources = [
-                            e for e in retry_items if e.get("target_type") == "SOURCE"
-                        ]
-                        if retry_sources:
-                            problems.append(
-                                "partial_failed 重试重复包含 SOURCE 明细："
-                                + str([(e.get("weidian_item_id"), e.get("status")) for e in retry_sources])
-                            )
-                        retry_copies = {
-                            str(e.get("weidian_item_id")): e
-                            for e in retry_items
-                            if e.get("target_type") == "COPY"
-                        }
-                        if copy_item not in retry_copies:
-                            problems.append(f"partial_failed 重试任务未包含失败副本 {copy_item}")
-                        elif retry_copies[copy_item].get("status") != "success":
-                            problems.append(
-                                f"partial_failed 重试副本 {copy_item} 状态 "
-                                f"{retry_copies[copy_item].get('status')}"
-                            )
-                        old_items_after = self.task_items(old_task["id"])
-                        old_src_after = [
-                            e
-                            for e in old_items_after
-                            if e.get("target_type") == "SOURCE" and e.get("weidian_item_id") == source_item
-                        ]
-                        if old_src_after and old_src_after[0].get("attempts") != old_source_attempts:
-                            problems.append(
-                                "partial_failed 重试后旧任务源商品明细 attempts 被改动（疑似重复提交）"
-                            )
-                        source_log_entries = self.log_entries_for(source_item, retry_log_index)
-                        if source_log_entries:
-                            problems.append(
-                                "partial_failed 重试窗口出现源商品 vdian.item.get 日志，"
-                                "疑似重复提交源商品"
-                            )
-                        evidence.append(
-                            "partial_failed 重试结论：新任务明细="
-                            + repr(
-                                [
-                                    (
-                                        e.get("target_type"),
-                                        e.get("weidian_item_id"),
-                                        e.get("status"),
-                                    )
-                                    for e in retry_items
-                                ]
-                            )
-                            + "；无 SOURCE；旧任务源商品 attempts 未变；"
-                            f"重试窗口源商品 item.get 行数={len(source_log_entries)}"
-                        )
-                    finally:
-                        restore_problems = self.restore_shops()
-                        if restore_problems:
-                            problems.extend(restore_problems)
-
-        # ---- 5. failure samples / real Weidian error readability
         failed_samples = []
         for item in self.item_list:
             product_id = self.pid_of(item)
@@ -2687,6 +2466,20 @@ class DeliveryRunner(verify.Runner):
             )
             for row in rows:
                 failed_samples.append((item, row))
+        failed_tasks = []
+        for item in self.item_list:
+            product_id = self.pid_of(item)
+            rows = self.db.rows(
+                "select coalesce(json_agg(t), '[]')::text from ("
+                " select id, trigger_type, status, error_message"
+                "   from crm_product_sync_task"
+                "  where product_id = :product and status in ('failed', 'partial_failed')"
+                "    and error_message is not null and error_message <> ''"
+                "  order by id desc limit 5) t",
+                product=product_id,
+            )
+            for row in rows:
+                failed_tasks.append((item, row))
         real_samples = [
             row
             for _, row in failed_samples
@@ -2702,6 +2495,39 @@ class DeliveryRunner(verify.Runner):
                     for item, row in failed_samples[:5]
                 )
             )
+            unreadable = [
+                (item, row)
+                for item, row in failed_samples
+                if len(str(row.get("error_message") or "").strip()) < 4
+            ]
+            if unreadable:
+                problems.append(f"任务明细错误信息不可读：{unreadable}")
+            else:
+                evidence.append(
+                    f"任务明细错误可读：{len(failed_samples)} 条 failed 明细均有可读 error_message"
+                )
+        else:
+            unverified.append("未发现 failed 任务明细样本：任务明细错误可读性未覆盖")
+        if failed_tasks:
+            evidence.append(
+                "刷新/任务失败反馈："
+                + " | ".join(
+                    f"item={item} task={row.get('id')} trigger={row.get('trigger_type')} "
+                    f"status={row.get('status')} error={row.get('error_message')}"
+                    for item, row in failed_tasks[:5]
+                )
+            )
+            unreadable_tasks = [
+                (item, row)
+                for item, row in failed_tasks
+                if len(str(row.get("error_message") or "").strip()) < 4
+            ]
+            if unreadable_tasks:
+                problems.append(f"刷新/任务失败反馈不可读：{unreadable_tasks}")
+        else:
+            unverified.append(
+                "未发现带 error_message 的 failed/partial_failed 任务：刷新失败反馈未覆盖"
+            )
         if real_samples:
             evidence.append(
                 "真实微店错误码/原因可读："
@@ -2715,10 +2541,13 @@ class DeliveryRunner(verify.Runner):
                 "本轮未采集到包含真实微店错误码/原因（Weidian API error <code>：<reason>）的失败明细；"
                 "需制造一次真实微店拒绝（如受限型号/刷新不存在商品等）后重跑"
             )
-        evidence.append(
-            "更新日志展示：第 3 步与停用分支均已通过 /update-logs 与 changeValues 接口核对"
-            "（需要的字段与 before/after 可读）。"
-        )
+        log_gaps = []
+        for item in self.item_list:
+            gap = self.verify_update_log_display(self.pid_of(item), evidence)
+            if gap:
+                log_gaps.append(gap)
+        if log_gaps:
+            unverified.append("更新日志展示未确认：" + "；".join(log_gaps))
 
         return self._finish_step6(evidence, problems, unverified)
 
@@ -2816,7 +2645,7 @@ class DeliveryRunner(verify.Runner):
         print("  - 写步骤必须同时选择第 8 步收尾恢复；失败即停，已尝试写入时自动执行第 8 步恢复")
         print("  - 只写命令行列出的源商品与 --fresh-no-attrlist-item；副本只读，所有写入经后端管理端 API")
         print("  - 数据库只做只读查询；不改授权表、不写容器环境、不读取/输出 token 或数据库密码")
-        print("  - 停用店铺的分支在同一步内恢复启用；失败路径也尝试恢复")
+        print("  - 脚本不改店铺状态；partial_failed 重试仅使用运行前外部已有的样本")
         if not self.args.confirm_write and not self.args.dry_run:
             print("  - 注意：真实运行需要 --confirm-write（负责人授权）")
         for step in STEP_ORDER:
@@ -3078,15 +2907,12 @@ def _plan_step6(runner):
         "POST  /admin-api/product/products/<id>/sync-conflict/resolutions {decision}（WRITE）；"
         "SYSTEM 保留系统值并推送，WEIDIAN 等同刷新；无冲突样本记未确认",
         "只读  检查 crm_weidian_shop_auth.status；未授权样本按只读观察；脚本不改授权表，手册提供预览库临时置 EXPIRED 步骤",
-        "停用  若 token 为 SUPER_ADMIN：PUT /admin-api/product/shops/<shop>/status {status:0}（WRITE）；",
-        "      POST /products/<id>/remote-refreshes 预期 422 可读错误；PUT /products/<id> 改名（WRITE）"
-        " 预期任务失败且明细错误可读；GET /update-logs 与 changeValues 核对；",
-        "      finally PUT /product/shops/<shop>/status {status:1} 恢复启用（失败路径也恢复）",
-        "部分失败  选择其它已启用、已授权店铺的有效副本：停用副本店铺（WRITE）→ 源商品改名（WRITE）→"
-        " 任务源商品 success、副本 failed、状态 partial_failed；",
-        "      恢复副本店铺 → POST /admin-api/product/sync-tasks/<taskId>/retries（WRITE）→"
-        " 新任务不含 SOURCE、只含失败副本且 succeeded、旧源明细 attempts 不变、无源商品重复 item.get",
-        "证据  汇总本轮失败明细 error_message（真实微店错误码/原因可读性）；无真实错误码样本记未确认",
+        "部分失败  SQL 查所选源商品最近一次 status=partial_failed 任务（需外部已有样本）；"
+        "有样本时只读核对源商品 success、副本 failed 且错误可读，",
+        "      POST /admin-api/product/sync-tasks/<taskId>/retries（WRITE）→ 新任务不含 SOURCE、"
+        "只含失败副本且成功、旧源明细 attempts 不变、无源商品重复 item.get；无样本记未确认",
+        "证据  汇总失败明细与任务级 error_message（刷新失败反馈与真实微店错误码可读性）；"
+        "读取 /update-logs 与 changeValues 核对更新日志展示；缺样本记未确认",
     ]
 
 
