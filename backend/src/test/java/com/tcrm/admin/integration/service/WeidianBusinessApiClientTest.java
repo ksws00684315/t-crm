@@ -196,7 +196,7 @@ class WeidianBusinessApiClientTest {
   }
 
   @Test
-  void shouldTolerateMissingResultOnlyForStockUpdate() {
+  void shouldTolerateMissingResultOnlyForStockUpdateAndOnSale() {
     doThrow(
             new WeidianApiException(
                 WeidianApiException.MISSING_RESULT,
@@ -211,6 +211,8 @@ class WeidianBusinessApiClientTest {
             new WeidianBusinessApi.ItemStockUpdateRequest(
                 "set", List.of(new WeidianBusinessApi.ItemStockUpdate("3", null, 1))));
     assertThat(stock.result()).isNull();
+    var onSale = api.itemOnSale(1, new WeidianBusinessApi.ItemOnSaleRequest("3", "1"));
+    assertThat(onSale.result()).isNull();
 
     assertThatThrownBy(() -> api.updateItem(1, updateRequest()))
         .isInstanceOfSatisfying(

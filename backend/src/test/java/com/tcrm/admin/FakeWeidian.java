@@ -395,7 +395,7 @@ public final class FakeWeidian {
       }
       case "weidian.item.onSale" -> {
         // Real Weidian: opt "1" on sale, "2" off sale; anything else is error 10007, and success
-        // answers with an empty-string result (verified 2026-12-17, issue #370).
+        // answers without a result field (verified 2026-12-17, issue #370).
         String opt = param.path("opt").asText();
         if (!"1".equals(opt) && !"2".equals(opt)) {
           return "{\"status\":{\"status_code\":10007,\"status_reason\":\"参数错误\"}}";
@@ -404,7 +404,7 @@ public final class FakeWeidian {
         if (item != null) {
           item.put("status", "1".equals(opt) ? "onsale" : "instock");
         }
-        return "{\"status\":{\"status_code\":0,\"status_reason\":\"OK\"},\"result\":\"\"}";
+        return "{\"status\":{\"status_code\":0,\"status_reason\":\"OK\"}}";
       }
       case "vdian.item.stock.update" -> {
         for (JsonNode row : param.path("items")) {

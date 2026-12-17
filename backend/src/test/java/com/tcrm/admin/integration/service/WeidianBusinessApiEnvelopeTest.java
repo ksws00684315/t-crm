@@ -223,6 +223,36 @@ class WeidianBusinessApiEnvelopeTest {
   }
 
   @Test
+  void shouldAcceptOnSaleWithoutResult() {
+    when(gateway.apiPost(eq("weidian.item.onSale"), eq("1.0"), eq(ACCESS_TOKEN), anyString()))
+        .thenReturn(json.readTree("{\"status\":{\"status_code\":0,\"status_reason\":\"OK\"}}"));
+
+    var response =
+        api.itemOnSale(
+            SHOP_ID,
+            new WeidianBusinessApi.ItemOnSaleRequest(
+                "7244889828", WeidianBusinessApi.ItemOnSaleRequest.ON_SALE));
+
+    assertThat(response.result()).isNull();
+  }
+
+  @Test
+  void shouldRejectOnSaleWhenWeidianReturnsFailureCode() {
+    when(gateway.apiPost(eq("weidian.item.onSale"), eq("1.0"), eq(ACCESS_TOKEN), anyString()))
+        .thenReturn(
+            json.readTree("{\"status\":{\"status_code\":10007,\"status_reason\":\"参数错误\"}}"));
+
+    assertThatThrownBy(
+            () ->
+                api.itemOnSale(
+                    SHOP_ID,
+                    new WeidianBusinessApi.ItemOnSaleRequest(
+                        "7244889828", WeidianBusinessApi.ItemOnSaleRequest.ON_SALE)))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class, error -> assertThat(error.statusCode()).isEqualTo(10007));
+  }
+
+  @Test
   void shouldReturnBusinessResult_whenDeleteReturnsEnvelope() {
     respond("vdian.item.delete", "1.0", "200");
 
@@ -297,6 +327,36 @@ class WeidianBusinessApiEnvelopeTest {
                         null,
                         null,
                         null)))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> assertThat(error.statusCode()).isEqualTo(WeidianApiException.MISSING_RESULT));
+  }
+
+  @Test
+  void shouldRejectSkuWritesWithoutResult() {
+    when(gateway.apiPost(eq("vdian.item.sku.add"), eq("1.1"), eq(ACCESS_TOKEN), anyString()))
+        .thenReturn(json.readTree("{\"status\":{\"status_code\":0,\"status_reason\":\"OK\"}}"));
+    when(gateway.apiPost(eq("vdian.item.sku.delete"), eq("1.1"), eq(ACCESS_TOKEN), anyString()))
+        .thenReturn(json.readTree("{\"status\":{\"status_code\":0,\"status_reason\":\"OK\"}}"));
+
+    assertThatThrownBy(
+            () ->
+                api.addItemSku(
+                    SHOP_ID,
+                    new WeidianBusinessApi.AddItemSkuRequest(
+                        "7244889828",
+                        List.of(),
+                        List.of(
+                            new WeidianBusinessApi.AddItemSku(
+                                "t", "1", "1", List.of(), null, null)))))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> assertThat(error.statusCode()).isEqualTo(WeidianApiException.MISSING_RESULT));
+    assertThatThrownBy(
+            () ->
+                api.deleteItemSku(
+                    SHOP_ID,
+                    new WeidianBusinessApi.DeleteItemSkuRequest("7244889828", List.of("4"))))
         .isInstanceOfSatisfying(
             WeidianApiException.class,
             error -> assertThat(error.statusCode()).isEqualTo(WeidianApiException.MISSING_RESULT));

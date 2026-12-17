@@ -116,8 +116,9 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
   public ItemOperationResponse itemOnSale(long shopId, ItemOnSaleRequest request) {
     requireWritableItem(request == null ? null : request.itemId());
     // The sync flow pushes status alone through this call, so its failures keep the same retry
-    // semantics as the other sync writes. Weidian answers with an empty-string result on success.
-    return parser.itemOperation(syncCall(shopId, "weidian.item.onSale", "1.0", request));
+    // semantics as the other sync writes. Real Weidian success responses omit result entirely
+    // (issue #370); older examples show an empty-string result.
+    return parser.itemOperation(resultOptionalCall(shopId, "weidian.item.onSale", "1.0", request));
   }
 
   @Override
@@ -136,7 +137,8 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
   @Override
   public ItemOperationResponse updateItemStock(long shopId, ItemStockUpdateRequest request) {
     requireWritableStockItems(request);
-    return parser.itemOperation(stockCall(shopId, "vdian.item.stock.update", "1.0", request));
+    return parser.itemOperation(
+        resultOptionalCall(shopId, "vdian.item.stock.update", "1.0", request));
   }
 
   @Override
@@ -230,10 +232,11 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
 
   /**
    * vdian.item.stock.update may answer with a success envelope but no {@code result} (doc 108's
-   * response example has none). The other sync writes always carry one (docs 232, 43, 132), so a
-   * missing result there stays a failure.
+   * response example has none), and weidian.item.onSale omits {@code result} in real responses
+   * (issue #370). The other sync writes always carry one (docs 232, 43, 132), so a missing result
+   * there stays a failure.
    */
-  private JsonNode stockCall(long shopId, String method, String version, Object request) {
+  private JsonNode resultOptionalCall(long shopId, String method, String version, Object request) {
     try {
       return syncCall(shopId, method, version, request);
     } catch (WeidianApiException error) {
