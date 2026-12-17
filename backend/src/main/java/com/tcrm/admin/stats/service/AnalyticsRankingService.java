@@ -1,5 +1,6 @@
 package com.tcrm.admin.stats.service;
 
+import com.tcrm.admin.commission.api.CreatorBalanceApi;
 import com.tcrm.admin.commission.api.CreatorPrepayApi;
 import com.tcrm.admin.kol.api.KolApi;
 import com.tcrm.admin.kol.api.KolOwnershipApi;
@@ -27,6 +28,7 @@ import com.tcrm.admin.stats.service.StatsOverviewService.UnavailableDTO;
 import com.tcrm.admin.system.api.BdUserApi;
 import com.tcrm.admin.system.api.BdUserDTO;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -54,6 +56,7 @@ public class AnalyticsRankingService {
   private final BdUserApi inviters;
   private final KolOwnershipApi ownership;
   private final CreatorPrepayApi prepays;
+  private final CreatorBalanceApi balances;
 
   public AnalyticsRankingService(
       StatsOverviewService overview,
@@ -63,7 +66,8 @@ public class AnalyticsRankingService {
       KolApi creators,
       BdUserApi inviters,
       KolOwnershipApi ownership,
-      CreatorPrepayApi prepays) {
+      CreatorPrepayApi prepays,
+      CreatorBalanceApi balances) {
     this.overview = overview;
     this.orders = orders;
     this.shops = shops;
@@ -72,6 +76,7 @@ public class AnalyticsRankingService {
     this.inviters = inviters;
     this.ownership = ownership;
     this.prepays = prepays;
+    this.balances = balances;
   }
 
   public enum Board {
@@ -149,6 +154,7 @@ public class AnalyticsRankingService {
       PageResult<Row> page, StatsOverviewService.ResolvedFilter filter, boolean income) {
     var scope = filter.scope();
     var ids = page.items().stream().map(Row::entityId).toList();
+    var withdrawable = income ? balances.withdrawableByCreator(ids) : Map.<Long, BigDecimal>of();
     var periodScope =
         new ScopeDTO(
             scope.tenantId(),
@@ -209,6 +215,11 @@ public class AnalyticsRankingService {
                           cumulative.get(id),
                           prepayIds.contains(id)
                               ? paidPrepays.getOrDefault(id, BigDecimal.ZERO.setScale(2))
+                              : null,
+                          income
+                              ? withdrawable
+                                  .getOrDefault(id, BigDecimal.ZERO.setScale(2))
+                                  .setScale(2, RoundingMode.HALF_UP)
                               : null));
                 })
             .toList();
@@ -782,7 +793,11 @@ public class AnalyticsRankingService {
     }
     if (!authorized) {
       for (String field :
-          List.of("estimatedCommission", "commissionExpense", "cumulativeCommission")) {
+          List.of(
+              "estimatedCommission",
+              "commissionExpense",
+              "cumulativeCommission",
+              "withdrawableAmount")) {
         fields.add(new UnavailableDTO(field, "COMMISSION_FORBIDDEN"));
       }
     }
@@ -1032,7 +1047,8 @@ public class AnalyticsRankingService {
       BigDecimal estimatedCommission,
       BigDecimal commissionExpense,
       BigDecimal cumulativeCommission,
-      BigDecimal paidPrepay) {}
+      BigDecimal paidPrepay,
+      BigDecimal withdrawableAmount) {}
 
   public record Row(
       String id,
