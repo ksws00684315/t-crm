@@ -491,30 +491,19 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   /**
-   * The update echoes the full current SKU list, so every echoed SKU must carry attribute ids the
-   * same response defines. Without a usable attrList Weidian rejects the update with 200053; refuse
-   * before any write request instead.
+   * The update echoes the full current SKU list, so Weidian needs a usable attrList whenever any
+   * model is echoed. Without one Weidian rejects the update with 200053; refuse before any write
+   * request instead. Individual unmatchable models stay recorded in the detail remark, the same
+   * rule as task 170.
    */
   private static void requireEchoableSkuList(JsonNode raw) {
     List<ParsedSku> current = skuDetails(raw);
     if (current.isEmpty()) {
       return;
     }
-    if (!hasAttrList(raw)) {
+    if (!hasAttrList(raw) || knownAttributeIds(raw).isEmpty()) {
       throw new BusinessException(
           ErrorCode.WEIDIAN_API_FAILED, WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY, null);
-    }
-    Set<Long> attrListIds = knownAttributeIds(raw);
-    if (attrListIds.isEmpty()) {
-      throw new BusinessException(
-          ErrorCode.WEIDIAN_API_FAILED, WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY, null);
-    }
-    for (ParsedSku sku : current) {
-      List<Long> ids = sku.attributeIds();
-      if (ids == null || ids.isEmpty() || !attrListIds.containsAll(ids)) {
-        throw new BusinessException(
-            ErrorCode.WEIDIAN_API_FAILED, WeidianItemSyncService.SKU_ATTRIBUTES_UNKNOWN, null);
-      }
     }
   }
 

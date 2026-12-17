@@ -948,34 +948,6 @@ class WeidianItemSyncServiceTest {
   }
 
   @Test
-  void shouldRefuseAnEchoedSkuIdMissingFromTheAttrList() throws Exception {
-    String raw =
-        """
-        {"itemid":"7002","item_name":"属性ID不符","seller_id":"shop-1","price":"20.00",
-         "stock":3,"status":"onsale","imgs":["https://img.example/a.jpg"],
-         "itemDeliveryDTOs":[{"deliveryId":4}],
-         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
-         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3},
-                 {"id":"9002","attr_ids":"999","price":"21.00","stock":1}]}
-        """;
-    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
-    RemoteItem current = service.probe(1L, "7002").orElseThrow();
-
-    assertThatThrownBy(
-            () ->
-                service.update(
-                    current,
-                    new ItemValues(
-                        "新标题", List.of("https://img.example/a.jpg"), null, true, List.of())))
-        .isInstanceOfSatisfying(
-            BusinessException.class,
-            error ->
-                assertThat(error.getMessage())
-                    .isEqualTo(WeidianItemSyncService.SKU_ATTRIBUTES_UNKNOWN));
-    verify(weidian, never()).updateItem(anyLong(), any());
-  }
-
-  @Test
   void readsSkuImageFromSelectedAttribute() throws Exception {
     String raw =
         """

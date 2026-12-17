@@ -240,8 +240,27 @@ class ProductSyncIT {
         .doesNotContainIgnoringCase("token")
         .doesNotContainIgnoringCase("secret");
     assertThat(data.path("lastError").asText().length()).isLessThanOrEqualTo(500);
-    assertThat(data.path("modelCount").asInt()).isEqualTo(24);
-    assertThat(data.path("stock").asLong()).isEqualTo(120);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'incompleteModels' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("true");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'readCount' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("24");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'readStock' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("120");
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id = ?",
