@@ -807,6 +807,9 @@ const zhCN = {
     productCategory: "商品类目",
     modelPricing: "型号/价格",
     modelType: "商品型号",
+    modelInfoIncomplete: "型号信息读取不完整",
+    modelInfoIncompleteHint:
+      "请先在微店后台补全商品型号与属性，再点「从微店刷新」或「从微店读取后编辑」后重试。",
     modelCategory: "型号分类",
     singleModel: "统一型号",
     variantImage: "图片",

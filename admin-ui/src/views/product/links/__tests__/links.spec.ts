@@ -637,6 +637,118 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("shows incomplete model information on the read-only page instead of a single model", async () => {
+    const reason =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」。";
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      revision: "8",
+      remoteLoaded: false,
+      syncStatus: "FAILED",
+      lastError: reason,
+      stock: null,
+      skus: [],
+      modelCount: 24
+    });
+    const page = await openPage(["product:view"]);
+    await page.get('[data-test="source-product-detail"]').trigger("click");
+    await flushPromises();
+    const alert = page.get('[data-test="source-product-model-incomplete"]');
+    expect(alert.text()).toContain("型号信息读取不完整");
+    expect(alert.text()).toContain(reason);
+    expect(page.text()).not.toContain("统一型号");
+    page.unmount();
+  });
+
+  it("shows recovery guidance instead of single-model controls when a baseline is missing", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      revision: "8",
+      remoteLoaded: false,
+      stock: 0,
+      skus: [],
+      modelCount: 24
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const alert = page.get('[data-test="source-product-model-incomplete"]');
+    expect(alert.text()).toContain("型号信息读取不完整");
+    expect(alert.text()).toContain("微店后台");
+    expect(page.text()).not.toContain("统一型号");
+    expect(page.text()).toContain("型号或库存信息不完整");
+    page.unmount();
+  });
+
+  it("treats model rows without readable attributes as incomplete", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      stock: null,
+      skus: [
+        {
+          id: "5",
+          attrValues: [],
+          price: "12.00",
+          stock: 5,
+          imageUrl: null
+        }
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const alert = page.get('[data-test="source-product-model-incomplete"]');
+    expect(alert.text()).toContain("型号信息读取不完整");
+    expect(page.text()).not.toContain("统一型号");
+    page.unmount();
+  });
+
+  it("keeps the normal single-model display for a complete item without models", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      stock: 5,
+      price: "12.00",
+      images: ["https://example.com/source.png"],
+      skus: []
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.find('[data-test="source-product-model-incomplete"]').exists()).toBe(false);
+    expect(page.get(".el-radio.is-checked").text()).toContain("统一型号");
+    expect(page.text()).toContain("价格与库存");
+    page.unmount();
+  });
+
+  it("keeps the normal model table for a complete item with models", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [
+        {
+          id: "5",
+          attrValues: [{ attrTitle: "颜色", attrValue: "红" }],
+          price: "12.00",
+          stock: 5,
+          imageUrl: null
+        }
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.find('[data-test="source-product-model-incomplete"]').exists()).toBe(false);
+    expect(page.get(".el-radio.is-checked").text()).toContain("多级型号");
+    expect(page.get(".sku-table").text()).toContain("红");
+    page.unmount();
+  });
+
   it("adds one existing item from an enabled shop", async () => {
     vi.mocked(listShops).mockResolvedValue([
       { id: "3", shopName: "来源店", shopCode: "A", status: 1, channel: "WEIDIAN" }
