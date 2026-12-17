@@ -436,6 +436,67 @@ class ProductSyncSnapshotsTest {
     assertThat(ProductSyncSnapshots.knownAttrList(null)).isNull();
   }
 
+  @Test
+  void shouldTreatMissingSkusWithModelEvidenceAsIncomplete() {
+    RemoteItem withEvidence =
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t184_缺型号列表",
+            null,
+            List.of("https://img.test/a.jpg"),
+            true,
+            96,
+            null,
+            true,
+            null,
+            "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":101,\"attrValue\":\"红色\"}]}]",
+            null,
+            true);
+
+    assertThat(ProductSyncSnapshots.modelState(withEvidence, List.of()))
+        .isEqualTo(ProductSyncSnapshots.ModelState.INCOMPLETE);
+    assertThat(ProductSyncSnapshots.pushesItemStock(withEvidence, List.of())).isFalse();
+    assertThat(ProductSyncSnapshots.effectiveStock(withEvidence, List.of())).isNull();
+    String baseline = ProductSyncSnapshots.of(withEvidence, List.of());
+    assertThat(baseline)
+        .contains("\"incompleteModels\":true", "\"modelsIndicated\":true")
+        .doesNotContain("\"skusAbsent\"", "\"stock\"");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isTrue();
+    assertThat(ProductSyncSnapshots.incompleteReason(baseline))
+        .isEqualTo(WeidianItemSyncApi.SKUS_READ_ANOMALY);
+  }
+
+  @Test
+  void shouldKeepTrueModelLessItemAsNoModels() {
+    RemoteItem plain = item("t184_真无型号", "0.01", List.of("https://img.test/a.jpg"), 9, true, null);
+
+    assertThat(ProductSyncSnapshots.modelState(plain, List.of()))
+        .isEqualTo(ProductSyncSnapshots.ModelState.NO_MODELS);
+    String baseline = ProductSyncSnapshots.of(plain, List.of());
+    assertThat(baseline).contains("\"skusAbsent\":true", "\"stock\":9");
+    assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isFalse();
+    assertThat(ProductSyncSnapshots.incompleteReason(baseline))
+        .isEqualTo(WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY);
+  }
+
+  @Test
+  void shouldReplaceOnlyStatusInTheBaseline() {
+    String baseline =
+        "{\"name\":\"t1217_缺属性\",\"images\":[\"https://img.test/a.jpg\"],"
+            + "\"status\":1,\"incompleteModels\":true,\"modelsIndicated\":true}";
+
+    String updated = ProductSyncSnapshots.withStatus(baseline, 0);
+
+    JsonNode node = JSON.readTree(updated);
+    assertThat(node.get("status").asInt()).isZero();
+    assertThat(node.get("name").asText()).isEqualTo("t1217_缺属性");
+    assertThat(node.get("incompleteModels").asBoolean()).isTrue();
+    assertThat(node.get("modelsIndicated").asBoolean()).isTrue();
+    assertThat(node.has("skus")).isFalse();
+    assertThat(node.has("stock")).isFalse();
+  }
+
   private static RemoteSku sku(String color, int stock) {
     return new RemoteSku(
         9000L + stock,

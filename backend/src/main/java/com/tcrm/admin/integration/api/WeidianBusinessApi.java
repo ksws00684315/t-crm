@@ -44,6 +44,10 @@ public interface WeidianBusinessApi {
 
   SaveItemDetailResponse saveItemDetail(long shopId, SaveItemDetailRequest request);
 
+  /**
+   * vdian.item.onSale 1.0 (doc 52): takes an item on or off sale without touching any other field.
+   * The success response carries an empty string as {@code result}.
+   */
   ItemOperationResponse itemOnSale(long shopId, ItemOnSaleRequest request);
 
   ItemOperationResponse deleteItem(long shopId, DeleteItemRequest request);
@@ -202,8 +206,25 @@ public interface WeidianBusinessApi {
       @JsonProperty("faceurl") String faceUrl,
       @JsonProperty("pos") Integer position) {}
 
+  /**
+   * vdian.item.onSale 1.0 request (doc 52). {@code opt} is {@code "1"} to put the item on sale or
+   * {@code "2"} to take it off sale; Weidian rejects any other value with 10007 (verified against
+   * the test shop on 2026-12-17, issue #370).
+   */
   record ItemOnSaleRequest(
-      @JsonProperty("itemid") String itemId, @JsonProperty("opt") String option) {}
+      @JsonProperty("itemid") String itemId, @JsonProperty("opt") String option) {
+    public static final String ON_SALE = "1";
+    public static final String OFF_SALE = "2";
+
+    public ItemOnSaleRequest {
+      if (blank(itemId)) {
+        throw new IllegalArgumentException("itemid is required");
+      }
+      if (!ON_SALE.equals(option) && !OFF_SALE.equals(option)) {
+        throw new IllegalArgumentException("opt must be \"1\" (on sale) or \"2\" (off sale)");
+      }
+    }
+  }
 
   record DeleteItemRequest(@JsonProperty("itemid") String itemId) {}
 

@@ -115,7 +115,9 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
   @Override
   public ItemOperationResponse itemOnSale(long shopId, ItemOnSaleRequest request) {
     requireWritableItem(request == null ? null : request.itemId());
-    return parser.itemOperation(call(shopId, "weidian.item.onSale", "1.0", request));
+    // The sync flow pushes status alone through this call, so its failures keep the same retry
+    // semantics as the other sync writes. Weidian answers with an empty-string result on success.
+    return parser.itemOperation(syncCall(shopId, "weidian.item.onSale", "1.0", request));
   }
 
   @Override
@@ -209,7 +211,7 @@ public class WeidianBusinessApiClient implements WeidianBusinessApi {
 
   /**
    * Calls a method for the source-product sync (task 166): the read used by the sync probe and the
-   * three writes that always answer with a result.
+   * writes of the sync flow.
    *
    * <p>Unlike {@link #call}, this keeps Weidian's own failure types so the sync worker can decide
    * between a backoff retry and a failed detail (ADR-041 §4), and marks a frequency-limit error

@@ -3,6 +3,7 @@ package com.tcrm.admin.product.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -1507,6 +1508,231 @@ class ProductSyncWorkerTest {
   }
 
   @Test
+  void shouldPushStatusOnlyThroughOnSaleAndUpdateOnlyBaselineStatus() {
+    ProductDO offProduct = product();
+    offProduct.setStatus(0);
+    when(products.selectById(PRODUCT_ID)).thenReturn(offProduct);
+    ProductSyncStateDO baseline = state();
+    baseline.setRemoteSnapshot(
+        "{\"name\":\"t169_系统名\",\"images\":[\"https://img.test/a.jpg\"],"
+            + "\"status\":1,\"incompleteModels\":true}");
+    when(states.selectOne(any())).thenReturn(baseline);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(baseline);
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    when(tasks.changedFieldsBetween(PRODUCT_ID, 4L, 5L)).thenReturn(List.of("offSale"));
+    when(weidian.probe(eq(SHOP_ID), eq("9001")))
+        .thenReturn(Optional.of(remote("t169_系统名")))
+        .thenReturn(Optional.of(remoteWithStatus("t169_系统名", false)));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian).updateOnSale(any(RemoteItem.class), eq(false));
+    verify(weidian, never()).update(any(), any());
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SUCCESS, 5L));
+    String written =
+        stateUpdateValues().stream()
+            .filter(text -> text.contains("\"status\":0"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(written)
+        .contains("\"name\":\"t169_系统名\"", "\"incompleteModels\":true")
+        .doesNotContain("\"skus\"", "\"stock\"");
+  }
+
+  @Test
+  void shouldCallOnSaleForTheSourceAndEveryCopy() {
+    ProductDO offProduct = product();
+    offProduct.setStatus(0);
+    when(products.selectById(PRODUCT_ID)).thenReturn(offProduct);
+    when(tasks.changedFieldsBetween(PRODUCT_ID, 4L, 5L)).thenReturn(List.of("offSale"));
+    RemoteItem copyOn =
+        new RemoteItem(
+            4L,
+            "7001",
+            "t1217_copy",
+            BigDecimal.TEN,
+            List.of("https://img.test/c.jpg"),
+            true,
+            5,
+            List.of(),
+            true,
+            null);
+    RemoteItem copyOff =
+        new RemoteItem(
+            4L,
+            "7001",
+            "t1217_copy",
+            BigDecimal.TEN,
+            List.of("https://img.test/c.jpg"),
+            false,
+            5,
+            List.of(),
+            true,
+            null);
+    when(weidian.probe(eq(SHOP_ID), eq("9001")))
+        .thenReturn(Optional.of(remote("t169_系统名")))
+        .thenReturn(Optional.of(remoteWithStatus("t169_系统名", false)));
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(Optional.of(copyOn))
+        .thenReturn(Optional.of(copyOff));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null), copyItem("pending", null)))
+        .thenReturn(List.of(source("success", 5L), copyItem("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<RemoteItem> targets = ArgumentCaptor.forClass(RemoteItem.class);
+    verify(weidian, times(2)).updateOnSale(targets.capture(), eq(false));
+    assertThat(targets.getAllValues())
+        .extracting(RemoteItem::shopId, RemoteItem::itemId)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(SHOP_ID, "9001"),
+            org.assertj.core.groups.Tuple.tuple(4L, "7001"));
+    verify(weidian, never()).update(any(), any());
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+    assertThat(taskUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_COMPLETED));
+  }
+
+  @Test
+  void shouldFailStatusOnlySource_whenStatusReadBackNeverConfirms() {
+    ProductDO offProduct = product();
+    offProduct.setStatus(0);
+    when(products.selectById(PRODUCT_ID)).thenReturn(offProduct);
+    when(tasks.changedFieldsBetween(PRODUCT_ID, 4L, 5L)).thenReturn(List.of("offSale"));
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(remote("t169_系统名")));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, times(1 + ProductSyncWorker.REREAD_ATTEMPTS)).probe(SHOP_ID, "9001");
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(
+                                    text -> assertThat((String) text).contains("微店回读未确认商品上下架状态"))));
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> stateUpdates =
+        ArgumentCaptor.forClass(Wrapper.class);
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), stateUpdates.capture());
+    assertThat(
+            stateUpdates.getAllValues().stream()
+                .map(wrapper -> ((LambdaUpdateWrapper<?>) wrapper).getSqlSet())
+                .filter(sql -> sql != null && sql.contains("remote_snapshot")))
+        .isEmpty();
+  }
+
+  @Test
+  void shouldFailStatusOnlySource_whenOnSaleReturnsAnErrorCode() {
+    ProductDO offProduct = product();
+    offProduct.setStatus(0);
+    when(products.selectById(PRODUCT_ID)).thenReturn(offProduct);
+    when(tasks.changedFieldsBetween(PRODUCT_ID, 4L, 5L)).thenReturn(List.of("offSale"));
+    org.mockito.Mockito.doThrow(new WeidianApiException(200056, "Weidian API error 200056", false))
+        .when(weidian)
+        .updateOnSale(any(RemoteItem.class), anyBoolean());
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null), copyItem("pending", null)))
+        .thenReturn(List.of(source("failed", null), copyItem("skipped", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(text -> assertThat((String) text).contains("200056"))));
+    assertThat(taskUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_FAILED));
+  }
+
+  @Test
+  void shouldFailStatusOnlySource_whenTheWriteAllowlistRefusesIt() {
+    ProductDO offProduct = product();
+    offProduct.setStatus(0);
+    when(products.selectById(PRODUCT_ID)).thenReturn(offProduct);
+    when(tasks.changedFieldsBetween(PRODUCT_ID, 4L, 5L)).thenReturn(List.of("offSale"));
+    org.mockito.Mockito.doThrow(
+            new com.tcrm.admin.shared.BusinessException(
+                com.tcrm.admin.shared.ErrorCode.WEIDIAN_WRITE_NOT_ALLOWED,
+                "The Weidian write allowlist does not permit item 9001 (1 configured item ids)",
+                null))
+        .when(weidian)
+        .updateOnSale(any(RemoteItem.class), anyBoolean());
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(
+                                    text ->
+                                        assertThat((String) text)
+                                            .contains("write allowlist does not permit"))));
+  }
+
+  @Test
+  void shouldAdvanceTheRevisionAndQueueTheNextTask_afterAStatusOnlyRound() {
+    ProductDO offProduct = product();
+    offProduct.setStatus(0);
+    when(products.selectById(PRODUCT_ID)).thenReturn(offProduct);
+    ProductSyncStateDO state = state();
+    when(states.selectOne(any())).thenReturn(state);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(state);
+    when(tasks.changedFieldsBetween(PRODUCT_ID, 4L, 5L)).thenReturn(List.of("offSale"));
+    when(weidian.probe(eq(SHOP_ID), eq("9001")))
+        .thenReturn(Optional.of(remote("t169_系统名")))
+        .thenReturn(Optional.of(remoteWithStatus("t169_系统名", false)));
+    AtomicBoolean pushed = new AtomicBoolean();
+    org.mockito.Mockito.doAnswer(
+            invocation -> {
+              if (pushed.compareAndSet(false, true)) {
+                state.setRevision(6L);
+              }
+              return null;
+            })
+        .when(weidian)
+        .updateOnSale(any(RemoteItem.class), anyBoolean());
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    assertThat(itemUpdateValues()).anySatisfy(values -> assertThat(values).contains(5L));
+    ArgumentCaptor<ProductSyncTaskDO> inserted = ArgumentCaptor.forClass(ProductSyncTaskDO.class);
+    verify(tasks).insert(inserted.capture());
+    assertThat(inserted.getValue().getBasedOnRevision()).isEqualTo(6L);
+    assertThat(inserted.getValue().getIncludeSource()).isTrue();
+  }
+
+  @Test
   void shouldNotTreatMissingReadFieldsAsAConflict() {
     RemoteItem partial =
         new RemoteItem(SHOP_ID, "9001", "t169_系统名", null, null, null, null, null, true, null);
@@ -1520,6 +1746,104 @@ class ProductSyncWorkerTest {
     verify(weidian).update(any(RemoteItem.class), any());
     assertThat(taskUpdateValues())
         .noneSatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_CONFLICT));
+  }
+
+  @Test
+  void failsSourceWithoutWritingTheBaseline_whenTheReadBackPriceIsMissing() {
+    assertReadBackFailure(
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            null,
+            List.of("https://img.test/a.jpg"),
+            true,
+            5,
+            List.of(),
+            true,
+            null),
+        "微店回读未确认商品价格");
+  }
+
+  @Test
+  void failsSourceWithoutWritingTheBaseline_whenTheReadBackStockIsMissing() {
+    assertReadBackFailure(
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            List.of("https://img.test/a.jpg"),
+            true,
+            null,
+            List.of(),
+            true,
+            null),
+        "微店回读未确认商品库存");
+  }
+
+  @Test
+  void failsSourceWithoutWritingTheBaseline_whenTheReadBackImagesAreMissing() {
+    assertReadBackFailure(
+        new RemoteItem(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            new BigDecimal("20.00"),
+            null,
+            true,
+            5,
+            List.of(),
+            true,
+            null),
+        "微店回读未确认商品图片");
+  }
+
+  private void assertReadBackFailure(RemoteItem after, String reason) {
+    ProductSyncStateDO baseline = state();
+    when(states.selectOne(any())).thenReturn(baseline);
+    when(states.lockByProduct(PRODUCT_ID)).thenReturn(baseline);
+    when(weidian.probe(anyLong(), anyString()))
+        .thenReturn(Optional.of(remote("t169_系统名")))
+        .thenReturn(Optional.of(after));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(text -> assertThat((String) text).contains(reason))));
+    ArgumentCaptor<Wrapper<ProductSyncStateDO>> stateUpdates =
+        ArgumentCaptor.forClass(Wrapper.class);
+    verify(states, org.mockito.Mockito.atLeastOnce()).update(isNull(), stateUpdates.capture());
+    assertThat(
+            stateUpdates.getAllValues().stream()
+                .map(wrapper -> ((LambdaUpdateWrapper<?>) wrapper).getSqlSet())
+                .filter(sql -> sql != null && sql.contains("remote_snapshot")))
+        .isEmpty();
+  }
+
+  private static RemoteItem remoteWithStatus(String name, boolean onSale) {
+    return new RemoteItem(
+        SHOP_ID,
+        "9001",
+        name,
+        new BigDecimal("20.00"),
+        List.of("https://img.test/a.jpg"),
+        onSale,
+        5,
+        List.of(),
+        true,
+        null);
   }
 
   @SuppressWarnings("unchecked")

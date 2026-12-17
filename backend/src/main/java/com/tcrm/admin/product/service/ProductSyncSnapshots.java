@@ -1,5 +1,6 @@
 package com.tcrm.admin.product.service;
 
+import com.tcrm.admin.product.api.WeidianItemSyncApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.RemoteItem;
@@ -15,6 +16,7 @@ import java.util.Map;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The synchronised fields as stored and compared (ADR-041 §3, §6). The baseline written by a
@@ -32,6 +34,9 @@ final class ProductSyncSnapshots {
 
   /** Marks a read whose response had no {@code skus} field at all. */
   static final String SKUS_ABSENT = "skusAbsent";
+
+  /** Marks an incomplete read whose missing {@code skus} field came with model evidence. */
+  static final String MODELS_INDICATED = "modelsIndicated";
 
   static final String ATTR_LIST = "attrList";
 
@@ -64,7 +69,11 @@ final class ProductSyncSnapshots {
   static ModelState modelState(RemoteItem remote, List<ProductSkuDO> rows) {
     List<RemoteSku> skus = remote.skus();
     if (skus == null) {
-      return rows.isEmpty() ? ModelState.NO_MODELS : ModelState.INCOMPLETE;
+      // A missing skus field is a model-less item only when the system has no rows and the read
+      // shows no model evidence; otherwise the model list is unreadable, not empty (issue #370).
+      return rows.isEmpty() && !remote.modelsIndicated()
+          ? ModelState.NO_MODELS
+          : ModelState.INCOMPLETE;
     }
     return skus.isEmpty() ? ModelState.NO_MODELS : ModelState.MODELS;
   }
@@ -148,6 +157,9 @@ final class ProductSyncSnapshots {
    * leak the top-level stock.
    */
   static Integer effectiveStock(RemoteItem remote) {
+    if (modelState(remote, List.of()) == ModelState.INCOMPLETE) {
+      return null;
+    }
     List<RemoteSku> skus = remote.skus();
     if (skus != null && !skus.isEmpty()) {
       return null;
@@ -250,9 +262,12 @@ final class ProductSyncSnapshots {
     }
     List<SkuSnapshot> skus = skuSnapshots(remote.skus(), existing);
     if (models == ModelState.INCOMPLETE) {
-      // The product already has models, so a response without the skus field lost its model
-      // list; keep the previous protection instead of treating it as a model-less product.
+      // The product already has models, or the read shows model evidence without a model list;
+      // keep the protection instead of treating it as a model-less product.
       snapshot.put("incompleteModels", true);
+      if (remote.skus() == null && remote.modelsIndicated()) {
+        snapshot.put(MODELS_INDICATED, true);
+      }
     } else if (models == ModelState.NO_MODELS) {
       if (remote.skus() == null) {
         // A response without the skus field is a product without models. Store the marker so a
@@ -305,6 +320,41 @@ final class ProductSyncSnapshots {
     // before allowing a write. A verified single product with zero stock is valid.
     return (!node.has(SKUS) && node.has(NAME))
         || (node.path(SKUS).isEmpty() && node.path(STOCK).asInt(-1) == 0);
+  }
+
+  /**
+   * Operator-facing reason for an incomplete baseline, so the page can tell the two cases apart.
+   */
+  static String incompleteReason(String snapshot) {
+    if (snapshot != null && !snapshot.isBlank()) {
+      try {
+        JsonNode node = JSON.readTree(snapshot);
+        if (node.path(MODELS_INDICATED).asBoolean(false)) {
+          return WeidianItemSyncApi.SKUS_READ_ANOMALY;
+        }
+      } catch (RuntimeException e) {
+        // A malformed snapshot falls back to the attribute reason like the legacy fallback.
+        return WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY;
+      }
+    }
+    return WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY;
+  }
+
+  /**
+   * Baseline with only its {@code status} replaced. Used by a status-only push so an incomplete
+   * baseline keeps its other fields and never gains or loses {@code skus} (issue #370).
+   */
+  static String withStatus(String baselineJson, int status) {
+    JsonNode parsed = null;
+    if (baselineJson != null && !baselineJson.isBlank()) {
+      parsed = JSON.readTree(baselineJson);
+    }
+    ObjectNode node =
+        parsed != null && parsed.isObject()
+            ? ((ObjectNode) parsed).deepCopy()
+            : JSON.createObjectNode();
+    node.put(STATUS, status);
+    return JSON.writeValueAsString(node);
   }
 
   /** Raw {@code attrList} array of the last read, or null when unavailable/invalid. */

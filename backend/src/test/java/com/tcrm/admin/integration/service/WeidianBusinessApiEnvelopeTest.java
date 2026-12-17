@@ -213,7 +213,10 @@ class WeidianBusinessApiEnvelopeTest {
     respond("weidian.item.onSale", "1.0", "\"\"");
 
     var response =
-        api.itemOnSale(SHOP_ID, new WeidianBusinessApi.ItemOnSaleRequest("7244889828", "onsale"));
+        api.itemOnSale(
+            SHOP_ID,
+            new WeidianBusinessApi.ItemOnSaleRequest(
+                "7244889828", WeidianBusinessApi.ItemOnSaleRequest.ON_SALE));
 
     assertThat(response.result().isTextual()).isTrue();
     assertThat(response.result().asString()).isEmpty();

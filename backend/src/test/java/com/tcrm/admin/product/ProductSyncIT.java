@@ -217,7 +217,7 @@ class ProductSyncIT {
   }
 
   @Test
-  void shouldMarkFirstAccessMissingAttrListFailed_andBlockEveryWriteEntry() throws Exception {
+  void shouldMarkFirstAccessMissingAttrListFailed_andAllowOnlyStatusChange() throws Exception {
     long shopId = createShop("t1217_缺属性店");
     authorize(shopId);
     long productId = insertProduct(shopId, "948002", "t1217_缺属性", "https://img.test/old.jpg");
@@ -272,19 +272,73 @@ class ProductSyncIT {
     editRequest(productId, 1, "t1217_改动", List.of("https://img.test/old.jpg"), "20.00", 1, null)
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errorCode").value("PRODUCT_REMOTE_NOT_LOADED"));
+    // Status alone goes through weidian.item.onSale, so an incomplete model baseline no longer
+    // blocks it (issue #370); editing and full sync stay refused.
     mvc.perform(
             put(BASE + "/" + productId + "/status")
                 .header(TOKEN, adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"status\":0}"))
-        .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.errorCode").value("PRODUCT_REMOTE_NOT_LOADED"));
+        .andExpect(status().isOk());
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id = ?",
+                Integer.class,
+                productId))
+        .isEqualTo(1);
     mvc.perform(
             post("/admin-api/product/products/" + productId + "/syncs").header(TOKEN, adminToken))
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errorCode").value("PRODUCT_REMOTE_NOT_LOADED"));
     assertThat(WEIDIAN.count("vdian.item.update")).isZero();
     assertThat(WEIDIAN.count("vdian.item.stock.update")).isZero();
+  }
+
+  @Test
+  void shouldPushStatusOnlyThroughOnSale_whenTheBaselineModelsAreIncomplete() throws Exception {
+    long shopId = createShop("t370_缺属性上下架店", "370001");
+    authorize(shopId, "370001");
+    WEIDIAN.allowWrite("weidian.item.onSale");
+    ObjectNode item = WEIDIAN.simpleItem("937001", "370001", "t370_缺属性", "20.00", 5, true);
+    item.putArray("skus")
+        .addObject()
+        .put("id", "8001")
+        .put("attr_ids", "7001")
+        .put("price", "20.00")
+        .put("stock", 5);
+    long productId = insertProduct(shopId, "937001", "t370_缺属性", "https://img.test/old.jpg");
+    long revision = refresh(productId).path("revision").asLong();
+    assertThat(stateString(productId, "sync_status")).isEqualTo("FAILED");
+
+    mvc.perform(
+            put(BASE + "/" + productId + "/status")
+                .header(TOKEN, adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":0}"))
+        .andExpect(status().isOk());
+    long taskId = pendingTaskId(productId);
+    worker.processTask(taskId);
+
+    assertThat(taskStatus(taskId)).isEqualTo("completed");
+    assertThat(WEIDIAN.count("weidian.item.onSale")).isEqualTo(1);
+    assertThat(WEIDIAN.count("vdian.item.update")).isZero();
+    assertThat(item.path("status").asText()).isEqualTo("instock");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'status' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("0");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'incompleteModels' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("true");
+    assertThat(stateLong(productId, "source_synced_revision")).isEqualTo(revision + 1);
+    assertThat(stateString(productId, "sync_status")).isEqualTo("SYNCED");
   }
 
   @Test
