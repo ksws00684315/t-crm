@@ -110,6 +110,18 @@ class VerifyError(RuntimeError):
     """A step cannot continue; the message is safe to print and to store."""
 
 
+class TaskConflict(VerifyError):
+    """A sync task entered the conflict state; stop editing until it is resolved."""
+
+    def __init__(self, label, task):
+        self.task = task or {}
+        self.task_id = self.task.get("id")
+        super().__init__(
+            f"{label} 同步任务进入冲突状态 status=conflict（冲突任务 id={self.task_id}），"
+            "停止该商品后续编辑；需先处理冲突（sync-conflict/resolutions）"
+        )
+
+
 def utcnow():
     return datetime.now(timezone.utc)
 
@@ -679,14 +691,42 @@ class Runner:
                 )
             time.sleep(5)
 
+    def item_for_product(self, product_id):
+        for item, pid in self.pid.items():
+            if pid == product_id:
+                return item
+        return None
+
+    def current_conflict_task(self, product_id):
+        """Return the conflict task when sync state (or a missing state) shows a conflict."""
+        item = self.item_for_product(product_id)
+        row = (self.product_row(item) if item else None) or {}
+        sync_status = str(row.get("sync_status") or "")
+        latest = self.task(product_id)
+        if sync_status == "CONFLICT":
+            if latest and latest.get("status") == "conflict":
+                return latest
+            return {"id": row.get("last_task_id"), "status": "conflict"}
+        # A conflict task left behind by a resolved conflict is stale once sync_status moved on.
+        if not sync_status and latest and latest.get("status") == "conflict":
+            return latest
+        return None
+
     def wait_task(self, product_id, since_id, label):
+        conflict = self.current_conflict_task(product_id)
+        if conflict:
+            raise TaskConflict(label, conflict)
         deadline = time.monotonic() + self.args.wait_seconds
         while True:
             row = self.task(product_id)
             if row and row["id"] > since_id and row["status"] in TERMINAL_TASK:
+                if row["status"] == "conflict":
+                    raise TaskConflict(label, row)
                 return row
             if time.monotonic() > deadline:
                 last = row or {"id": None, "status": "无任务"}
+                if str(last.get("status")) == "conflict":
+                    raise TaskConflict(label, last)
                 raise VerifyError(
                     f"{label} 等待同步任务超时（{self.args.wait_seconds}s），"
                     f"任务 id={last.get('id')} status={last.get('status')}"
@@ -2379,6 +2419,9 @@ class Runner:
         evidence = []
         # Refresh first so the pre-delete sku_id comes from a read of the current remote state.
         row, log_skus = self.refresh_item_readback(item, product_id, "删除前", evidence)
+        # Refresh bumps revision; re-read detail so the delete sends the new expectedRevision.
+        detail = self.get_detail(product_id)
+        skus = detail.get("skus") or []
         remote_before = self.remote_skus_from_row(row, item, "删除前")
         target = self.target_model(item, skus)
         attr_values = self.normalize_attr_values(target.get("attrValues"))
@@ -2585,6 +2628,55 @@ class Runner:
         )
 
     # ---------------------------------------------------------------- step 8
+    def resolve_restore_conflict(self, item, product_id, conflict, evidence):
+        """Resolve a conflict with SYSTEM so the restored system values are pushed back."""
+        conflict_id = conflict.get("id") if conflict else None
+        since = self.latest_task_id(product_id)
+        self.guard_write(
+            item,
+            f"POST /admin-api/product/products/{product_id}/sync-conflict/resolutions "
+            "decision=SYSTEM（第 8 步冲突收尾恢复）",
+        )
+        self.mark_write_started(item)
+        self.api.post(
+            f"/admin-api/product/products/{product_id}/sync-conflict/resolutions",
+            {"decision": "SYSTEM"},
+        )
+        latest = self.task(product_id)
+        if not latest or latest["id"] <= since:
+            raise VerifyError(
+                f"item={item} 冲突收尾恢复：调用 sync-conflict/resolutions SYSTEM 后未创建新的"
+                f"推送任务（冲突任务 id={conflict_id}，最新任务 id="
+                f"{latest.get('id') if latest else None}）；商品仍处于冲突或异常状态，需人工核对"
+            )
+        task = self.wait_task(product_id, since, f"冲突收尾恢复 item={item}")
+        items = self.task_items(task["id"])
+        evidence.append(
+            f"item={item} 冲突处理 SYSTEM（冲突任务 id={conflict_id}）："
+            + self.task_summary(task, items)
+        )
+        for line in self.item_evidence(items):
+            evidence.append("  " + line)
+        if task.get("trigger_type") not in (None, "MANUAL"):
+            raise VerifyError(
+                f"item={item} 冲突收尾恢复任务 trigger_type={task.get('trigger_type')}，"
+                f"期望 MANUAL（任务 id={task.get('id')}）"
+            )
+        if task.get("status") != "completed" or not self.all_items_success(items):
+            raise VerifyError(
+                f"item={item} 冲突收尾恢复推送任务未全部成功（任务 id={task.get('id')}）："
+                f"{self.task_summary(task, items)}"
+            )
+        row = self.product_row(item) or {}
+        if str(row.get("sync_status") or "") == "CONFLICT":
+            raise VerifyError(
+                f"item={item} 冲突收尾恢复后 sync_status 仍为 CONFLICT（任务 id={task.get('id')}）"
+            )
+        evidence.append(
+            f"item={item} 冲突已清除，恢复后的系统值已由任务 {task.get('id')} 推送"
+        )
+        return task
+
     def step8(self):
         evidence = []
         if not self.originals:
@@ -2606,6 +2698,7 @@ class Runner:
                 continue
             self.wait_active_tasks_finish(product_id, f"恢复 item={item}")
             detail = self.get_detail(product_id)
+            conflict = self.current_conflict_task(product_id)
             changes = []
             if detail.get("name") != original["name"]:
                 changes.append(f"name {detail.get('name')} -> {original['name']}")
@@ -2673,30 +2766,56 @@ class Runner:
                 }
                 if not detail.get("skus"):
                     overrides["stock"] = original["stock"]
-                since = self.latest_task_id(product_id)
-                self.send_edit(
-                    item, detail, "恢复系统侧原值：" + "；".join(changes), **overrides
-                )
-                task = self.wait_task(product_id, since, f"恢复 item={item}")
-                items = self.task_items(task["id"])
-                evidence.append(f"item={item} 恢复：" + "；".join(changes))
-                evidence.append("  " + self.task_summary(task, items))
-                for line in self.item_evidence(items):
-                    evidence.append("  " + line)
-                detail = self.get_detail(product_id)
+                if conflict:
+                    self.send_edit(
+                        item,
+                        detail,
+                        "冲突态恢复系统侧原值（冲突任务 "
+                        f"id={conflict.get('id')}）：" + "；".join(changes),
+                        **overrides,
+                    )
+                    evidence.append(
+                        f"item={item} 冲突态恢复系统侧原值：" + "；".join(changes)
+                        + f"（冲突任务 id={conflict.get('id')}，系统字段已恢复，"
+                        "随后调用冲突处理 SYSTEM 推送）"
+                    )
+                    detail = self.get_detail(product_id)
+                else:
+                    since = self.latest_task_id(product_id)
+                    self.send_edit(
+                        item, detail, "恢复系统侧原值：" + "；".join(changes), **overrides
+                    )
+                    task = self.wait_task(product_id, since, f"恢复 item={item}")
+                    items = self.task_items(task["id"])
+                    evidence.append(f"item={item} 恢复：" + "；".join(changes))
+                    evidence.append("  " + self.task_summary(task, items))
+                    for line in self.item_evidence(items):
+                        evidence.append("  " + line)
+                    detail = self.get_detail(product_id)
             if detail.get("status") != original["status"]:
-                self.wait_active_tasks_finish(product_id, f"恢复状态 item={item}")
-                since = self.latest_task_id(product_id)
-                self.send_status(item, detail, original["status"])
-                task = self.wait_task(product_id, since, f"恢复状态 item={item}")
-                items = self.task_items(task["id"])
-                evidence.append(
-                    f"item={item} status {detail.get('status')} -> {original['status']} "
-                    + self.task_summary(task, items)
-                )
-                for line in self.item_evidence(items):
-                    evidence.append("  " + line)
-                detail = self.get_detail(product_id)
+                if conflict:
+                    self.send_status(item, detail, original["status"])
+                    evidence.append(
+                        f"item={item} 冲突态恢复 status {detail.get('status')} -> "
+                        f"{original['status']}（冲突任务 id={conflict.get('id')}，"
+                        "随后调用冲突处理 SYSTEM 推送）"
+                    )
+                    detail = self.get_detail(product_id)
+                else:
+                    self.wait_active_tasks_finish(product_id, f"恢复状态 item={item}")
+                    since = self.latest_task_id(product_id)
+                    self.send_status(item, detail, original["status"])
+                    task = self.wait_task(product_id, since, f"恢复状态 item={item}")
+                    items = self.task_items(task["id"])
+                    evidence.append(
+                        f"item={item} status {detail.get('status')} -> {original['status']} "
+                        + self.task_summary(task, items)
+                    )
+                    for line in self.item_evidence(items):
+                        evidence.append("  " + line)
+                    detail = self.get_detail(product_id)
+            if conflict:
+                self.resolve_restore_conflict(item, product_id, conflict, evidence)
             final = self.get_detail(product_id)
             problems = []
             if final.get("name") != original["name"]:
@@ -3042,7 +3161,8 @@ def _plan_step9(runner, items):
             "（属性名=值，按基线顺序发送）；原值快照已记录",
             "POST  /admin-api/product/products/<product-id of "
             f"{item}>/remote-refreshes 先读一次当前型号与 sku_id",
-            f"GET   /admin-api/product/products/<product-id of {item}> 读当前型号，定位 --sku-target",
+            f"GET   /admin-api/product/products/<product-id of {item}> 回查后读当前型号与最新 revision，"
+            "定位 --sku-target",
             f"PUT   /admin-api/product/products/<product-id of {item}>"
             " {name, images, price, skus: 全部现有型号去掉目标组合, expectedRevision}",
             f"WRITE item={item} op=PUT /admin-api/product/products/<id> 删除型号",

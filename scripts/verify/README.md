@@ -82,11 +82,11 @@ python3 scripts/verify/weidian_sync_verify.py \
 | 5 | 写 | 第 4 行 | 无型号商品改库存；有型号商品改第一个型号的价格与库存；核对源商品与副本的明细结果，副本 id 与 `--copy-of-no-sku` 比较。只给 `--item-no-sku` 时型号子步骤记「不适用（未提供有型号商品）」；只给 `--item-with-sku` 时无型号子步骤记「不适用（未提供无型号商品）」，只走型号分支。微店侧新增/删除型号由人工在微店后台操作；源商品型号 `skuId:attrIds` 从日志核对，副本侧没有证据 → 未确认 |
 | 6 | 只读 | 第 5～7 行 | 按店铺与商品 id 查 `crm_weidian_push_inbox`，列出 `seq/msg_type/change_type/status/result_reason/received_at`；断言「连续三次保存产生恰好 3 条编辑消息：done 恰好 1 条、其余 SUPERSEDED」与「写入时段没有新的 `trigger_type='WEIDIAN_CHANGE'` 任务」；证据不足 → 未确认。带 `--push-not-subscribed` 时固定未确认，不查收件箱 |
 | 7 | 只读 | 第 8 行 | 写调用（明细 `attempts`）、回查调用（刷新次数 + 已处理推送）、脚本自身管理端请求分开计数；估算口径写在证据里；扫任务明细与收件箱 `error_message` 里的 `10004/10005`，命中记为上限证据，没有就写「未确认」 |
-| 8 | 写 | 收尾 | 用第 1 步记录的原值恢复第 2/4/5 步改过的系统字段（name/images/price/category/rate/status/skus），并逐项校验；微店侧新增或删除的型号按当前结构保留，结构恢复需人工 |
+| 8 | 写 | 收尾 | 用第 1 步记录的原值恢复第 2/4/5 步改过的系统字段（name/images/price/category/rate/status/skus），并逐项校验；若商品处于冲突态，恢复系统侧原值后调用 `sync-conflict/resolutions {"decision":"SYSTEM"}` 把系统值推回微店并清除冲突（等待随后的 MANUAL 任务 completed）；任务未创建时快速失败；微店侧新增或删除的型号按当前结构保留，结构恢复需人工 |
 | 9 | 写 | 任务 180 补验 | `add-first`（默认）：经 `PUT /admin-api/product/products/{id}` 在有多级型号的 `--item-with-sku` 源商品上新增一个「现有属性值组合」的型号（价格取现有最低价、库存 0），等同步任务终态，再经 `remote-refreshes`（复用 `vdian.item.get` 日志通道）核对微店型号数 +1、属性/价格/库存与系统一致并记录新 `sku_id`。`delete-first`：先刷新取基线，删除 `--sku-target` 指定的现有型号，等任务终态并核对型号数 -1、目标组合不存在、其余型号一致，快照 `attrList` 保留且型号带属性名，记录旧 `sku_id` |
 | 10 | 写 | 任务 180 补验 | `add-first`：把第 9 步新增的型号经同一接口删掉，等同步任务终态，再经 `remote-refreshes` 核对型号数回到原值、原有型号属性/价格/库存一致；原有 `sku_id` 不变。`delete-first`：按第 9 步记录的基线属性顺序、价格、库存把该组合加回，等任务终态，核对型号数回到原值、其余型号 `sku_id` 不变，并记录新旧 `sku_id`（微店删后加回会分配新 id） |
 
-第 2、4、5、8、9、10 步是写操作：每次请求前打印 `WRITE item=<id> op=<...>`。写请求发出前先把这次写入标记为「已尝试」：超时或 5xx 也按可能已经落库处理，照样走第 8 步恢复。任何写步骤执行前都会先确保该商品的原值快照存在，缺则只读补记，读不到就拒绝写入。某步失败后停止，已尝试写入时自动执行第 8 步（无论 `--steps` 是否包含 8）。
+第 2、4、5、8、9、10 步是写操作：每次请求前打印 `WRITE item=<id> op=<...>`。写请求发出前先把这次写入标记为「已尝试」：超时或 5xx 也按可能已经落库处理，照样走第 8 步恢复。任何写步骤执行前都会先确保该商品的原值快照存在，缺则只读补记，读不到就拒绝写入。某步失败后停止，已尝试写入时自动执行第 8 步（无论 `--steps` 是否包含 8）。等待同步任务时若返回 `status=conflict`（或商品已处于冲突态），立即停止该商品后续编辑并以冲突任务 id 失败，不空等新任务。
 
 ### 安全约束
 
@@ -152,7 +152,7 @@ python3 scripts/verify/weidian_sync_verify.py \
 
 ## 源商品同步交付验收（发布开关配合，不含消息推送）
 
-交付验收在任务 165 脚本之外覆盖：有/无型号首次接入、删型号后无 `attrList` 状态（有基线继续同步；无基线首次导入报错可读且不假成功）、无型号 `stock.update` 真实调用、系统内价格/型号增删与多属性限制、至少两个经复制流程创建的有效副本及其属性 ID 映射和 `sku.add`/`sku.delete`、失败/部分失败重试/冲突（`SYSTEM`/`WEIDIAN`）/店铺停用/未授权分支、按后端 `Weidian API method=...` 日志逐方法统计调用量和收尾清理。
+交付验收在任务 165 脚本之外覆盖：有/无型号首次接入、删型号后无 `attrList` 状态（有基线继续同步；无基线首次导入报错可读且不假成功）、无型号 `stock.update` 真实调用、系统内价格/型号增删与多属性限制、至少两个经复制流程创建的有效副本及其属性 ID 映射和 `sku.add`/`sku.delete`、失败/部分失败重试（需外部已有 `partial_failed` 样本）/冲突（`SYSTEM`/`WEIDIAN`）/未授权分支、按后端 `Weidian API method=...` 日志逐方法统计调用量和收尾清理；脚本不改店铺状态。
 
 - 脚本：`weidian_delivery_verify.py`（复用 `weidian_sync_verify.py` 的 `psql`/HTTP/AES/同步状态 helper）。
 - 逐条验收清单、负责人授权与准备事项、运行命令、判定标准、清理清单见 [`weidian_delivery_acceptance.md`](weidian_delivery_acceptance.md)。
