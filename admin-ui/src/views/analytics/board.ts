@@ -25,7 +25,8 @@ export const creatorIncomeColumns = [
   "netSalesAmount",
   "commissionRate",
   "estimatedCommission",
-  "paidPrepay"
+  "paidPrepay",
+  "withdrawableAmount"
 ];
 export const columnsByBoard: Record<Board, string[]> = {
   "shop-performance": [
@@ -105,6 +106,7 @@ export const money = new Set([
   "settlement",
   "estimatedCommission",
   "paidPrepay",
+  "withdrawableAmount",
   "prepayExpense",
   "totalEstimatedCommission",
   "totalExpense"

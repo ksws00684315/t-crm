@@ -45,6 +45,8 @@ export interface DataColumn {
   fixed?: "left" | "right";
   /** Emphasizes the active sort column in rankings. */
   highlighted?: boolean;
+  /** Optional semantic column class applied to both header and body cells. */
+  className?: string;
 }
 
 const props = withDefaults(
@@ -705,7 +707,8 @@ function canMove(index: number, delta: -1 | 1): boolean {
           :class-name="
             [
               column.amount ? 'tcrm-amount' : '',
-              column.highlighted ? 'data-table__highlighted' : ''
+              column.highlighted ? 'data-table__highlighted' : '',
+              column.className ?? ''
             ]
               .filter(Boolean)
               .join(' ')

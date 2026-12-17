@@ -116,7 +116,8 @@ beforeEach(() => {
           commissionRate: "0.15",
           creatorMoney: {
             estimatedCommission: "1200.00",
-            paidPrepay: "200.00"
+            paidPrepay: "200.00",
+            withdrawableAmount: "456.78"
           }
         }
       ],
@@ -158,12 +159,8 @@ describe("finance admin pages", () => {
   it("renders the ranking metrics and payment breakdown on creator income", async () => {
     const wrapper = mount(IncomePage, { global });
     await flushPromises();
-    expect(
-      wrapper
-        .getComponent(DataTable)
-        .props("columns")
-        .map(column => column.key)
-    ).toEqual([
+    const columns = wrapper.getComponent(DataTable).props("columns");
+    expect(columns.map(column => column.key)).toEqual([
       "identity",
       "relationship",
       "ordersAndUnits",
@@ -173,12 +170,22 @@ describe("finance admin pages", () => {
       "commissionRate",
       "estimatedCommission",
       "paidPrepay",
+      "withdrawableAmount",
       "actions"
     ]);
+    const withdrawableColumn = columns.find(column => column.key === "withdrawableAmount");
+    expect(withdrawableColumn?.fixed).toBe("right");
+    expect(withdrawableColumn?.className).toBe("analytics-column--cumulative");
     const income = wrapper.get('[data-test="income-page"]');
     expect(income.text()).toContain("t1023_K001");
     expect(income.text()).toContain("creator_social");
     expect(income.text()).toContain("¥1,200.00");
+    expect(income.text()).toContain("¥456.78");
+    expect(wrapper.get('[data-test="withdrawable-header-badge"]').text()).toBe("累计余额");
+    expect(wrapper.get('[data-test="withdrawable-scope-note"]').text()).toContain("当前可提现");
+    expect(
+      wrapper.get('[data-test="withdrawable-header-badge"]').element.closest("button")
+    ).toBeNull();
     const card = wrapper.findAll(".analytics-cards article")[2]!;
     expect(card.text()).toContain("当期预估佣金");
     expect(card.text()).toContain("佣金 ¥1,250.00");
@@ -190,6 +197,38 @@ describe("finance admin pages", () => {
     expect(income.text()).toContain("¥200.00");
     expect(income.text()).toContain("15%");
     expect(wrapper.find('[data-test="income-ledger"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("masks withdrawableAmount as forbidden when commission permission is missing", async () => {
+    const base = await vi.mocked(analytics.queryAnalytics).getMockImplementation()?.(
+      "kol-ranking",
+      {} as never,
+      true
+    );
+    const resolved =
+      base ?? (await vi.mocked(analytics.queryAnalytics)("kol-ranking", {} as never, true));
+    vi.mocked(analytics.queryAnalytics).mockResolvedValueOnce({
+      ...resolved,
+      ranking: {
+        ...resolved.ranking,
+        items: [
+          {
+            ...resolved.ranking.items[0]!,
+            creatorMoney: null
+          }
+        ]
+      },
+      unavailable: [
+        { field: "commissionRate", reason: "COMMISSION_FORBIDDEN" },
+        { field: "estimatedCommission", reason: "COMMISSION_FORBIDDEN" },
+        { field: "withdrawableAmount", reason: "COMMISSION_FORBIDDEN" }
+      ]
+    });
+    const wrapper = mount(IncomePage, { global });
+    await flushPromises();
+    expect(wrapper.get('[data-test="income-page"]').text()).toContain("无权限");
+    expect(wrapper.get('[data-test="income-page"]').text()).not.toContain("¥456.78");
     wrapper.unmount();
   });
 

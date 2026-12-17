@@ -105,6 +105,12 @@ const enUS: MessageSchema = {
       ordersAndUnits: "Orders / Units",
       cohortRefundAmount: "Refund amount",
       paidPrepay: "Paid advances",
+      withdrawableAmount: "Withdrawable",
+      withdrawableBadge: "All-time",
+      withdrawableHint:
+        "Current account-level withdrawable balance in CNY (all-time total after withdrawals, in-flight requests, and advance offsets). Not affected by the period or shop filter.",
+      withdrawableScopeNote:
+        "Withdrawable is each creator's all-time balance and does not change with the period or shop filter",
       paidCommission: "Paid commission",
       periodCommission: "Period estimated commission",
       cumulativeExpense: "Cumulative spend",

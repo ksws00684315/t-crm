@@ -137,6 +137,8 @@ const columnWidths: Record<string, DataColumn["minWidth"]> = {
   linkCount: { "zh-CN": 132, "en-US": 168 },
   commissionRate: { "zh-CN": 120, "en-US": 172 },
   estimatedCommission: { "zh-CN": 108, "en-US": 202 },
+  paidPrepay: { "zh-CN": 108, "en-US": 136 },
+  withdrawableAmount: { "zh-CN": 132, "en-US": 148 },
   prepayExpense: { "zh-CN": 108, "en-US": 198 },
   totalEstimatedCommission: { "zh-CN": 126, "en-US": 240 },
   totalExpense: { "zh-CN": 108, "en-US": 140 },
@@ -166,12 +168,13 @@ const columns = computed<DataColumn[]>(() =>
     align: ["identity", "bestCreator"].includes(key) ? "left" : "center",
     interactive: key === "identity",
     fixed:
-      key === "bestCreator"
+      key === "bestCreator" || (income && key === "withdrawableAmount")
         ? "right"
         : (product || creator) && key === "identity"
           ? "left"
           : undefined,
     highlighted: product ? key === "netSalesAmount" : sortBy.value === key,
+    className: income && key === "withdrawableAmount" ? "analytics-column--cumulative" : undefined,
     minWidth:
       product && key === "kolCount"
         ? { "zh-CN": 208, "en-US": 214 }
@@ -185,12 +188,18 @@ const customHeaders = computed(() =>
     .filter(key => !shop || !["identity", "channelStatus"].includes(key))
     .map(key => ({
       key,
+      badge:
+        income && key === "withdrawableAmount"
+          ? t("analytics.income.withdrawableBadge")
+          : undefined,
       help:
         income && key === "estimatedCommission"
           ? t("analytics.income.estimatedHint")
-          : te(`analytics.${board}.definitions.${key}`)
-            ? t(`analytics.${board}.definitions.${key}`)
-            : undefined
+          : income && key === "withdrawableAmount"
+            ? t("analytics.income.withdrawableHint")
+            : te(`analytics.${board}.definitions.${key}`)
+              ? t(`analytics.${board}.definitions.${key}`)
+              : undefined
     }))
 );
 const cellKeys = columnKeys.filter(
@@ -271,7 +280,14 @@ const settlementTerms = computed(() => {
 function label(key: string): string {
   if (
     income &&
-    ["identity", "relationship", "ordersAndUnits", "paidPrepay", "cohortRefundAmount"].includes(key)
+    [
+      "identity",
+      "relationship",
+      "ordersAndUnits",
+      "paidPrepay",
+      "withdrawableAmount",
+      "cohortRefundAmount"
+    ].includes(key)
   ) {
     return t(`analytics.income.${key}`);
   }
@@ -1083,7 +1099,7 @@ onUnmounted(stop);
     <DataTable
       class="analytics-ranking"
       scroll-with-page
-      :table-id="income ? 'creator-income-v2' : `analytics-${board}${shop ? '' : '-v2'}`"
+      :table-id="income ? 'creator-income-v3' : `analytics-${board}${shop ? '' : '-v2'}`"
       :columns="columns"
       :rows="rows"
       :row-key="shop ? 'shopId' : 'id'"
@@ -1117,8 +1133,15 @@ onUnmounted(stop);
             )
           }}
         </el-tag>
+        <span
+          v-if="income && result && !applied.cumulative"
+          class="analytics-scope-note"
+          data-test="withdrawable-scope-note"
+        >
+          {{ t("analytics.income.withdrawableScopeNote") }}
+        </span>
       </template>
-      <template v-for="{ key, help } in customHeaders" :key="key" #[`header-${key}`]>
+      <template v-for="{ key, help, badge } in customHeaders" :key="key" #[`header-${key}`]>
         <div
           class="sort-controls"
           :class="{ 'sort-controls--left': key === 'identity' || key === 'bestCreator' }"
@@ -1146,17 +1169,31 @@ onUnmounted(stop);
                   : undefined
               "
               class="analytics-column-heading"
-              :class="{ selected: !product && displayedSort.sortBy === key }"
+              :class="{
+                selected: !product && displayedSort.sortBy === key,
+                'analytics-column-heading--stacked': !!badge
+              }"
               @click="sortable.has(key) && sort(key)"
             >
-              {{ label(key) }}
-              <span v-if="sortable.has(key)" aria-hidden="true">{{
-                displayedSort.sortBy === key
-                  ? displayedSort.sortDirection === "asc"
-                    ? "↑"
-                    : "↓"
-                  : "↕"
-              }}</span>
+              <span>
+                {{ label(key) }}
+                <span v-if="sortable.has(key)" aria-hidden="true">{{
+                  displayedSort.sortBy === key
+                    ? displayedSort.sortDirection === "asc"
+                      ? "↑"
+                      : "↓"
+                    : "↕"
+                }}</span>
+              </span>
+              <el-tag
+                v-if="badge"
+                size="small"
+                type="warning"
+                class="analytics-column-badge"
+                data-test="withdrawable-header-badge"
+              >
+                {{ badge }}
+              </el-tag>
             </component>
           </el-tooltip>
         </div>
@@ -1247,6 +1284,16 @@ onUnmounted(stop);
             class="analytics-number"
             :class="{
               'analytics-number--net': key === 'netSalesAmount',
+              'analytics-number--cumulative':
+                key === 'withdrawableAmount' &&
+                !isCommissionForbidden(key) &&
+                valueOf(row, key) != null &&
+                Number(valueOf(row, key)) > 0,
+              'analytics-number--cumulative-zero':
+                key === 'withdrawableAmount' &&
+                !isCommissionForbidden(key) &&
+                valueOf(row, key) != null &&
+                Number(valueOf(row, key)) === 0,
               'analytics-number--loss':
                 ((key === 'completedRefundAmount' || (!income && key === 'cohortRefundAmount')) &&
                   Number(valueOf(row, key)) > 0) ||
@@ -1486,6 +1533,13 @@ onUnmounted(stop);
   color: var(--tcrm-color-table-text);
   font-weight: 600;
 }
+.analytics-number--cumulative {
+  color: var(--tcrm-color-table-text);
+  font-weight: 600;
+}
+.analytics-number--cumulative-zero {
+  color: var(--tcrm-color-table-secondary);
+}
 .analytics-number--loss {
   color: var(--tcrm-color-danger);
 }
@@ -1498,11 +1552,19 @@ onUnmounted(stop);
 .analytics-ranking.is-page-scroll :deep(> .data-table__body) {
   flex: 0 0 auto;
 }
-.analytics-ranking :deep(.el-table__body td.el-table__cell:not(.data-table__highlighted)) {
+.analytics-ranking
+  :deep(
+    .el-table__body
+      td.el-table__cell:not(.data-table__highlighted):not(.analytics-column--cumulative)
+  ) {
   background-color: var(--tcrm-color-card);
 }
 .analytics-ranking
-  :deep(.el-table__body tr:hover > td.el-table__cell:not(.data-table__highlighted)) {
+  :deep(
+    .el-table__body
+      tr:hover
+      > td.el-table__cell:not(.data-table__highlighted):not(.analytics-column--cumulative)
+  ) {
   background-color: var(--tcrm-color-muted);
 }
 .analytics-ranking :deep(.el-table__header th .cell) {
@@ -1511,6 +1573,49 @@ onUnmounted(stop);
 .analytics-ranking :deep(.el-table__header th.data-table__highlighted),
 .analytics-ranking :deep(.el-table__body td.data-table__highlighted) {
   background: var(--tcrm-color-option-selected-bg);
+}
+.analytics-ranking :deep(.el-table__header th.analytics-column--cumulative) {
+  background: color-mix(in srgb, var(--el-color-warning) 12%, var(--tcrm-color-card));
+  border-inline-start: 2px solid
+    color-mix(in srgb, var(--el-color-warning) 55%, var(--tcrm-color-border));
+}
+.analytics-ranking :deep(.el-table__body td.analytics-column--cumulative) {
+  background-color: color-mix(in srgb, var(--el-color-warning) 5%, var(--tcrm-color-card));
+  border-inline-start: 2px solid
+    color-mix(in srgb, var(--el-color-warning) 45%, var(--tcrm-color-border));
+}
+.analytics-ranking :deep(.el-table__body tr:hover > td.analytics-column--cumulative) {
+  background-color: color-mix(in srgb, var(--el-color-warning) 10%, var(--tcrm-color-card));
+}
+.analytics-scope-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tcrm-space-1);
+  color: var(--tcrm-color-text-secondary);
+  font-size: var(--tcrm-font-size-help);
+  line-height: var(--tcrm-line-height-help);
+}
+.analytics-scope-note::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 8px;
+  background: var(--el-color-warning);
+}
+.analytics-column-heading--stacked {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.25;
+  cursor: help;
+}
+.analytics-column-badge {
+  height: auto;
+  padding: 0 5px;
+  font-size: var(--tcrm-font-size-help);
+  line-height: 1.4;
 }
 .analytics-ranking :deep(.data-table__toolbar) {
   justify-content: flex-start;

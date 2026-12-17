@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { adjacentPeriod, dates, monthRange, periodRange, validDates } from "./board";
+import {
+  adjacentPeriod,
+  columnsByBoard,
+  creatorIncomeColumns,
+  dates,
+  money,
+  monthRange,
+  periodRange,
+  sortable,
+  validDates
+} from "./board";
 
 describe("analytics date ranges", () => {
   it("uses the Beijing calendar across the UTC month boundary", () => {
@@ -44,5 +54,12 @@ describe("analytics date ranges", () => {
     expect(validDates(dates(91, instant))).toBe(false);
     expect(validDates({ startDate: "2026-11-02", endDate: "2026-11-01" })).toBe(false);
     expect(validDates({ startDate: "", endDate: "2026-11-01" })).toBe(false);
+  });
+
+  it("places withdrawableAmount only on creator income as an unsortable money column", () => {
+    expect(creatorIncomeColumns).toContain("withdrawableAmount");
+    expect(columnsByBoard["kol-ranking"]).not.toContain("withdrawableAmount");
+    expect(money.has("withdrawableAmount")).toBe(true);
+    expect(sortable.has("withdrawableAmount")).toBe(false);
   });
 });
