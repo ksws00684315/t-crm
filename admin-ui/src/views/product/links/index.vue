@@ -113,18 +113,18 @@ const columns = computed<DataColumn[]>(() => [
   {
     key: "description",
     label: t("productLinks.description"),
-    minWidth: 275,
+    minWidth: 225,
     align: "left",
     interactive: true,
     tooltip: false
   },
-  { key: "price", label: t("productLinks.price"), minWidth: 95, amount: true, align: "right" },
-  { key: "sales", label: t("productLinks.sales"), minWidth: 85 },
-  { key: "stock", label: t("productLinks.stock"), minWidth: 85 },
+  { key: "price", label: t("productLinks.price"), minWidth: 85, amount: true, align: "right" },
+  { key: "sales", label: t("productLinks.sales"), minWidth: 65 },
+  { key: "stock", label: t("productLinks.stock"), minWidth: 72 },
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
-  { key: "status", label: t("common.status"), minWidth: 85 },
-  { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 125 },
-  { key: "actions", label: t("common.actions"), minWidth: 252 }
+  { key: "status", label: t("common.status"), minWidth: 72 },
+  { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 138 },
+  { key: "actions", label: t("common.actions"), minWidth: 212 }
 ]);
 
 const filterCount = computed(
