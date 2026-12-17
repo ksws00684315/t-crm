@@ -896,6 +896,20 @@ const enUS: MessageSchema = {
       "Check the update log for Weidian sync results. Model images, sale switches and model type changes are preview only.",
     incomplete:
       "Model or stock information is incomplete. Check the Weidian item and refresh before editing.",
+    syncStatus: "Sync status",
+    syncFailed: "Sync failed",
+    syncFailedNoReason:
+      "Sync failed without a specific reason from Weidian. Please try again later.",
+    syncFailedNoTask: "No sync task created (sync failed; see the reason above)",
+    sourceSyncStates: {
+      untracked: "Not synced",
+      synced: "Synced",
+      pending: "Pending",
+      syncing: "Syncing",
+      partialFailed: "Partially failed",
+      failed: "Sync failed",
+      conflict: "Conflict pending"
+    },
     detailFailed: "Could not load source link details",
     retry: "Retry",
     syncBaseline: "Sync baseline",
@@ -1184,7 +1198,8 @@ const enUS: MessageSchema = {
     PRODUCT_CODE_IMMUTABLE: "The product code cannot be changed after it is created.",
     PRODUCT_IS_EXCLUSIVE_ITEM: "This Weidian item ID is an exclusive item and cannot be a product.",
     PRODUCT_REMOTE_NOT_FOUND: "This product was not found in Weidian. Check its Weidian item ID.",
-    PRODUCT_REMOTE_NOT_LOADED: "Refresh this product from Weidian before editing or syncing it.",
+    PRODUCT_REMOTE_NOT_LOADED:
+      "This product has no usable Weidian sync baseline yet. Pull updates from Weidian first; if Weidian does not return the model attribute definitions (attrList), add or re-save a model in Weidian, then pull again.",
     PRODUCT_REVISION_CONFLICT: "This product was changed elsewhere. Reload before saving.",
     PRODUCT_SYNC_RUNNING: "This product is already syncing. Try again later.",
     PRODUCT_SYNC_NOT_IN_CONFLICT: "This product has no sync conflict waiting for a decision.",

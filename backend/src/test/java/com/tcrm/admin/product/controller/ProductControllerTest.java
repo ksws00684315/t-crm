@@ -113,6 +113,93 @@ class ProductControllerTest {
   }
 
   @Test
+  void shouldReturnFailureStatusAndReason_whenRefreshReadsIncompleteModels() throws Exception {
+    String reason = "微店当前未返回商品属性定义（attrList），无法读取型号属性。";
+    ProductDTO failed =
+        new ProductDTO(
+            1L,
+            "P000001",
+            2L,
+            "店",
+            "100",
+            "2001",
+            "鞋",
+            "类",
+            "https://a.com/x.png",
+            List.of("https://a.com/x.png"),
+            new BigDecimal("12.50"),
+            "CNY",
+            new BigDecimal("0.1550"),
+            1,
+            null,
+            3L,
+            false,
+            "FAILED",
+            0,
+            0,
+            null,
+            null,
+            reason,
+            List.of(),
+            Instant.parse("2026-01-01T00:00:00Z"),
+            Instant.parse("2026-01-01T00:00:00Z"),
+            0L,
+            24,
+            120L);
+    when(sync.refresh(1L)).thenReturn(failed);
+    mvc.perform(
+            post(BASE + "/1/remote-refreshes")
+                .header(
+                    AdminMvcSupport.TOKEN_HEADER,
+                    AdminMvcSupport.actAs(
+                        current, 1L, Role.STAFF, DataScope.OWN, java.util.Set.of("product:edit"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.syncStatus").value("FAILED"))
+        .andExpect(jsonPath("$.data.remoteLoaded").value(false))
+        .andExpect(jsonPath("$.data.lastError").value(reason));
+  }
+
+  @Test
+  void shouldExposeSyncFailureReasonInTheList() throws Exception {
+    ProductDTO failed =
+        new ProductDTO(
+            1L,
+            "P000001",
+            2L,
+            "店",
+            "100",
+            "2001",
+            "鞋",
+            "类",
+            "https://a.com/x.png",
+            List.of("https://a.com/x.png"),
+            new BigDecimal("12.50"),
+            "CNY",
+            new BigDecimal("0.1550"),
+            1,
+            null,
+            3L,
+            false,
+            "FAILED",
+            0,
+            0,
+            null,
+            null,
+            "微店当前未返回商品属性定义（attrList）",
+            List.of(),
+            Instant.parse("2026-01-01T00:00:00Z"),
+            Instant.parse("2026-01-01T00:00:00Z"),
+            0L,
+            24,
+            120L);
+    when(products.page(any())).thenReturn(new PageResult<>(List.of(failed), 1, 1, 20));
+    mvc.perform(get(BASE).header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[0].syncStatus").value("FAILED"))
+        .andExpect(jsonPath("$.data.items[0].lastError").value("微店当前未返回商品属性定义（attrList）"));
+  }
+
+  @Test
   void shouldRefresh_whenStaffOwnHasProductEdit() throws Exception {
     when(sync.refresh(1L)).thenReturn(sample());
     mvc.perform(

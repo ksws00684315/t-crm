@@ -189,6 +189,105 @@ class ProductSyncIT {
   }
 
   @Test
+  void shouldTreatAResponseWithoutSkusFieldAsNoModelComplete() throws Exception {
+    long shopId = createShop("t1217_无型号店");
+    authorize(shopId);
+    long productId = insertProduct(shopId, "948001", "t1217_旧名称", "https://img.test/old.jpg");
+    WEIDIAN.simpleItem("948001", SHOP_WEIDIAN_ID, "t1217_无型号新名", "20.00", 7, true);
+
+    JsonNode data = refresh(productId);
+
+    assertThat(data.path("name").asText()).isEqualTo("t1217_无型号新名");
+    assertThat(data.path("syncStatus").asText()).isEqualTo("SYNCED");
+    assertThat(data.path("remoteLoaded").asBoolean()).isTrue();
+    assertThat(data.path("lastError").isNull()).isTrue();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'skusAbsent' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("true");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id = ?",
+                Integer.class,
+                productId))
+        .isZero();
+  }
+
+  @Test
+  void shouldMarkFirstAccessMissingAttrListFailed_andBlockEveryWriteEntry() throws Exception {
+    long shopId = createShop("t1217_缺属性店");
+    authorize(shopId);
+    long productId = insertProduct(shopId, "948002", "t1217_缺属性", "https://img.test/old.jpg");
+    ObjectNode item = WEIDIAN.simpleItem("948002", SHOP_WEIDIAN_ID, "t1217_缺属性", "20.00", 0, true);
+    var skus = item.putArray("skus");
+    for (int index = 0; index < 24; index++) {
+      skus.addObject()
+          .put("id", Integer.toString(8001 + index))
+          .put("attr_ids", Integer.toString(7001 + index))
+          .put("price", "20.00")
+          .put("stock", 5);
+    }
+
+    JsonNode data = refresh(productId);
+
+    assertThat(data.path("syncStatus").asText()).isEqualTo("FAILED");
+    assertThat(data.path("remoteLoaded").asBoolean()).isFalse();
+    assertThat(data.path("lastError").asText())
+        .contains("attrList", "重新保存型号")
+        .doesNotContainIgnoringCase("token")
+        .doesNotContainIgnoringCase("secret");
+    assertThat(data.path("lastError").asText().length()).isLessThanOrEqualTo(500);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'incompleteModels' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("true");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'readCount' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("24");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT remote_snapshot->>'readStock' FROM crm_product_sync_state"
+                    + " WHERE product_id = ?",
+                String.class,
+                productId))
+        .isEqualTo("120");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_product_sync_task WHERE product_id = ?",
+                Integer.class,
+                productId))
+        .isZero();
+    assertThat(WEIDIAN.count("vdian.item.update")).isZero();
+
+    editRequest(productId, 1, "t1217_改动", List.of("https://img.test/old.jpg"), "20.00", 1, null)
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_REMOTE_NOT_LOADED"));
+    mvc.perform(
+            put(BASE + "/" + productId + "/status")
+                .header(TOKEN, adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":0}"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_REMOTE_NOT_LOADED"));
+    mvc.perform(
+            post("/admin-api/product/products/" + productId + "/syncs").header(TOKEN, adminToken))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_REMOTE_NOT_LOADED"));
+    assertThat(WEIDIAN.count("vdian.item.update")).isZero();
+    assertThat(WEIDIAN.count("vdian.item.stock.update")).isZero();
+  }
+
+  @Test
   void shouldKeepTheImageList_whenOnlySystemFieldsChange() throws Exception {
     long shopId = createShop("t168_图片店", SHOP_WEIDIAN_ID);
     authorize(shopId, SHOP_WEIDIAN_ID);

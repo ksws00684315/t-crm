@@ -427,6 +427,102 @@ class ProductSyncWorkerTest {
     worker.processTask(TASK_ID, Set.of(TENANT_ID));
     verify(weidian, never()).update(any(), any());
     verify(weidian, never()).deleteSku(anyLong(), anyString(), anyLong());
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(
+                                    text ->
+                                        assertThat((String) text)
+                                            .contains(ProductSyncWorker.ATTRIBUTE_READ_ANOMALY))));
+  }
+
+  @Test
+  void blocksCopyWriteWhenAttributeNamesAreMissing() {
+    when(tasks.selectById(TASK_ID)).thenReturn(task(false));
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    RemoteSku unresolved =
+        new RemoteSku(8001L, List.of(101L), List.of(), new BigDecimal("20.00"), 3);
+    when(weidian.probe(eq(4L), eq("7001")))
+        .thenReturn(Optional.of(remoteWithSkus(4L, "7001", List.of(unresolved))));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(copyItem("pending", null)))
+        .thenReturn(List.of(copyItem("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, never()).update(any(), any());
+    verify(weidian, never()).updateWithDetail(any(), any(), any());
+    verify(weidian, never()).addSku(any(), any());
+    verify(weidian, never()).deleteSku(anyLong(), anyString(), anyLong());
+    assertThat(itemUpdateValues())
+        .anySatisfy(
+            values ->
+                assertThat(values)
+                    .contains(ProductSyncTasks.ITEM_FAILED)
+                    .anySatisfy(
+                        value ->
+                            assertThat(value)
+                                .isInstanceOf(String.class)
+                                .satisfies(
+                                    text ->
+                                        assertThat((String) text)
+                                            .contains(ProductSyncWorker.ATTRIBUTE_READ_ANOMALY))));
+  }
+
+  @Test
+  void shouldEvictTheOldestAttrList_andKeepItemsIsolated() {
+    String attrA =
+        "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":101,\"attrValue\":\"红色\"}]}]";
+    String attrB =
+        "[{\"attrTitle\":\"颜色\",\"attrValues\":[{\"attrId\":102,\"attrValue\":\"蓝色\"}]}]";
+    RemoteItem first = remoteWithAttrList(3L, "9001", attrA);
+    RemoteItem otherShop = remoteWithAttrList(4L, "9001", attrB);
+    RemoteItem second = remoteWithAttrList(3L, "9002", attrA);
+    RemoteItem third = remoteWithAttrList(3L, "9003", attrB);
+    when(weidian.probe(3L, "9001")).thenReturn(Optional.of(first));
+    when(weidian.probe(3L, "9001", attrA)).thenReturn(Optional.of(first));
+    when(weidian.probe(4L, "9001")).thenReturn(Optional.of(otherShop));
+    when(weidian.probe(4L, "9001", attrA)).thenReturn(Optional.of(otherShop));
+    when(weidian.probe(3L, "9002")).thenReturn(Optional.of(second));
+    when(weidian.probe(3L, "9003")).thenReturn(Optional.of(third));
+    ProductSyncWorker limited =
+        new ProductSyncWorker(
+            tasks,
+            items,
+            states,
+            products,
+            skus,
+            kolItems,
+            book,
+            shops,
+            copies,
+            weidian,
+            tenants,
+            tx,
+            Duration.ofMinutes(5),
+            new DirectExecutor(),
+            true,
+            2);
+
+    limited.read(3L, "9001", null);
+    limited.read(3L, "9001", null);
+    limited.read(4L, "9001", null);
+    limited.read(3L, "9002", null);
+    limited.read(3L, "9003", null);
+    limited.read(3L, "9001", null);
+
+    verify(weidian).probe(3L, "9001", attrA);
+    verify(weidian, times(2)).probe(3L, "9001");
+    verify(weidian).probe(4L, "9001");
+    verify(weidian, never()).probe(4L, "9001", attrA);
+    verify(weidian).probe(3L, "9002");
+    verify(weidian).probe(3L, "9003");
   }
 
   @Test
@@ -1163,6 +1259,21 @@ class ProductSyncWorkerTest {
             + skusJson
             + "}");
     return state;
+  }
+
+  private static RemoteItem remoteWithAttrList(long shopId, String itemId, String attrList) {
+    return new RemoteItem(
+        shopId,
+        itemId,
+        "t1217_属性商品",
+        new BigDecimal("20.00"),
+        List.of("https://img.test/a.jpg"),
+        true,
+        null,
+        List.of(),
+        true,
+        null,
+        attrList);
   }
 
   private static RemoteItem remoteWithSkus(long shopId, String itemId, List<RemoteSku> skus) {

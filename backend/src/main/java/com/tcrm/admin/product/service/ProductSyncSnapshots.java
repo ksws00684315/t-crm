@@ -29,6 +29,10 @@ final class ProductSyncSnapshots {
   static final String STOCK = "stock";
   static final String STATUS = "status";
   static final String SKUS = "skus";
+
+  /** Marks a read whose response had no {@code skus} field at all. */
+  static final String SKUS_ABSENT = "skusAbsent";
+
   static final String ATTR_LIST = "attrList";
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -190,7 +194,17 @@ final class ProductSyncSnapshots {
       snapshot.put(STATUS, status);
     }
     List<SkuSnapshot> skus = skuSnapshots(remote.skus(), existing);
-    if (remote.skus() != null) {
+    if (remote.skus() == null) {
+      if (!existing.isEmpty()) {
+        // The product already has models, so a response without the skus field lost its model
+        // list; keep the previous protection instead of treating it as a model-less product.
+        snapshot.put("incompleteModels", true);
+      } else {
+        // A response without the skus field is a product without models. Store the marker so a
+        // later check does not mistake it for an older failed snapshot that lost its model list.
+        snapshot.put(SKUS_ABSENT, true);
+      }
+    } else {
       boolean incomplete = !complete(remote.skus());
       snapshot.put("incompleteModels", incomplete);
       if (incomplete) {
@@ -224,6 +238,9 @@ final class ProductSyncSnapshots {
       return false;
     }
     JsonNode node = JSON.readTree(snapshot);
+    if (node.path(SKUS_ABSENT).asBoolean(false)) {
+      return false;
+    }
     if (node.has("incompleteModels")) {
       return node.path("incompleteModels").asBoolean();
     }

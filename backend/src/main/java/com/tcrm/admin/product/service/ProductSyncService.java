@@ -413,6 +413,7 @@ public class ProductSyncService {
       throw new BusinessException(ErrorCode.PRODUCT_SYNC_NOT_IN_CONFLICT);
     }
     if ("SYSTEM".equals(decision)) {
+      requireBaseline(current);
       resolveWithSystem(product, current);
       return;
     }
@@ -624,7 +625,7 @@ public class ProductSyncService {
             : settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
     state.setCopyFailed(0);
     state.setCopyTotal(copies);
-    state.setLastError(incomplete ? ProductSyncWorker.ATTRIBUTE_READ_ANOMALY : null);
+    state.setLastError(incomplete ? WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY : null);
     if (settled && !incomplete) {
       state.setLastSyncedAt(now);
     }
@@ -1097,10 +1098,12 @@ public class ProductSyncService {
   }
 
   private void requireBaseline(ProductSyncStateDO state) {
-    if (state == null
-        || state.getRemoteSnapshot() == null
-        || ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())) {
+    if (state == null || state.getRemoteSnapshot() == null) {
       throw new BusinessException(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
+    }
+    if (ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())) {
+      throw new BusinessException(
+          ErrorCode.PRODUCT_REMOTE_NOT_LOADED, WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY, null);
     }
   }
 

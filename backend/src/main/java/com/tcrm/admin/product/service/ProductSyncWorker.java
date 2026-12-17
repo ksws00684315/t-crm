@@ -86,9 +86,12 @@ public class ProductSyncWorker implements ApplicationRunner {
   static final String SOURCE_FAILED = "源商品同步失败，未处理";
   static final String UNKNOWN_FAILURE = "同步失败，请稍后重试";
   static final String SKU_STRUCTURE_UNSUPPORTED = "型号结构不一致，需要人工处理";
-  static final String ATTRIBUTE_READ_ANOMALY = "微店商品属性读取异常，请稍后重试";
+  static final String ATTRIBUTE_READ_ANOMALY = WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY;
   private static final String UNMATCHED_MODEL = "无法对应的型号";
   private static final Duration ATTRIBUTE_REREAD_DELAY = Duration.ofSeconds(2);
+
+  /** Upper bound of the per-item attrList cache used by copies; oldest entries are evicted. */
+  static final int KNOWN_ATTR_LIST_LIMIT = 512;
 
   private final ProductSyncTaskMapper tasks;
   private final ProductSyncTaskItemMapper items;
@@ -107,7 +110,7 @@ public class ProductSyncWorker implements ApplicationRunner {
   private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
   /** Last attrList seen per target item; the source product also stores it in its baseline. */
-  private final Map<String, String> knownAttrLists = new ConcurrentHashMap<>();
+  private final BoundedAttrListCache knownAttrLists;
 
   /** Background execution switch, initialized from {@code crm.product-sync.enabled}. */
   private final AtomicBoolean scheduled;
@@ -172,6 +175,43 @@ public class ProductSyncWorker implements ApplicationRunner {
       Duration claimLease,
       ExecutorService executor,
       boolean enabled) {
+    this(
+        tasks,
+        items,
+        states,
+        products,
+        skus,
+        kolItems,
+        book,
+        shops,
+        copies,
+        weidian,
+        tenants,
+        tx,
+        claimLease,
+        executor,
+        enabled,
+        KNOWN_ATTR_LIST_LIMIT);
+  }
+
+  /** Test constructor with an explicit attrList cache bound. */
+  ProductSyncWorker(
+      ProductSyncTaskMapper tasks,
+      ProductSyncTaskItemMapper items,
+      ProductSyncStateMapper states,
+      ProductMapper products,
+      ProductSkuMapper skus,
+      KolItemMapper kolItems,
+      ProductSyncTasks book,
+      ShopService shops,
+      WeidianItemCopyApi copies,
+      WeidianItemSyncApi weidian,
+      EnabledTenantApi tenants,
+      TransactionTemplate tx,
+      Duration claimLease,
+      ExecutorService executor,
+      boolean enabled,
+      int knownAttrListLimit) {
     this.tasks = tasks;
     this.items = items;
     this.states = states;
@@ -186,6 +226,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     this.tx = tx;
     this.claimLease = claimLease;
     this.executor = executor;
+    this.knownAttrLists = new BoundedAttrListCache(knownAttrListLimit);
     this.scheduled = new AtomicBoolean(enabled);
   }
 
@@ -407,11 +448,11 @@ public class ProductSyncWorker implements ApplicationRunner {
    * stock call.
    */
   private String pushSource(ProductDO product, RemoteItem remote, List<ProductSkuDO> rows) {
-    if (remote.skus() != null && rows.isEmpty() && !remote.skus().isEmpty()) {
-      throw new IllegalStateException("本地缺少型号映射，请从微店更新商品并核对型号后再同步");
-    }
     if (remote.skus() != null && !ProductSyncSnapshots.complete(remote.skus())) {
       throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
+    }
+    if (remote.skus() != null && rows.isEmpty() && !remote.skus().isEmpty()) {
+      throw new IllegalStateException("本地缺少型号映射，请从微店更新商品并核对型号后再同步");
     }
     SkuPlan plan = skuPlan(rows, remote.skus());
     weidian.update(remote, values(product, rows, plan.values()));
@@ -506,6 +547,7 @@ public class ProductSyncWorker implements ApplicationRunner {
    */
   private String pushCopy(ProductDO product, RemoteItem remote, List<DetailContent> detail) {
     List<ProductSkuDO> rows = skuRows(product.getId());
+    requireWritableModels(remote);
     // A read without a model list is not "the copy has no models": reconcile nothing (task 168).
     SkuPlan plan = skuPlan(rows, remote.skus());
     ItemValues values = values(product, rows, plan.values());
@@ -536,6 +578,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     if (!detailNeedsWrite(remote, detail)) {
       return;
     }
+    requireWritableModels(remote);
     if (remote.onSale() == null) {
       throw new IllegalStateException("Copy sale status could not be read");
     }
@@ -547,6 +590,20 @@ public class ProductSyncWorker implements ApplicationRunner {
 
   private boolean detailNeedsWrite(RemoteItem remote, List<DetailContent> detail) {
     return detail != null && !detail.equals(weidian.readDetail(remote).orElse(null));
+  }
+
+  /**
+   * A read whose model list cannot be keyed or lacks price/stock must not reach a write: the update
+   * carries the full current model list, and Weidian rejects it with 200053 when its attribute
+   * definitions cannot be resolved.
+   */
+  private static void requireWritableModels(RemoteItem remote) {
+    List<RemoteSku> skus = remote.skus();
+    if (skus != null
+        && !skus.isEmpty()
+        && skus.stream().noneMatch(ProductSyncSnapshots::storable)) {
+      throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
+    }
   }
 
   private ItemValues values(ProductDO product, List<ProductSkuDO> rows, List<SkuValue> skus) {
@@ -702,7 +759,7 @@ public class ProductSyncWorker implements ApplicationRunner {
    * (source product); a copy has no stored baseline, so its last attrList seen by this process is
    * used instead. The response's own attrList always wins and refreshes that cache (ADR-041 §6).
    */
-  private RemoteItem read(long shopId, String weidianItemId, String knownAttrListJson) {
+  RemoteItem read(long shopId, String weidianItemId, String knownAttrListJson) {
     String cacheKey = shopId + "/" + weidianItemId;
     String known = knownAttrListJson != null ? knownAttrListJson : knownAttrLists.get(cacheKey);
     var probed =
@@ -717,6 +774,34 @@ public class ProductSyncWorker implements ApplicationRunner {
       knownAttrLists.put(cacheKey, remote.attrListJson());
     }
     return remote;
+  }
+
+  /** Bounded LRU cache keyed by shop and item id, so one item never borrows another's list. */
+  static final class BoundedAttrListCache {
+    private final LinkedHashMap<String, String> entries;
+
+    BoundedAttrListCache(int limit) {
+      int max = Math.max(1, limit);
+      this.entries =
+          new LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+              return size() > max;
+            }
+          };
+    }
+
+    synchronized String get(String key) {
+      return entries.get(key);
+    }
+
+    synchronized void put(String key, String value) {
+      entries.put(key, value);
+    }
+
+    synchronized int size() {
+      return entries.size();
+    }
   }
 
   private void requireShop(long shopId, String disabled, String unauthorized) {

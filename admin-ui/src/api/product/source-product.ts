@@ -19,6 +19,8 @@ export interface SourceProduct {
   stock?: number | string | null;
   salesQuantity?: string | null;
   updateTime: string | null;
+  syncStatus?: string | null;
+  lastError?: string | null;
 }
 
 export interface SourceProductDetail extends SourceProduct {

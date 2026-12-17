@@ -21,6 +21,14 @@ import java.util.Optional;
  */
 public interface WeidianItemSyncApi {
   /**
+   * Operator-facing reason when a read cannot resolve the model attributes (attrList or the SKU
+   * attribute ids). Covers the first-access case without a stored baseline and every write that
+   * would otherwise carry the model list without usable attribute definitions.
+   */
+  String ATTRIBUTE_READ_ANOMALY =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」；也可稍后重试。";
+
+  /**
    * Calls {@code vdian.item.get} 1.1 once and returns the item's synchronised fields.
    *
    * <p>Empty when Weidian explicitly reports that the item does not exist or does not belong to the

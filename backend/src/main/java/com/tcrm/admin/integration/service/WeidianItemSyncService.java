@@ -170,6 +170,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   @Override
   public void updateWithDetail(RemoteItem current, ItemValues values, List<DetailContent> detail) {
     requireOwned(current);
+    requireEchoableSkuList(rawOf(current));
     var blocks =
         detail.stream()
             .map(
@@ -205,6 +206,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     requireOwned(current);
     JsonNode raw = rawOf(current);
     List<UpdateItemSku> skus = updateSkus(raw, values.skus());
+    requireEchoableSkuList(raw);
     weidian.updateItem(
         current.shopId(),
         new UpdateItemRequest(
@@ -485,6 +487,23 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
       if (!attrListIds.contains(id)) {
         throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, SKU_ATTRIBUTES_UNKNOWN, null);
       }
+    }
+  }
+
+  /**
+   * The update echoes the full current SKU list, so Weidian needs a usable attrList whenever any
+   * model is echoed. Without one Weidian rejects the update with 200053; refuse before any write
+   * request instead. Individual unmatchable models stay recorded in the detail remark, the same
+   * rule as task 170.
+   */
+  private static void requireEchoableSkuList(JsonNode raw) {
+    List<ParsedSku> current = skuDetails(raw);
+    if (current.isEmpty()) {
+      return;
+    }
+    if (!hasAttrList(raw) || knownAttributeIds(raw).isEmpty()) {
+      throw new BusinessException(
+          ErrorCode.WEIDIAN_API_FAILED, WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY, null);
     }
   }
 

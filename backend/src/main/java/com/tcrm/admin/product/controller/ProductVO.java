@@ -34,7 +34,8 @@ public record ProductVO(
     String syncStatus,
     Integer copyTotal,
     Integer copyFailed,
-    Instant lastSyncedAt) {
+    Instant lastSyncedAt,
+    String lastError) {
   static ProductVO from(ProductDTO p) {
     return new ProductVO(
         p.id(),
@@ -60,6 +61,7 @@ public record ProductVO(
         p.syncStatus(),
         p.copyTotal(),
         p.copyFailed(),
-        p.lastSyncedAt());
+        p.lastSyncedAt(),
+        p.lastError());
   }
 }

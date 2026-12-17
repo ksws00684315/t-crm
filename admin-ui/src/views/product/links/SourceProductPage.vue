@@ -21,6 +21,7 @@ import { formatAmountWithCurrency, formatNameWithCode } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 import { productAbilities } from "@/utils/permission";
 import { serverFieldErrors } from "@/utils/validation";
+import { refreshFailure } from "./syncFailure";
 
 defineOptions({ name: "SourceProductPage" });
 const props = defineProps<{ productId: string; startInEdit: boolean }>();
@@ -68,8 +69,12 @@ const gallery = computed(() => (ready.value ? form.images : (inventory.value?.im
 const incomplete = computed(() => {
   const item = detail.value;
   if (!item?.revision) return false;
-  if (!item.remoteLoaded) return true;
-  return !item.skus?.length && item.stock == null;
+  return item.remoteLoaded === false;
+});
+const syncFailure = computed(() => {
+  const item = detail.value;
+  if (item?.syncStatus !== "FAILED") return "";
+  return item.lastError?.trim() || t("productLinks.syncFailedNoReason");
 });
 const ready = computed(
   () => detail.value?.remoteLoaded === true && detail.value.revision != null && !incomplete.value
@@ -374,8 +379,14 @@ async function refreshBaseline(): Promise<void> {
   refreshing.value = true;
   try {
     if (!(await confirmPull(t))) return;
-    detail.value = await refreshSourceProduct(props.productId);
-    beginEdit();
+    const updated = await refreshSourceProduct(props.productId);
+    detail.value = updated;
+    const failure = refreshFailure(updated);
+    if (failure.failed) {
+      ElMessage.error(failure.reason || t("productLinks.incomplete"));
+    } else {
+      beginEdit();
+    }
     void loadBlocks();
   } catch (error) {
     notifyError(error);
@@ -623,10 +634,11 @@ onMounted(loadDetail);
             ><h2>{{ t("productLinks.basicInfo") }}</h2></template
           >
           <el-alert
-            v-if="incomplete"
-            type="warning"
+            v-if="syncFailure || incomplete"
+            :type="syncFailure ? 'error' : 'warning'"
             :closable="false"
-            :title="t('productLinks.incomplete')"
+            :title="syncFailure || t('productLinks.incomplete')"
+            data-test="source-product-sync-failure"
           />
           <el-form
             v-if="editing"
