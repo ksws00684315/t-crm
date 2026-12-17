@@ -535,38 +535,11 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   private static List<Integer> deliveryTypes(JsonNode raw) {
-    List<Integer> out = new ArrayList<>();
-    collectDeliveryTypes(raw == null ? null : raw.get("itemDeliveryDTOs"), "deliveryId", out);
-    if (out.isEmpty()) {
-      collectDeliveryTypes(raw == null ? null : raw.get("item_delivery_list"), null, out);
-    }
+    List<Integer> out = WeidianItemFields.deliveryTypes(raw);
     if (out.isEmpty()) {
       throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, DELIVERY_MISSING, null);
     }
     return out;
-  }
-
-  private static void collectDeliveryTypes(JsonNode node, String field, List<Integer> out) {
-    if (node == null || !node.isArray()) {
-      return;
-    }
-    for (JsonNode element : node) {
-      if (field == null) {
-        if (element.isIntegralNumber()) {
-          out.add(element.intValue());
-        } else {
-          Integer parsed = parseInteger(element.asText());
-          if (parsed != null) {
-            out.add(parsed);
-          }
-        }
-        continue;
-      }
-      Integer id = intVal(element, field);
-      if (id != null) {
-        out.add(id);
-      }
-    }
   }
 
   private static DeliveryTime deliveryTime(JsonNode raw) {
@@ -705,17 +678,6 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
       throw new IllegalArgumentException("Weidian item id is required");
     }
     return itemId;
-  }
-
-  private static Integer parseInteger(String value) {
-    if (value == null || value.isBlank()) {
-      return null;
-    }
-    try {
-      return Integer.valueOf(value.strip());
-    } catch (NumberFormatException e) {
-      return null;
-    }
   }
 
   /**

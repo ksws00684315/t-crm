@@ -220,6 +220,35 @@ class WeidianItemCopyServiceTest {
   }
 
   @Test
+  void shouldSendSourceDeliveryTypes_whenBuildingAdd() throws Exception {
+    // Task 186: a copy created without itemDeliveryList has no itemDeliveryDTOs on read-back, so
+    // vdian.item.update cannot be built and every copy sync fails.
+    JsonNode raw =
+        json.readTree(
+            """
+            {"itemid":"7933016936","item_name":"Name","price":"9.90",
+             "itemDeliveryDTOs":[{"deliveryId":4,"deliveryName":"快递发货"},{"deliveryId":8}]}
+            """);
+
+    AddItemRequest add = WeidianItemCopyService.buildAdd(parser.item(raw));
+
+    assertThat(add.deliveryTypes()).containsExactly(4, 8);
+  }
+
+  @Test
+  void shouldLeaveDeliveryTypesNull_whenSourceHasNoDeliveryMethods() throws Exception {
+    JsonNode raw =
+        json.readTree(
+            """
+            {"itemid":"7933016936","item_name":"Name","price":"9.90","skus":[]}
+            """);
+
+    AddItemRequest add = WeidianItemCopyService.buildAdd(parser.item(raw));
+
+    assertThat(add.deliveryTypes()).isNull();
+  }
+
+  @Test
   void shouldProbeNoImage_whenItemHasNoImages() {
     when(weidian.item(anyLong(), any()))
         .thenReturn(new ItemResponse("7", "Hit", null, new BigDecimal("1.00"), 1, "1", null));

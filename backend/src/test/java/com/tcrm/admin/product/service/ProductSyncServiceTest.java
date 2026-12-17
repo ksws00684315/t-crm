@@ -423,9 +423,29 @@ class ProductSyncServiceTest {
         .contains("\"name\":\"t168_新名称\"")
         .contains("\"price\":\"20.00\"")
         .contains("\"stock\":7")
-        .contains("\"status\":0");
+        .contains("\"status\":0")
+        .contains("\"skus\":[]")
+        .contains("\"incompleteModels\":false");
     verify(events).publishEvent(any(ProductStatusChangedEvent.class));
     verify(skus, never()).deleteById(anyLong());
+  }
+
+  @Test
+  void shouldInsertSkuRows_whenTheReadHasModelsAndTheSystemHasNone() {
+    RemoteItem remote =
+        remoteItem("t184_首次带型号", List.of(sku("9001", 20, 3, attr("颜色", "红色"), attr("尺寸", "S"))));
+    when(weidian.probe(SHOP_ID, "9001")).thenReturn(Optional.of(remote));
+
+    sync.refresh(PRODUCT_ID);
+
+    ArgumentCaptor<ProductSkuDO> inserted = ArgumentCaptor.forClass(ProductSkuDO.class);
+    verify(skus).insert(inserted.capture());
+    assertThat(inserted.getValue().getAttrKey()).isEqualTo("尺寸:S;颜色:红色");
+    assertThat(inserted.getValue().getPrice()).isEqualByComparingTo("20.00");
+    assertThat(inserted.getValue().getStock()).isEqualTo(3);
+    assertThat(snapshotJson())
+        .contains("\"incompleteModels\":false", "\"attrKey\":\"尺寸:S;颜色:红色\"")
+        .doesNotContain("\"stock\":7", "\"skusAbsent\"");
   }
 
   @Test
@@ -611,11 +631,15 @@ class ProductSyncServiceTest {
     verify(skus, never()).insert(any(ProductSkuDO.class));
     verify(skus, never()).updateById(any(ProductSkuDO.class));
     verify(skus, never()).deleteById(anyLong());
-    String snapshot = snapshotJson();
+    ArgumentCaptor<ProductSyncStateDO> state = ArgumentCaptor.forClass(ProductSyncStateDO.class);
+    verify(states).insert(state.capture());
+    String snapshot = state.getValue().getRemoteSnapshot();
+    assertThat(snapshot).contains("\"incompleteModels\":true");
     assertThat(snapshot).doesNotContain("\"skus\"");
     // A field Weidian did not return is not part of the baseline (ADR-041 §9 row 3).
     assertThat(snapshot).doesNotContain("\"stock\"");
     assertThat(capturedProductUpdate().getSqlSet()).doesNotContain("stock=");
+    assertThat(state.getValue().getSyncStatus()).isEqualTo(ProductSyncTasks.FAILED);
   }
 
   @Test
@@ -632,6 +656,10 @@ class ProductSyncServiceTest {
     verify(skus, never()).updateById(any(ProductSkuDO.class));
     verify(skus).deleteById(11L);
     verify(skus).deleteById(12L);
+    LambdaUpdateWrapper<ProductDO> update = capturedProductUpdate();
+    assertThat(update.getSqlSet()).contains("stock=");
+    assertThat(update.getParamNameValuePairs().values()).contains(7);
+    assertThat(snapshotJson()).contains("\"incompleteModels\":false", "\"skus\":[]", "\"stock\":7");
   }
 
   @Test

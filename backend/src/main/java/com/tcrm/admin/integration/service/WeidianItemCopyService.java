@@ -3,6 +3,7 @@ package com.tcrm.admin.integration.service;
 import static com.tcrm.admin.integration.service.WeidianItemFields.attributeIds;
 import static com.tcrm.admin.integration.service.WeidianItemFields.attributes;
 import static com.tcrm.admin.integration.service.WeidianItemFields.decimal;
+import static com.tcrm.admin.integration.service.WeidianItemFields.deliveryTypes;
 import static com.tcrm.admin.integration.service.WeidianItemFields.httpsUrl;
 import static com.tcrm.admin.integration.service.WeidianItemFields.images;
 import static com.tcrm.admin.integration.service.WeidianItemFields.intVal;
@@ -325,6 +326,10 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
     // fails with 200056 "SKU标题不能为空" (task 130). The source attribute ids belong to the
     // source shop, so they are sent as temporary attributes, which the target shop accepts as-is.
     List<AttributeGroup> attributes = attributes(raw);
+    // A copy must carry the source delivery methods: vdian.item.update requires itemDeliveryList,
+    // so a copy created without them can never be synced (task 186). Never invent one when the
+    // source read carries none.
+    List<Integer> deliveryTypes = deliveryTypes(raw);
     return new AddItemRequest(
         attributes.isEmpty() ? null : attributes,
         attributes.isEmpty() ? null : Boolean.TRUE,
@@ -342,7 +347,7 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
         null,
         images.isEmpty() ? null : images,
         text(raw, "item_comment"),
-        null,
+        deliveryTypes.isEmpty() ? null : deliveryTypes,
         null,
         name,
         1,
