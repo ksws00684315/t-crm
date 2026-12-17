@@ -488,10 +488,12 @@ public class ProductSyncWorker implements ApplicationRunner {
    * stock call.
    */
   private SourcePush pushSource(ProductDO product, RemoteItem remote, List<ProductSkuDO> rows) {
-    if (remote.skus() != null && !ProductSyncSnapshots.complete(remote.skus())) {
+    ProductSyncSnapshots.ModelState models = ProductSyncSnapshots.modelState(remote, rows);
+    if (models == ProductSyncSnapshots.ModelState.MODELS
+        && !ProductSyncSnapshots.complete(remote.skus())) {
       throw new IllegalStateException(ATTRIBUTE_READ_ANOMALY);
     }
-    if (remote.skus() != null && rows.isEmpty() && !remote.skus().isEmpty()) {
+    if (models == ProductSyncSnapshots.ModelState.MODELS && rows.isEmpty()) {
       throw new IllegalStateException("本地缺少型号映射，请从微店更新商品并核对型号后再同步");
     }
     SkuPlan plan = skuPlan(rows, remote.skus());
@@ -503,7 +505,7 @@ public class ProductSyncWorker implements ApplicationRunner {
       changeSku(() -> weidian.deleteSku(remote.shopId(), remote.itemId(), skuId));
     }
     boolean stockPushed = false;
-    if (modelLess(rows, remote) && product.getStock() != null) {
+    if (ProductSyncSnapshots.pushesItemStock(remote, rows) && product.getStock() != null) {
       weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
       stockPushed = true;
     }
@@ -577,7 +579,7 @@ public class ProductSyncWorker implements ApplicationRunner {
         && !sameImages(ProductSyncSnapshots.images(product), ProductSyncSnapshots.images(after))) {
       return "微店回读未确认商品图片，请核对后重试，商品 ID " + product.getWeidianItemId();
     }
-    Integer readStock = ProductSyncSnapshots.effectiveStock(after);
+    Integer readStock = ProductSyncSnapshots.effectiveStock(after, rows);
     if (pushed != null
         && pushed.stockPushed()
         && product.getStock() != null
@@ -595,7 +597,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     if (rows.isEmpty()) {
       return true;
     }
-    if (item.skus() == null || item.skus().isEmpty()) {
+    if (ProductSyncSnapshots.modelState(item, rows) != ProductSyncSnapshots.ModelState.MODELS) {
       return false;
     }
     for (RemoteSku sku : item.skus()) {
@@ -750,19 +752,10 @@ public class ProductSyncWorker implements ApplicationRunner {
     for (Long skuId : plan.deletions()) {
       changeSku(() -> weidian.deleteSku(remote.shopId(), remote.itemId(), skuId));
     }
-    if (modelLess(rows, remote) && product.getStock() != null) {
+    if (ProductSyncSnapshots.pushesItemStock(remote, rows) && product.getStock() != null) {
       weidian.updateStock(remote.shopId(), remote.itemId(), product.getStock());
     }
     return plan.remark();
-  }
-
-  /**
-   * True when the item has no models: the system has no model rows and the read returned no models
-   * or omitted {@code skus} (a model-less item's read has no {@code skus} field). A read without
-   * {@code skus} for a product with model rows is an incomplete read, not a model-less item.
-   */
-  private static boolean modelLess(List<ProductSkuDO> rows, RemoteItem remote) {
-    return rows.isEmpty() && (remote.skus() == null || remote.skus().isEmpty());
   }
 
   private void pushDetailOnly(RemoteItem remote, List<DetailContent> detail) {

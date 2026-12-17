@@ -35,6 +35,48 @@ final class ProductSyncSnapshots {
 
   static final String ATTR_LIST = "attrList";
 
+  /**
+   * How the models in a Weidian read relate to the model rows the system holds (ADR-041 §6). Every
+   * place that reads or compares {@link RemoteItem#skus()} classifies with {@link #modelState}
+   * instead of testing {@code skus() != null} or {@code skus().isEmpty()} on its own.
+   *
+   * <ul>
+   *   <li>{@link #NO_MODELS}: the response has an explicit empty {@code skus} list, or omits the
+   *       field while the system has no model rows. The item has no models.
+   *   <li>{@link #MODELS}: the response carries a non-empty {@code skus} list.
+   *   <li>{@link #INCOMPLETE}: the system has model rows but the response omitted {@code skus}. The
+   *       read lost its model list: it is not a model-less item, and its model rows and item-level
+   *       stock must not be written.
+   * </ul>
+   */
+  enum ModelState {
+    NO_MODELS,
+    MODELS,
+    INCOMPLETE
+  }
+
+  /**
+   * Classifies a read against the system's model rows. A response without the {@code skus} field is
+   * a model-less item only when the system also has no rows; for a product with rows it is an
+   * incomplete read. An explicit empty list is always a model-less item, and a non-empty list is a
+   * model item whether or not the system has mapped rows yet.
+   */
+  static ModelState modelState(RemoteItem remote, List<ProductSkuDO> rows) {
+    List<RemoteSku> skus = remote.skus();
+    if (skus == null) {
+      return rows.isEmpty() ? ModelState.NO_MODELS : ModelState.INCOMPLETE;
+    }
+    return skus.isEmpty() ? ModelState.NO_MODELS : ModelState.MODELS;
+  }
+
+  /**
+   * True when the item-level stock applies to a write or push: the system has no model rows and the
+   * read carries no models either (explicit empty list or missing {@code skus}).
+   */
+  static boolean pushesItemStock(RemoteItem remote, List<ProductSkuDO> rows) {
+    return rows.isEmpty() && modelState(remote, rows) == ModelState.NO_MODELS;
+  }
+
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final TypeReference<List<String>> IMAGE_LIST = new TypeReference<>() {};
 
@@ -99,9 +141,11 @@ final class ProductSyncSnapshots {
   }
 
   /**
-   * Item-level stock of a product without SKUs. A response without the {@code skus} field is a
+   * Item-level stock of a product without models. A response without the {@code skus} field is a
    * product without models (§6), so its top-level stock is used; a product with SKUs keeps the
-   * stock on its SKU rows. A missing top-level stock stays null.
+   * stock on its SKU rows. A missing top-level stock stays null. Callers that know the system's
+   * model rows should use {@link #effectiveStock(RemoteItem, List)} so an incomplete read does not
+   * leak the top-level stock.
    */
   static Integer effectiveStock(RemoteItem remote) {
     List<RemoteSku> skus = remote.skus();
@@ -109,6 +153,15 @@ final class ProductSyncSnapshots {
       return null;
     }
     return remote.stock();
+  }
+
+  /**
+   * Item-level stock that may be written for this read and system model rows: null for an
+   * incomplete read (system has rows, response omitted {@code skus}) and for model items; the
+   * top-level stock for a model-less item.
+   */
+  static Integer effectiveStock(RemoteItem remote, List<ProductSkuDO> rows) {
+    return modelState(remote, rows) == ModelState.INCOMPLETE ? null : effectiveStock(remote);
   }
 
   /** 1 for on sale, 0 otherwise, null when Weidian did not return a status. */
@@ -186,7 +239,8 @@ final class ProductSyncSnapshots {
     if (price != null) {
       snapshot.put(PRICE, ProductRules.priceText(price));
     }
-    Integer stock = remote.skus() == null && !existing.isEmpty() ? null : effectiveStock(remote);
+    ModelState models = modelState(remote, existing);
+    Integer stock = effectiveStock(remote, existing);
     if (stock != null) {
       snapshot.put(STOCK, stock);
     }
@@ -195,15 +249,17 @@ final class ProductSyncSnapshots {
       snapshot.put(STATUS, status);
     }
     List<SkuSnapshot> skus = skuSnapshots(remote.skus(), existing);
-    if (remote.skus() == null) {
-      if (!existing.isEmpty()) {
-        // The product already has models, so a response without the skus field lost its model
-        // list; keep the previous protection instead of treating it as a model-less product.
-        snapshot.put("incompleteModels", true);
-      } else {
+    if (models == ModelState.INCOMPLETE) {
+      // The product already has models, so a response without the skus field lost its model
+      // list; keep the previous protection instead of treating it as a model-less product.
+      snapshot.put("incompleteModels", true);
+    } else if (models == ModelState.NO_MODELS) {
+      if (remote.skus() == null) {
         // A response without the skus field is a product without models. Store the marker so a
         // later check does not mistake it for an older failed snapshot that lost its model list.
         snapshot.put(SKUS_ABSENT, true);
+      } else {
+        snapshot.put("incompleteModels", false);
       }
     } else {
       boolean incomplete = !complete(remote.skus());
@@ -342,17 +398,32 @@ final class ProductSyncSnapshots {
       }
     }
     JsonNode storedSkus = baseline.get(SKUS);
-    if (storedSkus != null
-        && storedSkus.isArray()
-        && !storedSkus.isEmpty()
-        && complete(remote.skus())) {
-      List<SkuSnapshot> read = skuSnapshots(remote.skus(), List.of());
-      // An incomplete SKU read cannot prove a change; the model dimension stays out (ADR-041 §9 3).
-      if (read != null && !sameSkus(baseline.get(SKUS), read, ignoreStock)) {
-        return false;
+    List<RemoteSku> readSkus = remote.skus();
+    if (storedSkus != null && storedSkus.isArray() && !storedSkus.isEmpty()) {
+      if (complete(readSkus)) {
+        List<SkuSnapshot> read = skuSnapshots(readSkus, List.of());
+        // An incomplete SKU read cannot prove a change; the model dimension stays out (ADR-041 §9
+        // 3).
+        if (read != null && !sameSkus(baseline.get(SKUS), read, ignoreStock)) {
+          return false;
+        }
       }
+    } else if (baselineModelLess(baseline) && complete(readSkus) && !readSkus.isEmpty()) {
+      // A model-less baseline gains models: a real change (an absent or unreadable list is not).
+      return false;
     }
     return true;
+  }
+
+  /** True when a stored baseline explicitly records that the item had no models. */
+  private static boolean baselineModelLess(JsonNode baseline) {
+    if (baseline.path(SKUS_ABSENT).asBoolean(false)) {
+      return true;
+    }
+    return baseline.has("incompleteModels")
+        && !baseline.path("incompleteModels").asBoolean(true)
+        && baseline.path(SKUS).isArray()
+        && baseline.path(SKUS).isEmpty();
   }
 
   static List<String> changedFields(String previousJson, RemoteItem remote, boolean ignoreStock) {
@@ -367,19 +438,26 @@ final class ProductSyncSnapshots {
     JsonNode previous = JSON.readTree(previousJson);
     JsonNode current = JSON.readTree(of(remote, existing));
     List<String> fields = new ArrayList<>();
-    for (String key : List.of(NAME, IMAGES, PRICE, STOCK, STATUS, SKUS)) {
+    for (String key : List.of(NAME, IMAGES, PRICE, STOCK, STATUS)) {
       if ((ignoreStock && STOCK.equals(key))
           || !previous.hasNonNull(key)
           || !current.hasNonNull(key)) {
         continue;
       }
-      if (SKUS.equals(key)) {
-        if (complete(remote.skus())
-            && !sameSkus(previous.get(SKUS), skuSnapshots(remote.skus(), List.of()), ignoreStock)) {
-          fields.add(key);
-        }
-      } else if (!previous.get(key).equals(current.get(key))) {
+      if (!previous.get(key).equals(current.get(key))) {
         fields.add(key);
+      }
+    }
+    List<RemoteSku> readSkus = remote.skus();
+    if (complete(readSkus)) {
+      if (baselineModelLess(previous)) {
+        if (!readSkus.isEmpty()) {
+          fields.add(SKUS);
+        }
+      } else if (previous.hasNonNull(SKUS)
+          && current.hasNonNull(SKUS)
+          && !sameSkus(previous.get(SKUS), skuSnapshots(readSkus, List.of()), ignoreStock)) {
+        fields.add(SKUS);
       }
     }
     return fields;
@@ -408,21 +486,20 @@ final class ProductSyncSnapshots {
     if (status != null && !status.equals(product.getStatus())) {
       return true;
     }
-    List<RemoteSku> remoteSkus = remote.skus();
-    if (remoteSkus == null) {
-      if (!skus.isEmpty()) {
-        return false;
-      }
-      Integer stock = effectiveStock(remote);
-      return stock != null && !stock.equals(product.getStock());
+    ModelState models = modelState(remote, skus);
+    if (models == ModelState.INCOMPLETE) {
+      // The response lost its model list: neither the stock nor the model dimensions are
+      // comparable (ADR-041 §9 row 3).
+      return false;
     }
-    if (remoteSkus.isEmpty()) {
-      Integer stock = effectiveStock(remote);
+    if (models == ModelState.NO_MODELS) {
+      Integer stock = effectiveStock(remote, skus);
       if (stock != null && !stock.equals(product.getStock())) {
         return true;
       }
       return !skus.isEmpty();
     }
+    List<RemoteSku> remoteSkus = remote.skus();
     if (!complete(remoteSkus)) {
       return false;
     }

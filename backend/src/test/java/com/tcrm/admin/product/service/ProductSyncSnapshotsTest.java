@@ -156,8 +156,95 @@ class ProductSyncSnapshotsTest {
 
     String baseline = ProductSyncSnapshots.of(noSkus, List.of(existing));
 
-    assertThat(baseline).contains("\"incompleteModels\":true").doesNotContain("\"skusAbsent\"");
+    assertThat(baseline)
+        .contains("\"incompleteModels\":true")
+        .doesNotContain("\"skusAbsent\"", "\"stock\"");
     assertThat(ProductSyncSnapshots.incompleteModels(baseline)).isTrue();
+    assertThat(ProductSyncSnapshots.effectiveStock(noSkus, List.of(existing))).isNull();
+  }
+
+  @Test
+  void classifiesEverySkusShapeAgainstTheSystemModelRows() {
+    ProductSkuDO existing = new ProductSkuDO();
+    existing.setAttrKey("颜色:红色");
+    RemoteItem absent = item("t184_缺字段", "20.00", null, 7, true, null);
+    RemoteItem empty = item("t184_空列表", "20.00", null, 7, true, List.of());
+    RemoteItem withModels = item("t184_有型号", "20.00", null, 9, true, List.of(sku("红色", 3)));
+
+    assertThat(ProductSyncSnapshots.modelState(absent, List.of()))
+        .isEqualTo(ProductSyncSnapshots.ModelState.NO_MODELS);
+    assertThat(ProductSyncSnapshots.modelState(absent, List.of(existing)))
+        .isEqualTo(ProductSyncSnapshots.ModelState.INCOMPLETE);
+    assertThat(ProductSyncSnapshots.modelState(empty, List.of()))
+        .isEqualTo(ProductSyncSnapshots.ModelState.NO_MODELS);
+    assertThat(ProductSyncSnapshots.modelState(empty, List.of(existing)))
+        .isEqualTo(ProductSyncSnapshots.ModelState.NO_MODELS);
+    assertThat(ProductSyncSnapshots.modelState(withModels, List.of()))
+        .isEqualTo(ProductSyncSnapshots.ModelState.MODELS);
+    assertThat(ProductSyncSnapshots.modelState(withModels, List.of(existing)))
+        .isEqualTo(ProductSyncSnapshots.ModelState.MODELS);
+
+    assertThat(ProductSyncSnapshots.pushesItemStock(absent, List.of())).isTrue();
+    assertThat(ProductSyncSnapshots.pushesItemStock(absent, List.of(existing))).isFalse();
+    assertThat(ProductSyncSnapshots.pushesItemStock(empty, List.of())).isTrue();
+    assertThat(ProductSyncSnapshots.pushesItemStock(empty, List.of(existing))).isFalse();
+    assertThat(ProductSyncSnapshots.pushesItemStock(withModels, List.of())).isFalse();
+    assertThat(ProductSyncSnapshots.effectiveStock(absent, List.of())).isEqualTo(7);
+    assertThat(ProductSyncSnapshots.effectiveStock(absent, List.of(existing))).isNull();
+    assertThat(ProductSyncSnapshots.effectiveStock(empty, List.of())).isEqualTo(7);
+    assertThat(ProductSyncSnapshots.effectiveStock(empty, List.of(existing))).isEqualTo(7);
+    assertThat(ProductSyncSnapshots.effectiveStock(withModels, List.of(existing))).isNull();
+  }
+
+  @Test
+  void shouldTreatAnExplicitEmptySkuListAsNoModelsEvenWhenTheSystemHasRows() {
+    ProductSkuDO existing = new ProductSkuDO();
+    existing.setAttrKey("颜色:红色");
+    RemoteItem empty =
+        item("t184_空列表有行", "20.00", List.of("https://img.test/a.jpg"), 6, true, List.of());
+
+    String baseline = ProductSyncSnapshots.of(empty, List.of(existing));
+
+    assertThat(baseline)
+        .contains("\"incompleteModels\":false", "\"skus\":[]", "\"stock\":6")
+        .doesNotContain("\"skusAbsent\"");
+  }
+
+  @Test
+  void shouldDetectModelsAppearing_whenTheBaselineWasSkusAbsent() {
+    RemoteItem modelLess =
+        item("t184_原无型号", "20.00", List.of("https://img.test/a.jpg"), 5, true, null);
+    String baseline = ProductSyncSnapshots.of(modelLess, List.of());
+    RemoteItem nowWithModels =
+        item(
+            "t184_原无型号",
+            "20.00",
+            List.of("https://img.test/a.jpg"),
+            null,
+            true,
+            List.of(sku("红色", 3)));
+
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, nowWithModels)).isFalse();
+    assertThat(ProductSyncSnapshots.matchesBaselineIgnoringStock(baseline, nowWithModels))
+        .isFalse();
+    assertThat(ProductSyncSnapshots.changedFields(baseline, nowWithModels, false))
+        .containsExactly("skus");
+    assertThat(
+            ProductSyncSnapshots.matchesBaseline(
+                baseline, item("t184_原无型号", "20.00", null, 5, true, List.of())))
+        .isTrue();
+  }
+
+  @Test
+  void shouldNotTreatAMissingSkusFieldAsRemovedModels_whenTheBaselineHadModels() {
+    String baseline = ProductSyncSnapshots.of(itemWithSkus(List.of(sku("红色", 10))), List.of());
+    RemoteItem noSkus = item("t169_带型号", null, null, null, true, null);
+
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, noSkus)).isTrue();
+    assertThat(ProductSyncSnapshots.changedFields(baseline, noSkus, false)).isEmpty();
+    assertThat(ProductSyncSnapshots.matchesBaseline(baseline, itemWithSkus(List.of()))).isFalse();
+    assertThat(ProductSyncSnapshots.changedFields(baseline, itemWithSkus(List.of()), false))
+        .containsExactly("skus");
   }
 
   @Test

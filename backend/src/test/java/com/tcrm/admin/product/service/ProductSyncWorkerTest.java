@@ -698,6 +698,92 @@ class ProductSyncWorkerTest {
   }
 
   @Test
+  void shouldAddSourceModelsAndNotUpdateStock_whenTheReadHasNoModelsButTheSystemHasRows() {
+    when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
+    RemoteItem before = remoteWithSkus(SHOP_ID, "9001", List.of());
+    RemoteItem after =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            "9.00",
+            null,
+            List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "9.00", 2)));
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(before), Optional.of(after));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("success", 5L)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    ArgumentCaptor<ItemValues> values = ArgumentCaptor.forClass(ItemValues.class);
+    verify(weidian).update(any(RemoteItem.class), values.capture());
+    assertThat(values.getValue().skus()).isEmpty();
+    assertThat(values.getValue().price()).isEqualByComparingTo("9.00");
+    verify(weidian).addSku(any(RemoteItem.class), any(SkuAddition.class));
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+    assertThat(itemUpdateValues())
+        .anySatisfy(update -> assertThat(update).contains(ProductSyncTasks.ITEM_SUCCESS));
+  }
+
+  @Test
+  void shouldBlockTheSourcePush_whenTheReadHasModelsAndTheSystemHasNoRows() {
+    RemoteItem remote =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            "20.00",
+            null,
+            List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "20.00", 1)));
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(remote));
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null)))
+        .thenReturn(List.of(source("failed", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, never()).update(any(RemoteItem.class), any());
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+    verify(weidian, never()).addSku(any(RemoteItem.class), any(SkuAddition.class));
+    verify(weidian, never()).deleteSku(anyLong(), anyString(), any());
+    assertThat(
+            itemUpdateValues().stream()
+                .flatMap(values -> values.stream())
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .toList())
+        .anySatisfy(text -> assertThat(text).contains("本地缺少型号映射"));
+  }
+
+  @Test
+  void shouldMarkAConflict_whenModelsAppearOnAModelLessBaseline() {
+    RemoteItem baselineItem = remoteWithSkus(SHOP_ID, "9001", "t169_系统名", "20.00", 5, null);
+    ProductSyncStateDO baseline = state();
+    baseline.setRemoteSnapshot(ProductSyncSnapshots.of(baselineItem, List.of()));
+    when(states.selectOne(any())).thenReturn(baseline);
+    RemoteItem nowWithModels =
+        remoteWithSkus(
+            SHOP_ID,
+            "9001",
+            "t169_系统名",
+            "20.00",
+            null,
+            List.of(remoteSku(9001L, List.of(101L), List.of(attr("颜色", "红色")), "20.00", 1)));
+    when(weidian.probe(anyLong(), anyString())).thenReturn(Optional.of(nowWithModels));
+    when(items.listByTask(TASK_ID)).thenReturn(List.of(source("pending", null)));
+
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+
+    verify(weidian, never()).update(any(RemoteItem.class), any());
+    verify(weidian, never()).updateStock(anyLong(), anyString(), any(Integer.class));
+    assertThat(itemUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.ITEM_SKIPPED));
+    assertThat(taskUpdateValues())
+        .anySatisfy(values -> assertThat(values).contains(ProductSyncTasks.TASK_CONFLICT));
+  }
+
+  @Test
   void shouldPushOnlyItemFields_whenTheSourceReadHasNoSkuList() {
     when(skus.selectList(any())).thenReturn(List.of(skuRow(11L, "颜色:红色", "9.00", 2)));
     when(weidian.probe(anyLong(), anyString()))

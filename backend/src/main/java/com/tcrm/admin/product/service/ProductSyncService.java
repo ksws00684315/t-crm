@@ -652,16 +652,14 @@ public class ProductSyncService {
     // A SKU list Weidian did not return is not "no SKUs" for a product that already has model
     // rows: neither the stock nor the SKU rows are touched (ADR-041 §9 row 3). Without model rows
     // it is a model-less product and its top-level stock is kept.
-    Integer stock =
-        remoteSkus == null && !existing.isEmpty()
-            ? null
-            : ProductSyncSnapshots.effectiveStock(remote);
+    ProductSyncSnapshots.ModelState models = ProductSyncSnapshots.modelState(remote, existing);
+    Integer stock = ProductSyncSnapshots.effectiveStock(remote, existing);
     Integer status = ProductSyncSnapshots.status(remote);
     boolean statusChanged = status != null && !status.equals(product.getStatus());
 
     boolean hasName = remote.name() != null && !remote.name().isBlank();
     boolean hasImages = !images.isEmpty();
-    boolean hasStock = (remoteSkus != null && !remoteSkus.isEmpty()) || stock != null;
+    boolean hasStock = models == ProductSyncSnapshots.ModelState.MODELS || stock != null;
     String category = ProductRules.blankToNull(remote.categoryPath());
     if (hasName || hasImages || price != null || hasStock || status != null || category != null) {
       LambdaUpdateWrapper<ProductDO> update =
@@ -682,7 +680,7 @@ public class ProductSyncService {
       if (price != null) {
         update.set(ProductDO::getPrice, price);
       }
-      if (remoteSkus != null && !remoteSkus.isEmpty()) {
+      if (models == ProductSyncSnapshots.ModelState.MODELS) {
         update.set(ProductDO::getStock, null);
       } else if (stock != null) {
         update.set(ProductDO::getStock, stock);
@@ -693,6 +691,8 @@ public class ProductSyncService {
       update.set(ProductDO::getUpdateBy, actor).set(ProductDO::getUpdateTime, now);
       products.update(null, update);
     }
+    // An omitted skus field (incomplete or no models) leaves the model rows untouched; an explicit
+    // empty list replaces them with none (ADR-041 §6).
     replaceSkus(product, remoteSkus, existing, now);
     if (statusChanged) {
       TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
