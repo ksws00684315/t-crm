@@ -54,6 +54,18 @@ const unattributed: OrderVO = {
   refundAmount: "0.00"
 };
 
+/** A child order created by task 186's split: carries the family columns. */
+const splitChild: OrderVO = {
+  ...attributed,
+  id: "104",
+  weidianOrderId: "2026102100001-2",
+  attributionStatus: "ATTRIBUTED",
+  refundStatus: "NONE",
+  refundAmount: "0.00",
+  parentOrderId: "101",
+  splitSeq: 2
+};
+
 const detail: OrderDetailVO = {
   id: "101",
   orderNo: "2026102100001",
@@ -641,6 +653,165 @@ describe("order list page (task 40)", () => {
     expect(document.body.querySelector('[data-test="sync-states"]')).toBeNull();
     expect(document.body.querySelector('[data-test="import-orders"]')).toBeNull();
     wrapper.unmount();
+  });
+
+  it("offers the split entry to paid abnormal orders and split children, gated by order:manage (task 186)", async () => {
+    signIn("SUPER_ADMIN", MANAGER);
+    vi.mocked(orderApi.listOrders).mockResolvedValue({
+      items: [attributed, unattributed, splitChild],
+      total: "3",
+      page: 1,
+      size: 20
+    });
+    const wrapper = await mountPage();
+    // The UNMATCHED order splits for the first time, the child re-assigns; the normal order has no entry.
+    const splitButtons = rowButtons("action-split");
+    expect(splitButtons).toHaveLength(2);
+    expect(splitButtons.map(button => button.textContent?.trim())).toEqual(["拆分", "调整归属"]);
+    // Only the split child shows the band tag.
+    const tags = [...document.body.querySelectorAll('[data-test="order-split-tag"]')].filter(
+      item => item.closest("tr") !== null
+    );
+    expect(tags.map(tag => tag.textContent?.trim())).toEqual(["拆分子单 #2"]);
+
+    signIn("STAFF", ["order:view"]);
+    const restricted = await mountPage();
+    expect(rowButtons("action-split")).toHaveLength(0);
+    restricted.unmount();
+    wrapper.unmount();
+  });
+
+  it("opens the split dialog from a row and loads that order's family preview (task 186)", async () => {
+    signIn("SUPER_ADMIN", MANAGER);
+    vi.mocked(orderApi.listOrders).mockResolvedValue({
+      items: [splitChild],
+      total: "1",
+      page: 1,
+      size: 20
+    });
+    vi.mocked(orderApi.getOrderSplit).mockResolvedValue({
+      parentOrderId: "101",
+      orderNo: "2026102100001",
+      shopId: "1",
+      attributionStatus: "SPLIT",
+      payTime: "2026-10-20T10:01:00Z",
+      payAmount: "120.00",
+      lines: [
+        {
+          id: "301",
+          itemName: "t40 Item",
+          skuName: "Blue / L",
+          weidianItemId: "9001",
+          quantity: 2,
+          payAmount: "120.00",
+          refundAmount: "20.00",
+          currentOrderId: "104",
+          splitSeq: 2,
+          kolId: "201",
+          kolCode: "KOL-ZS01",
+          kolName: "Zoe",
+          attributionType: 1,
+          manualReason: null
+        }
+      ],
+      children: [
+        {
+          id: "104",
+          orderNo: "2026102100001-2",
+          splitSeq: 2,
+          attributionStatus: "ATTRIBUTED",
+          kolId: "201",
+          kolCode: "KOL-ZS01",
+          kolName: "Zoe",
+          payAmount: "120.00",
+          freight: "5.00",
+          totalAmount: "125.00",
+          discount: "0.00"
+        }
+      ]
+    });
+    const wrapper = await mountPage();
+    rowButtons("action-split")[0].click();
+    await flushPromises();
+    expect(vi.mocked(orderApi.getOrderSplit)).toHaveBeenCalledWith("104");
+    const dialog = document.body.querySelector(".el-dialog");
+    expect(dialog?.textContent ?? "").toContain("2026102100001-2");
+    expect(dialog?.textContent ?? "").toContain("已拆分");
+    wrapper.unmount();
+  });
+
+  it("exposes the split entry and split tag in the detail drawer (task 186)", async () => {
+    signIn("SUPER_ADMIN", MANAGER);
+    vi.mocked(orderApi.getOrder).mockResolvedValue({
+      ...detail,
+      attributionStatus: "CONFLICT"
+    });
+    vi.mocked(orderApi.getOrderSplit).mockResolvedValue({
+      parentOrderId: "101",
+      orderNo: "2026102100001",
+      shopId: "1",
+      attributionStatus: "CONFLICT",
+      payTime: "2026-10-20T10:01:00Z",
+      payAmount: "120.00",
+      lines: [],
+      children: []
+    });
+    const wrapper = await mountPage();
+    rowButtons("action-view")[0].click();
+    await flushPromises();
+    // The abnormal paid order gets the first-split entry but no split tag.
+    expect(document.body.querySelector('[data-test="order-detail-split-action"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-test="order-detail-split-tag"]')).toBeNull();
+    document.body
+      .querySelector<HTMLButtonElement>('[data-test="order-detail-split-action"]')
+      ?.click();
+    await flushPromises();
+    expect(vi.mocked(orderApi.getOrderSplit)).toHaveBeenCalledWith("101");
+    wrapper.unmount();
+    document.body.innerHTML = "";
+
+    // A family member shows the child tag and the re-assign entry instead.
+    vi.mocked(orderApi.getOrder).mockResolvedValue({
+      ...detail,
+      attributionStatus: "ATTRIBUTED",
+      parentOrderId: "101",
+      splitSeq: 2
+    });
+    const wrapper2 = await mountPage();
+    rowButtons("action-view")[0].click();
+    await flushPromises();
+    expect(
+      document.body.querySelector('[data-test="order-detail-split-tag"]')?.textContent
+    ).toContain("拆分子单 #2");
+    // The split-info row also names the parent order row.
+    expect(
+      document.body.querySelector('[data-test="order-detail-split-parent"]')?.textContent
+    ).toContain("101");
+    wrapper2.unmount();
+  });
+
+  it("omits the split entry from an attributed order without split fields (task 186)", async () => {
+    signIn("STAFF", ["order:view"]);
+    vi.mocked(orderApi.getOrder).mockResolvedValue({
+      ...detail,
+      attributionStatus: "CONFLICT"
+    });
+    const wrapper = await mountPage();
+    rowButtons("action-view")[0].click();
+    await flushPromises();
+    // A paid abnormal order hides the entry from viewers without order:manage too.
+    expect(document.body.querySelector('[data-test="order-detail-split-action"]')).toBeNull();
+    expect(document.body.querySelector('[data-test="order-detail-split-tag"]')).toBeNull();
+    wrapper.unmount();
+
+    signIn("SUPER_ADMIN", MANAGER);
+    vi.mocked(orderApi.getOrder).mockResolvedValue(detail);
+    const wrapper2 = await mountPage();
+    rowButtons("action-view")[0].click();
+    await flushPromises();
+    expect(document.body.querySelector('[data-test="order-detail-split-action"]')).toBeNull();
+    expect(document.body.querySelector('[data-test="order-detail-split-tag"]')).toBeNull();
+    wrapper2.unmount();
   });
 
   it("reports query failures and stops loading", async () => {

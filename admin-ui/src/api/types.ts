@@ -419,8 +419,12 @@ export type RefundFilterState = "REFUNDING" | "REFUNDED";
 /** Where the order data came from (task 40 §3.2): the Weidian API or a manual import. */
 export type OrderSource = "API" | "IMPORT";
 
-/** Order attribution status (design §4.6). */
-export type AttributionStatus = "PENDING" | "ATTRIBUTED" | "NON_KOL" | "CONFLICT" | "UNMATCHED";
+/**
+ * Order attribution status (design §4.6). `SPLIT` (task 186) marks a parent order whose item
+ * lines live on single-creator child orders; the parent is hidden from the normal list.
+ */
+export type AttributionStatus =
+  "PENDING" | "ATTRIBUTED" | "NON_KOL" | "CONFLICT" | "UNMATCHED" | "SPLIT";
 
 /** How one order line was attributed: 0 unmatched, 1 product id, 2 manual, 3 non-KOL, 4 conflict. */
 export type ItemAttributionType = 0 | 1 | 2 | 3 | 4;
@@ -480,6 +484,11 @@ export interface OrderVO {
   refundStatus?: OrderRefundStatus;
   freight?: string | null;
   createTime?: string | null;
+  /** Task 186 split columns; null for normal orders (split children, or the split parent). */
+  parentOrderId?: string | null;
+  splitSeq?: number | null;
+  /** Number of live children of the split family; null until the backend populates it. */
+  splitTotal?: number | null;
 }
 
 /** One product row of an order detail (task 40 §3.2); `status` is the raw line status. */
@@ -541,6 +550,10 @@ export interface OrderDetailVO {
   /** Order-level commission; null without commission:view or outside the OWN coverage. */
   commission: OrderDetailCommissionVO | null;
   items: OrderDetailItemVO[];
+  /** Task 186 split columns; null for normal orders (split children, or the split parent). */
+  parentOrderId?: string | null;
+  splitSeq?: number | null;
+  splitTotal?: number | null;
 }
 
 /** Order-level commission block of the order detail (task 112). */
@@ -718,6 +731,10 @@ export interface OrderChainVO {
   lines: ChainLineVO[];
   financeFlows: ChainFinanceFlowVO[] | null;
   weidianReconciliation: WeidianReconciliationVO | null;
+  /** Task 186 split columns; null for normal orders (split children, or the split parent). */
+  parentOrderId?: string | null;
+  splitSeq?: number | null;
+  splitTotal?: number | null;
 }
 
 export interface WeidianReconciliationVO {
@@ -784,4 +801,71 @@ export interface SyncFailureVO {
   error: string | null;
   taskId: string | null;
   time: string;
+}
+
+/**
+ * `OrderSplitDTO` (task 186): one order family's split preview or result. `orderNo` is always the
+ * real Weidian order number; children are identified by `id` and `splitSeq`.
+ */
+export interface OrderSplitVO {
+  parentOrderId: string;
+  orderNo: string;
+  shopId: string;
+  attributionStatus: AttributionStatus;
+  payTime: string | null;
+  payAmount: string | null;
+  lines: OrderSplitLineVO[];
+  children: OrderSplitChildVO[];
+}
+
+/** One item line of the split preview with its current owner/child and candidate creator. */
+export interface OrderSplitLineVO {
+  id: string;
+  itemName: string | null;
+  skuName: string | null;
+  weidianItemId: string;
+  quantity: number | null;
+  payAmount: string | null;
+  refundAmount: string | null;
+  /** The order row the line currently belongs to (the parent before the first split). */
+  currentOrderId: string | null;
+  /** Split sequence of {@link currentOrderId} when the line already sits on a child order. */
+  splitSeq: number | null;
+  kolId: string | null;
+  kolCode: string | null;
+  kolName: string | null;
+  attributionType: ItemAttributionType | null;
+  manualReason: string | null;
+}
+
+/** One existing child order of a split parent. */
+export interface OrderSplitChildVO {
+  id: string;
+  /** The real Weidian order number (the child's display number). */
+  orderNo: string;
+  splitSeq: number | null;
+  attributionStatus: AttributionStatus;
+  kolId: string | null;
+  kolCode: string | null;
+  kolName: string | null;
+  payAmount: string | null;
+  freight: string | null;
+  totalAmount: string | null;
+  discount: string | null;
+}
+
+/**
+ * `OrderSplitRequest.Item`: one line's target. Every line carries exactly one of `kolId`
+ * (assign to this creator) or `nonKol: true` (no creator).
+ */
+export interface OrderSplitTargetRequest {
+  orderItemId: string;
+  kolId?: string | null;
+  nonKol?: boolean;
+}
+
+/** `OrderSplitRequest`: split an abnormal paid order, or re-split an existing family. */
+export interface OrderSplitRequest {
+  reason: string;
+  items: OrderSplitTargetRequest[];
 }

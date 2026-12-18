@@ -22,10 +22,12 @@ import {
   MAX_ORDER_DATE_DAYS,
   orderDateRangeDays,
   orderDateRangeToQuery,
-  orderRefundStatusText
+  orderRefundStatusText,
+  orderSplitEntry
 } from "@/utils/order";
 import { readPageSize } from "@/utils/table-prefs";
 import OrderDetailDrawer from "./OrderDetailDrawer.vue";
+import OrderSplitDialog from "./OrderSplitDialog.vue";
 import SyncStatesDialog from "./SyncStatesDialog.vue";
 
 defineOptions({ name: "OrderQueryPage" });
@@ -103,7 +105,7 @@ const columns = computed<DataColumn[]>(() => [
     width: px(145, 160),
     amount: true
   },
-  { key: "actions", label: t("common.actions"), width: px(104, 128) }
+  { key: "actions", label: t("common.actions"), width: px(156, 176) }
 ]);
 
 const statusOptions = computed(() => [
@@ -293,6 +295,20 @@ const syncVisible = ref(false);
 const orderImportVisible = ref(false);
 const detailVisible = ref(false);
 const detailOrderId = ref<string | null>(null);
+const splitVisible = ref(false);
+const splitOrderId = ref<string | null>(null);
+
+/** Band tag of a family member: "split" for the parent, "split child #seq" for a child; null otherwise. */
+function splitTagText(order: OrderVO): string | null {
+  if (order.attributionStatus === "SPLIT") return t("order.split.splitTag");
+  if (order.splitSeq != null) return t("order.split.childTag", { seq: order.splitSeq });
+  return null;
+}
+
+function openSplit(order: OrderVO) {
+  splitOrderId.value = order.id;
+  splitVisible.value = true;
+}
 
 async function load() {
   loading.value = true;
@@ -382,7 +398,7 @@ function openChain(order: OrderVO) {
 }
 
 function rowActions(order: OrderVO): RowAction[] {
-  return [
+  const actions: RowAction[] = [
     {
       key: "view",
       label: t("order.actionView"),
@@ -398,6 +414,17 @@ function rowActions(order: OrderVO): RowAction[] {
       onClick: () => openChain(order)
     }
   ];
+  // Task 186: paid abnormal orders split for the first time, split families re-assign.
+  const splitMode = orderSplitEntry(order);
+  if (abilities.value.canManage && splitMode) {
+    actions.push({
+      key: "split",
+      label: splitMode === "split" ? t("order.split.action") : t("order.split.adjustAction"),
+      testId: "action-split",
+      onClick: () => openSplit(order)
+    });
+  }
+  return actions;
 }
 
 onMounted(() => {
@@ -510,6 +537,16 @@ onMounted(() => {
           <span class="order-group-band__field">
             <span>{{ t("order.orderId") }}</span>
             <CopyText :value="(row as GroupedOrderRow).order.weidianOrderId" />
+            <el-tag
+              v-if="splitTagText((row as GroupedOrderRow).order)"
+              class="order-split-tag"
+              size="small"
+              type="warning"
+              effect="light"
+              data-test="order-split-tag"
+            >
+              {{ splitTagText((row as GroupedOrderRow).order) }}
+            </el-tag>
           </span>
           <span class="order-group-band__field">
             <span>{{ t("order.detail.orderTime") }}</span>
@@ -643,6 +680,8 @@ onMounted(() => {
     />
 
     <OrderDetailDrawer v-model="detailVisible" :order-id="detailOrderId" />
+
+    <OrderSplitDialog v-model="splitVisible" :order-id="splitOrderId" @saved="load" />
   </div>
 </template>
 
@@ -713,6 +752,10 @@ onMounted(() => {
 
 .order-group-band__field > span:first-child {
   color: var(--tcrm-color-text-secondary);
+}
+
+.order-split-tag {
+  flex-shrink: 0;
 }
 
 .order-products-toggle {
