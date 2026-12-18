@@ -511,6 +511,18 @@ host cron 每 5 分钟运行一次，与备份脚本装在同一个 root crontab
 - 响应头（规范 06）：`X-Content-Type-Options`、`Referrer-Policy`、HSTS（一年）、`X-Frame-Options`，两个前端另加 `Content-Security-Policy`。
 - 客户端 IP：本模板用 `proxy.conf` 把转发给应用的 `X-Forwarded-For`、`CF-Connecting-IP`、`X-Real-IP` **一律重写为 `$remote_addr`**，客户端自带的转发头到不了应用（这是防伪造的实际手段）。`cloudflare-real-ip.conf` 的 `set_real_ip_from` 只决定对哪些对端采用 `CF-Connecting-IP` 来解析 `$remote_addr`，**并不限制谁可以连上 Nginx**。compose 网络固定 `172.30.0.0/24`，生产中 `crm-admin` / `crm-redirect` 的 `TCRM_TRUSTED_PROXIES` 已写死为该网段。
 - `${TCRM_DOMAIN}` 由 nginx 镜像在启动时替换（`NGINX_ENVSUBST_FILTER=^TCRM_`）。
+- **请求耗时访问日志（任务 185）**：访问日志格式为 `tcrm_timing`（在 `deploy/nginx/templates/default.conf.template` 与预览配置顶层用 `log_format ... escape=json` 定义，在模板和预览的每个 server 块内用 `access_log /dev/stdout tcrm_timing;` 启用，输出到容器 stdout；镜像默认的 combined 行不再输出，`/healthz` 等已写 `access_log off;` 的 location 保持静默）。字段：`time` 请求开始时间（ISO 8601）、`host` 主机名、`client` 客户端 IP（经 Cloudflare 时为真实 IP）、`method` 请求方法、`uri` 路径及查询串、`status` 状态码、`rt`=`$request_time` 请求总耗时（秒）、`urt`=`$upstream_response_time` 上游响应耗时（秒，多个上游时逗号分隔）、`uct`=`$upstream_connect_time` 上游建连耗时（秒）、`bytes` 响应体字节数、`upstream` 上游地址、`trace`=`$upstream_http_x_trace_id`（后端响应头 `X-Trace-Id`，与 crm-admin 日志里的 `[traceId]` 对应；静态请求为空）。在生产主机按接口查近 30 分钟耗时：
+
+  ```bash
+  # 链接管理 / 源商品列表相关接口
+  docker compose -f deploy/docker-compose.aliyun.yml --env-file deploy/.env logs --no-color --since 30m nginx \
+    | grep 'uri="/admin-api/product/products'
+  # 近 30 分钟最慢的请求（rt 单位为秒）
+  docker compose -f deploy/docker-compose.aliyun.yml --env-file deploy/.env logs --no-color --since 30m nginx \
+    | grep 'rt=' | sed 's/.*rt=\([0-9.]*\).*/\1 &/' | sort -rn | head -20
+  ```
+
+  `urt` 接近 `rt` 说明耗时在 crm-admin（用 `trace` 再查后端日志）；`rt` 明显大于 `urt` 或 `urt` 为 `-` 时，耗时在 Nginx 之外或静态文件侧。该日志格式属于 `deploy/nginx/` 配置变更，发布后不会自动生效，必须按上文「发布与回滚 → 前提与限制」手动执行 `nginx -t` 与 `nginx -s reload`。
 
 ## Cloudflare 频率限制规则（需人工在 Cloudflare 控制台配置）
 
