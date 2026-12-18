@@ -35,16 +35,18 @@ export interface SourceProductDetail extends SourceProduct {
     price: string;
     stock: number;
     imageUrl: string | null;
+    merchantCode?: string | null;
     forSale?: boolean;
   }>;
 }
 
 export type SourceProductSkuEdit =
-  | { id: string; price: string; stock: number }
+  | { id: string; price: string; stock: number; merchantCode?: string }
   | {
       attrValues: Array<{ attrTitle: string; attrValue: string }>;
       price: string;
       stock: number;
+      merchantCode?: string;
     };
 
 export interface SourceProductEdit {
@@ -80,6 +82,12 @@ export function getSourceDetailBlocks(
   id: string
 ): Promise<Array<{ text: string | null; imageUrl: string | null }> | null> {
   return http.request({ method: "get", url: `/product/products/${id}/detail-blocks` });
+}
+
+export function parseSourceIds(file: File): Promise<string[]> {
+  const data = new FormData();
+  data.append("file", file);
+  return http.request({ method: "post", url: "/product/products/parse-ids", data });
 }
 
 export function addSourceProduct(shopId: string, itemId: string): Promise<string> {

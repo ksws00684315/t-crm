@@ -508,7 +508,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     if (models == ProductSyncSnapshots.ModelState.MODELS && rows.isEmpty()) {
       throw new IllegalStateException("本地缺少型号映射，请从微店更新商品并核对型号后再同步");
     }
-    SkuPlan plan = skuPlan(rows, remote.skus());
+    SkuPlan plan = skuPlan(rows, remote.skus(), true);
     weidian.update(remote, values(product, rows, plan.values()));
     for (SkuAddition addition : plan.additions()) {
       changeSku(() -> weidian.addSku(remote, addition));
@@ -704,7 +704,9 @@ public class ProductSyncWorker implements ApplicationRunner {
       }
       if (matched == null
           || !samePrice(matched.price(), value.price())
-          || !Objects.equals(matched.stock(), value.stock())) {
+          || !Objects.equals(matched.stock(), value.stock())
+          || (value.merchantCode() != null
+              && !value.merchantCode().equals(Objects.toString(matched.merchantCode(), "")))) {
         return false;
       }
     }
@@ -715,7 +717,9 @@ public class ProductSyncWorker implements ApplicationRunner {
         if (ProductSyncSnapshots.storable(sku)
             && ProductSkuKey.of(sku.attributes()).equals(key)
             && samePrice(sku.price(), addition.price())
-            && Objects.equals(sku.stock(), addition.stock())) {
+            && Objects.equals(sku.stock(), addition.stock())
+            && (addition.merchantCode() == null
+                || addition.merchantCode().equals(Objects.toString(sku.merchantCode(), "")))) {
           found = true;
           break;
         }
@@ -814,7 +818,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     List<ProductSkuDO> rows = skuRows(product.getId());
     requireWritableModels(remote);
     // A read without a model list is not "the copy has no models": reconcile nothing (task 168).
-    SkuPlan plan = skuPlan(rows, remote.skus());
+    SkuPlan plan = skuPlan(rows, remote.skus(), false);
     ItemValues values = values(product, rows, plan.values());
     if (detailNeedsWrite(remote, detail)) {
       weidian.updateWithDetail(remote, values, detail);
@@ -922,7 +926,8 @@ public class ProductSyncWorker implements ApplicationRunner {
    * The copy changes of one round. A read without a model list reconciles nothing (ADR-041 §9 row
    * 3); a combination Weidian returned twice is ambiguous and is left untouched.
    */
-  private static SkuPlan skuPlan(List<ProductSkuDO> rows, List<RemoteSku> remoteSkus) {
+  private static SkuPlan skuPlan(
+      List<ProductSkuDO> rows, List<RemoteSku> remoteSkus, boolean source) {
     List<SkuValue> values = new ArrayList<>();
     List<SkuAddition> additions = new ArrayList<>();
     List<Long> deletions = new ArrayList<>();
@@ -954,7 +959,12 @@ public class ProductSyncWorker implements ApplicationRunner {
         if (match.skuId() == null) {
           notes.add(UNMATCHED_MODEL + "（微店缺少型号 ID，无法更新）：" + row.getAttrKey());
         } else {
-          values.add(new SkuValue(match.skuId(), row.getPrice(), row.getStock()));
+          values.add(
+              new SkuValue(
+                  match.skuId(),
+                  row.getPrice(),
+                  row.getStock(),
+                  source ? row.getMerchantCode() : null));
         }
         continue;
       }
@@ -962,7 +972,9 @@ public class ProductSyncWorker implements ApplicationRunner {
       if (attributes.isEmpty()) {
         notes.add(UNMATCHED_MODEL + "（系统型号属性不完整，无法新增）：" + row.getAttrKey());
       } else {
-        additions.add(new SkuAddition(attributes, row.getPrice(), row.getStock()));
+        additions.add(
+            new SkuAddition(
+                attributes, row.getPrice(), row.getStock(), source ? row.getMerchantCode() : null));
       }
     }
     for (RemoteSku sku : remoteSkus) {

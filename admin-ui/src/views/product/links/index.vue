@@ -17,6 +17,7 @@ import {
   refreshSourceProduct,
   listSourceProducts,
   addSourceProduct,
+  parseSourceIds,
   setSourceProductStatus,
   type SourceProduct,
   type SourceProductQuery
@@ -70,6 +71,79 @@ const shopId = ref("");
 const itemId = ref("");
 const validItemId = computed(() => /^[0-9]{1,32}$/.test(itemId.value));
 
+const batch = ref(false);
+const ids = ref<string[]>([]);
+const duplicates = ref(0);
+const failures = ref<string[]>([]);
+const done = ref(0);
+const importing = ref(false);
+const cancelBatch = ref(false);
+const fileName = ref("");
+let batchTenant: string | null | undefined;
+
+function resetBatch() {
+  ids.value = [];
+  duplicates.value = 0;
+  done.value = 0;
+  failures.value = [];
+  fileName.value = "";
+}
+
+async function parseFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || adding.value) return;
+  resetBatch();
+  adding.value = true;
+  try {
+    const rows = (await parseSourceIds(file)).map(id => id.trim());
+    const bad = rows.findIndex(id => !/^[1-9][0-9]{0,31}$/.test(id));
+    if (bad >= 0) {
+      ElMessage.error(t("productLinks.invalidRow", { row: bad + 1 }));
+      return;
+    }
+    ids.value = [...new Set(rows)];
+    duplicates.value = rows.length - ids.value.length;
+    fileName.value = file.name;
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    adding.value = false;
+  }
+}
+
+async function importBatch() {
+  if (!shopId.value || !ids.value.length || adding.value || done.value) return;
+  const shop = shopId.value;
+  adding.value = importing.value = true;
+  cancelBatch.value = false;
+  try {
+    for (const id of ids.value) {
+      if (
+        disposed ||
+        cancelBatch.value ||
+        batchTenant !== user.user?.tenantId ||
+        !abilities.value.canEditProduct
+      )
+        break;
+      try {
+        await addSourceProduct(shop, id);
+      } catch (error) {
+        failures.value.push(
+          id + " · " + (error instanceof Error ? error.message : t("productLinks.importError"))
+        );
+        if (error instanceof ApiError && [0, 401, 403, 429].includes(error.status))
+          cancelBatch.value = true;
+      }
+      done.value++;
+    }
+    if (!disposed && batchTenant === user.user?.tenantId) await load();
+  } finally {
+    adding.value = importing.value = false;
+  }
+}
+
 async function openAdd(): Promise<void> {
   if (loadingShops.value || adding.value) return;
   loadingShops.value = true;
@@ -83,6 +157,9 @@ async function openAdd(): Promise<void> {
     }
     shopId.value = shops.value.length === 1 ? shops.value[0].id : "";
     itemId.value = "";
+    batchTenant = user.user?.tenantId;
+    batch.value = false;
+    resetBatch();
     addVisible.value = true;
   } catch (error) {
     notifyError(error);
@@ -92,6 +169,7 @@ async function openAdd(): Promise<void> {
 }
 
 async function addProduct(): Promise<void> {
+  if (batch.value) return importBatch();
   if (adding.value || !shopId.value || !validItemId.value) return;
   adding.value = true;
   try {
@@ -376,6 +454,7 @@ function onSize(next: number): void {
 
 onMounted(load);
 onDeactivated(() => {
+  cancelBatch.value = true;
   request++;
   refreshOnReturn = true;
 });
@@ -513,8 +592,14 @@ onActivated(() => {
       destroy-on-close
     >
       <el-form label-position="top" :disabled="adding" @submit.prevent="addProduct">
+        <el-radio-group v-model="batch" class="import-mode">
+          <el-radio-button :value="false">{{ t("productLinks.singleImport") }}</el-radio-button>
+          <el-radio-button :value="true" data-test="batch-mode">{{
+            t("productLinks.batchImport")
+          }}</el-radio-button>
+        </el-radio-group>
         <el-form-item :label="t('productLinks.addShop')" required>
-          <el-select v-model="shopId" filterable>
+          <el-select v-model="shopId" filterable @change="resetBatch">
             <el-option
               v-for="shop in shops"
               :key="shop.id"
@@ -523,7 +608,7 @@ onActivated(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('productLinks.addItemId')" required>
+        <el-form-item v-if="!batch" :label="t('productLinks.addItemId')" required>
           <el-input
             v-model.trim="itemId"
             data-test="source-add-id"
@@ -531,19 +616,51 @@ onActivated(() => {
             :placeholder="t('productLinks.addIdHint')"
           />
         </el-form-item>
-        <el-alert :title="t('productLinks.addHint')" type="info" :closable="false" />
+        <template v-if="batch">
+          <p>{{ t("productLinks.sheetHint") }}</p>
+          <input
+            type="file"
+            data-test="batch-file"
+            accept=".xlsx,.csv"
+            :disabled="adding"
+            :aria-label="t('productLinks.batchImport')"
+            @change="parseFile"
+          />
+          <p v-if="fileName" class="import-summary">
+            {{ fileName }} · {{ t("productLinks.sheetCount", { count: ids.length, duplicates }) }}
+          </p>
+          <el-alert :title="t('productLinks.sheetQuota')" type="warning" :closable="false" />
+          <p v-if="done || importing" aria-live="polite">
+            {{
+              t("productLinks.pullSummary", {
+                total: ids.length,
+                ok: done - failures.length,
+                failed: failures.length,
+                left: ids.length - done
+              })
+            }}
+          </p>
+          <div v-if="failures.length" class="import-errors">
+            <p v-for="failure in failures" :key="failure">{{ failure }}</p>
+          </div>
+        </template>
+        <el-alert v-else :title="t('productLinks.addHint')" type="info" :closable="false" />
       </el-form>
       <template #footer>
-        <el-button :disabled="adding" @click="addVisible = false">{{
-          t("common.cancel")
+        <el-button v-if="importing" :disabled="cancelBatch" @click="cancelBatch = true">{{
+          t("productLinks.stopBatch")
+        }}</el-button>
+        <el-button v-else :disabled="adding" @click="addVisible = false">{{
+          t(batch && done ? "productLinks.closeBatch" : "common.cancel")
         }}</el-button>
         <el-button
+          v-if="!batch || !done || importing"
           type="primary"
           :loading="adding"
-          :disabled="!shopId || !validItemId"
+          :disabled="!shopId || (batch ? !ids.length : !validItemId)"
           data-test="source-add-submit"
           @click="addProduct"
-          >{{ t("productLinks.addSubmit") }}</el-button
+          >{{ t(batch ? "productLinks.confirmBatch" : "productLinks.addSubmit") }}</el-button
         >
       </template>
     </el-dialog>
@@ -725,5 +842,17 @@ onActivated(() => {
   .link-filters {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.import-mode {
+  margin-bottom: 16px;
+}
+.import-summary,
+.import-errors {
+  overflow-wrap: anywhere;
+}
+.import-errors {
+  max-height: 180px;
+  overflow: auto;
+  color: var(--el-color-danger);
 }
 </style>

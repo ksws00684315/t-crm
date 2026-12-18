@@ -254,7 +254,12 @@ function beginEdit(): void {
 }
 
 function restoreSkuStructure() {
-  const prices = new Map(form.skus.map(sku => [sku.id, { price: sku.price, stock: sku.stock }]));
+  const prices = new Map(
+    form.skus.map(sku => [
+      sku.id,
+      { price: sku.price, stock: sku.stock, merchantCode: sku.merchantCode }
+    ])
+  );
   const single = singleSku.value;
   resetSkuDraft();
   for (const sku of form.skus) Object.assign(sku, prices.get(sku.id));
@@ -562,14 +567,17 @@ async function save(): Promise<void> {
           ? skus.map((sku): SourceProductSkuEdit => {
               const price = sku.price.trim();
               const stock = sku.stock!;
+              const code =
+                sku.merchantCode == null ? {} : { merchantCode: sku.merchantCode.trim() };
               return savedIds.has(sku.id)
-                ? { id: sku.id, price, stock }
+                ? { id: sku.id, price, stock, ...code }
                 : {
                     attrValues: sku.attrValues.map(attr => ({
                       attrTitle: attr.attrTitle,
                       attrValue: attr.attrValue
                     })),
                     price,
+                    ...code,
                     stock
                   };
             })
@@ -797,6 +805,21 @@ onMounted(loadDetail);
                 row.attrValues.find((attr: { attrTitle: string }) => attr.attrTitle === category)
                   ?.attrValue ?? "—"
               }}</template>
+            </el-table-column>
+            <el-table-column
+              v-if="modelMode === 'multiple'"
+              :label="t('productLinks.skuCode')"
+              min-width="170"
+            >
+              <template #default="{ row }">
+                <el-input
+                  v-model="row.merchantCode"
+                  maxlength="64"
+                  :disabled="!editable"
+                  :aria-label="t('productLinks.skuCode')"
+                  data-test="sku-code"
+                />
+              </template>
             </el-table-column>
             <el-table-column :label="t('productLinks.variantImage')" width="100">
               <template #default="{ row }">

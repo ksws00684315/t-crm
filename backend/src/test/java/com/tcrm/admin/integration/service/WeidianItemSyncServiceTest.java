@@ -125,12 +125,13 @@ class WeidianItemSyncServiceTest {
          "deliveryTime":{"deliveryTimeType":0,"payBefore":18,"afterPayDeliveryAt":86400000},
          "tempAttr":true,
          "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
-         "skus":[{"id":"9001","attr_ids":"101","price":"99.00","stock":2,"costPrice":"10.00"}],
+         "skus":[{"id":"9001","sku_merchant_code":"000-OLD","attr_ids":"101","price":"99.00","stock":2,"costPrice":"10.00"}],
          "shopPropertyDOS":[{"propertyId":7,"propertyValues":[{"propertyValueId":70,"selected":1}]}]}
         """;
     when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
 
     RemoteItem current = service.probe(1L, "7001").orElseThrow();
+    assertThat(current.skus().getFirst().merchantCode()).isEqualTo("000-OLD");
     service.update(
         current,
         new ItemValues(
@@ -138,7 +139,7 @@ class WeidianItemSyncServiceTest {
             List.of("https://img.example/c.jpg"),
             new BigDecimal("88.00"),
             false,
-            List.of(new SkuValue(9001L, new BigDecimal("77.00"), 9))));
+            List.of(new SkuValue(9001L, new BigDecimal("77.00"), 9, "001-A"))));
 
     ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
     verify(weidian).updateItem(eq(1L), captor.capture());
@@ -180,6 +181,7 @@ class WeidianItemSyncServiceTest {
               assertThat(sku.skuId()).isEqualTo(9001L);
               assertThat(sku.price()).isEqualByComparingTo("77.00");
               assertThat(sku.stock()).isEqualTo(9);
+              assertThat(sku.merchantCode()).isEqualTo("001-A");
               assertThat(sku.attributeIds()).containsExactly(101L);
               assertThat(sku.costPrice()).isEqualByComparingTo("10.00");
             });
