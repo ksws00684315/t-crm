@@ -92,6 +92,32 @@ class OrderSplitAllocatorTest {
         .isInstanceOf(AllocationException.class);
   }
 
+  @Test
+  void shouldTreatNullOptionalAmountsAsZero() {
+    OrderDO parent = new OrderDO();
+    parent.setPayAmount(new BigDecimal("10.00"));
+    List<OrderItemDO> lines = List.of(line(1L, "10.00"));
+    Map<Long, Long> target = new LinkedHashMap<>();
+    target.put(1L, 100L);
+
+    Allocation allocation = OrderSplitAllocator.allocate(parent, lines, target);
+
+    assertThat(allocation.groups().get(Group.kol(100L)).freight()).isEqualByComparingTo("0.00");
+    assertThat(allocation.groups().get(Group.kol(100L)).totalAmount()).isEqualByComparingTo("0.00");
+    assertThat(allocation.groups().get(Group.kol(100L)).discount()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void shouldFailWhenParentPayAmountIsNull() {
+    OrderDO parent = new OrderDO();
+    List<OrderItemDO> lines = List.of(line(1L, "10.00"));
+    Map<Long, Long> target = new LinkedHashMap<>();
+    target.put(1L, 100L);
+
+    assertThatThrownBy(() -> OrderSplitAllocator.allocate(parent, lines, target))
+        .isInstanceOf(AllocationException.class);
+  }
+
   private static OrderDO order(
       String payAmount, String freight, String totalAmount, String discount) {
     OrderDO order = new OrderDO();
