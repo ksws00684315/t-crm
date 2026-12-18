@@ -31,7 +31,11 @@ import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
 import RowActions, { type RowAction } from "@/components/RowActions.vue";
 import { useUserStore } from "@/stores/user";
-import { formatAmountWithCurrency, formatInstant } from "@/utils/format";
+import {
+  formatAmountRangeWithCurrency,
+  formatAmountWithCurrency,
+  formatInstant
+} from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 import { productAbilities } from "@/utils/permission";
 import { readPageSize } from "@/utils/table-prefs";
@@ -119,7 +123,7 @@ const columns = computed<DataColumn[]>(() => [
     interactive: true,
     tooltip: false
   },
-  { key: "price", label: t("productLinks.price"), minWidth: 85, amount: true, align: "right" },
+  { key: "price", label: t("productLinks.price"), minWidth: 124, amount: true, align: "right" },
   { key: "sales", label: t("productLinks.sales"), minWidth: 65 },
   { key: "stock", label: t("productLinks.stock"), minWidth: 72 },
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
@@ -160,6 +164,13 @@ function statusText(status: 0 | 1): string {
 
 function asProduct(row: object): SourceProduct {
   return row as SourceProduct;
+}
+
+function priceText(product: SourceProduct): string {
+  return (
+    formatAmountRangeWithCurrency(product.minPrice, product.maxPrice, product.priceCurrency) ??
+    formatAmountWithCurrency(product.price, product.priceCurrency)
+  );
 }
 
 function openProduct(id: string, edit = false): void {
@@ -608,7 +619,7 @@ onActivated(() => {
         </div>
       </template>
       <template #cell-price="{ row }">
-        {{ formatAmountWithCurrency(asProduct(row).price, asProduct(row).priceCurrency) }}
+        {{ priceText(asProduct(row)) }}
       </template>
       <template #cell-sales="{ row }">{{ asProduct(row).salesQuantity ?? "—" }}</template>
       <template #cell-stock="{ row }">{{ asProduct(row).stock ?? "—" }}</template>

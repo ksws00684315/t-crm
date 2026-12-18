@@ -7,8 +7,10 @@ import java.util.List;
 
 /**
  * One original product row. {@code price} 2 decimals in {@code priceCurrency} (ISO 4217, ADR-021);
- * {@code rate} 4-decimal fraction, null when unset. Sync fields come from the state row: {@code
- * syncStatus} is {@code NOT_TRACKED} and {@code revision} null when there is none.
+ * {@code rate} 4-decimal fraction, null when unset. {@code minPrice} and {@code maxPrice} are the
+ * lowest and highest saved model prices (2 decimals), null when the product has no models or no
+ * usable price; only the list fills them. Sync fields come from the state row: {@code syncStatus}
+ * is {@code NOT_TRACKED} and {@code revision} null when there is none.
  */
 public record ProductVO(
     Long id,
@@ -35,7 +37,9 @@ public record ProductVO(
     Integer copyTotal,
     Integer copyFailed,
     Instant lastSyncedAt,
-    String lastError) {
+    String lastError,
+    String minPrice,
+    String maxPrice) {
   static ProductVO from(ProductDTO p) {
     return new ProductVO(
         p.id(),
@@ -62,6 +66,8 @@ public record ProductVO(
         p.copyTotal(),
         p.copyFailed(),
         p.lastSyncedAt(),
-        p.lastError());
+        p.lastError(),
+        ProductRules.priceText(p.minPrice()),
+        ProductRules.priceText(p.maxPrice()));
   }
 }

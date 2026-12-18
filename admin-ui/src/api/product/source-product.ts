@@ -13,6 +13,8 @@ export interface SourceProduct {
   imageUrl: string | null;
   price: string | null;
   priceCurrency: string | null;
+  minPrice?: string | null;
+  maxPrice?: string | null;
   status: 0 | 1;
   createTime: string | null;
   modelCount?: number;

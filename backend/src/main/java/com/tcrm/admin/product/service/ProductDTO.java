@@ -38,4 +38,6 @@ public record ProductDTO(
     Instant updateTime,
     Long salesQuantity,
     Integer modelCount,
-    Long totalStock) {}
+    Long totalStock,
+    BigDecimal minPrice,
+    BigDecimal maxPrice) {}

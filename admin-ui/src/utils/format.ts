@@ -79,6 +79,47 @@ export function formatAmountWithCurrency(
   return symbol ? `${sign}${symbol}${value}` : `${sign}${value} ${code}`;
 }
 
+/** Format pieces for one range endpoint; `key` is the canonical numeric value. */
+function parseRangeEndpoint(text: string): { sign: string; digits: string; key: string } | null {
+  const match = AMOUNT_PATTERN.exec(text);
+  if (!match) return null;
+  const [, sign = "", rawInteger = "", fraction] = match;
+  const integerPart = groupIntegerPart(rawInteger.replace(/^0+(?=\d)/, "") || "0");
+  const trimmed = fraction === undefined ? "" : fraction.replace(/0+$/, "");
+  const digits = trimmed ? `${integerPart}.${trimmed}` : integerPart;
+  const canonicalInteger = rawInteger.replace(/^0+(?=\d)/, "") || "0";
+  const canonical = trimmed ? `${canonicalInteger}.${trimmed}` : canonicalInteger;
+  const key = canonical === "0" ? "0" : `${sign === "-" ? "-" : ""}${canonical}`;
+  return { sign, digits, key };
+}
+
+/**
+ * Range for a multi-model product price (task 184): the currency symbol appears only before the
+ * first number ("¥0.01~100", "0.01~100 USD") and decimals keep their actual precision with
+ * trailing zeros removed. Returns null when an endpoint is missing, invalid or numerically equal,
+ * so callers fall back to the single-value formatter.
+ */
+export function formatAmountRangeWithCurrency(
+  min: string | null | undefined,
+  max: string | null | undefined,
+  currency?: string | null
+): string | null {
+  if (min === null || min === undefined || max === null || max === undefined) return null;
+  const minText = String(min).trim();
+  const maxText = String(max).trim();
+  if (!minText || !maxText) return null;
+  const minParts = parseRangeEndpoint(minText);
+  const maxParts = parseRangeEndpoint(maxText);
+  if (!minParts || !maxParts || minParts.key === maxParts.key) return null;
+  const code = (currency || "CNY").toUpperCase();
+  const symbol = CURRENCY_SYMBOLS[code];
+  const first = symbol
+    ? `${minParts.sign}${symbol}${minParts.digits}`
+    : `${minParts.sign}${minParts.digits}`;
+  const range = `${first}~${maxParts.sign}${maxParts.digits}`;
+  return symbol ? range : `${range} ${code}`;
+}
+
 /** Kept as a named alias so existing call sites share the same formatting rules. */
 export function formatPrice(
   price: string | null | undefined,

@@ -5,6 +5,7 @@ import {
   formatInstant,
   formatInstantToMinute,
   formatNameWithCode,
+  formatAmountRangeWithCurrency,
   formatAmountWithCurrency
 } from "../format";
 
@@ -33,6 +34,40 @@ describe("formatAmountWithCurrency", () => {
     expect(formatAmountWithCurrency(null)).toBe("-");
     expect(formatAmountWithCurrency(undefined)).toBe("-");
     expect(formatAmountWithCurrency("")).toBe("-");
+  });
+});
+
+describe("formatAmountRangeWithCurrency", () => {
+  it("puts the currency symbol only before the first number and keeps actual decimals", () => {
+    expect(formatAmountRangeWithCurrency("0.01", "100.00", "CNY")).toBe("¥0.01~100");
+    expect(formatAmountRangeWithCurrency("12.50", "99.90")).toBe("¥12.5~99.9");
+    expect(formatAmountRangeWithCurrency("12.50", "99.90", "USD")).toBe("$12.5~99.9");
+  });
+
+  it("groups the integer part of both endpoints", () => {
+    expect(formatAmountRangeWithCurrency("1200", "2500")).toBe("¥1,200~2,500");
+    expect(formatAmountRangeWithCurrency("1234.50", "12345.67")).toBe("¥1,234.5~12,345.67");
+  });
+
+  it("falls back when values are equal or either endpoint is missing or invalid", () => {
+    expect(formatAmountRangeWithCurrency("12.00", "12")).toBeNull();
+    expect(formatAmountRangeWithCurrency("-0.00", "0")).toBeNull();
+    expect(formatAmountRangeWithCurrency(null, "100")).toBeNull();
+    expect(formatAmountRangeWithCurrency("0.01", null)).toBeNull();
+    expect(formatAmountRangeWithCurrency(undefined, undefined)).toBeNull();
+    expect(formatAmountRangeWithCurrency("", "100")).toBeNull();
+    expect(formatAmountRangeWithCurrency("0.01", "  ")).toBeNull();
+    expect(formatAmountRangeWithCurrency("abc", "100")).toBeNull();
+  });
+
+  it("keeps the currency code once for unknown currencies and CNY default", () => {
+    expect(formatAmountRangeWithCurrency("0.01", "100.00", "JPY")).toBe("0.01~100 JPY");
+    expect(formatAmountRangeWithCurrency("0.01", "100.00", null)).toBe("¥0.01~100");
+  });
+
+  it("keeps the sign rules of the single-value formatter", () => {
+    expect(formatAmountRangeWithCurrency("-5.00", "10.00")).toBe("-¥5~10");
+    expect(formatAmountRangeWithCurrency("5.00", "-1.00")).toBe("¥5~-1");
   });
 });
 

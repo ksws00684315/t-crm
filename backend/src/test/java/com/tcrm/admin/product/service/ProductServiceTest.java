@@ -1,0 +1,144 @@
+package com.tcrm.admin.product.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.tcrm.admin.product.api.ProductInventoryApi;
+import com.tcrm.admin.product.mapper.KolItemMapper;
+import com.tcrm.admin.product.mapper.ProductMapper;
+import com.tcrm.admin.product.mapper.ProductSkuMapper;
+import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
+import com.tcrm.admin.product.mapper.ShopMapper;
+import com.tcrm.admin.product.model.ProductDO;
+import com.tcrm.admin.product.model.ProductSyncStateDO;
+import com.tcrm.admin.product.model.ShopDO;
+import com.tcrm.admin.security.api.AccountDTO;
+import com.tcrm.admin.security.api.CurrentUserContext;
+import com.tcrm.admin.security.api.DataScope;
+import com.tcrm.admin.security.api.Role;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.springframework.context.ApplicationEventPublisher;
+
+/** List page summary aggregation (task 184): model count, stock and price range. */
+class ProductServiceTest {
+  private final ProductMapper products = mock(ProductMapper.class);
+  private final ShopMapper shops = mock(ShopMapper.class);
+  private final KolItemMapper kolItems = mock(KolItemMapper.class);
+  private final ProductSkuMapper skus = mock(ProductSkuMapper.class);
+  private final ProductSyncStateMapper syncStates = mock(ProductSyncStateMapper.class);
+  private final ProductCodeGenerator codes = mock(ProductCodeGenerator.class);
+  private final CurrentUserContext current = mock(CurrentUserContext.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+  private final ProductInventoryApi inventory = mock(ProductInventoryApi.class);
+
+  private ProductService service;
+
+  @BeforeAll
+  static void initMybatisPlus() {
+    var assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+    TableInfoHelper.initTableInfo(assistant, ProductDO.class);
+    TableInfoHelper.initTableInfo(assistant, ShopDO.class);
+    TableInfoHelper.initTableInfo(assistant, ProductSyncStateDO.class);
+  }
+
+  @BeforeEach
+  void setUp() {
+    service =
+        new ProductService(
+            products, shops, kolItems, skus, syncStates, codes, current, events, inventory);
+    when(current.user())
+        .thenReturn(
+            new AccountDTO(
+                1L,
+                "operator",
+                null,
+                "运营",
+                null,
+                Role.STAFF,
+                DataScope.ALL,
+                1,
+                null,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                1,
+                1L,
+                "默认公司",
+                true,
+                Set.of("product:view"),
+                null));
+    ShopDO shop = new ShopDO();
+    shop.setId(2L);
+    shop.setShopName("来源店");
+    shop.setWeidianShopId("100");
+    when(shops.selectList(any())).thenReturn(List.of(shop));
+    when(products.paidSales(any(), any())).thenReturn(List.of());
+    when(syncStates.selectList(any())).thenReturn(List.of());
+    when(kolItems.countCurrentByProductIds(any())).thenReturn(List.of());
+  }
+
+  private static ProductFilterDTO filter() {
+    return new ProductFilterDTO(
+        null, null, null, null, null, 1, 20, null, null, null, null, null, null, null, null);
+  }
+
+  private static ProductDO product() {
+    ProductDO product = new ProductDO();
+    product.setId(7L);
+    product.setProductCode("P000007");
+    product.setShopId(2L);
+    product.setWeidianItemId("2001");
+    product.setName("鞋");
+    product.setPrice(new BigDecimal("0.01"));
+    product.setPriceCurrency("CNY");
+    product.setStatus(1);
+    product.setStock(5);
+    product.setCreateTime(Instant.parse("2026-01-01T00:00:00Z"));
+    return product;
+  }
+
+  private void stubPage(int totalModels, Long totalStock, BigDecimal min, BigDecimal max) {
+    Page<ProductDO> page = new Page<>(1, 20);
+    page.setRecords(List.of(product()));
+    page.setTotal(1);
+    when(products.selectPage(ArgumentMatchers.<Page<ProductDO>>any(), any())).thenReturn(page);
+    when(skus.summarize(List.of(7L)))
+        .thenReturn(List.of(new ProductSkuMapper.Summary(7L, totalModels, totalStock, min, max)));
+  }
+
+  @Test
+  void shouldPassModelPriceRangeFromSummary() {
+    stubPage(2, 8L, new BigDecimal("0.01"), new BigDecimal("100.00"));
+
+    ProductDTO row = service.page(filter()).items().getFirst();
+
+    assertThat(row.price()).isEqualByComparingTo("0.01");
+    assertThat(row.modelCount()).isEqualTo(2);
+    assertThat(row.totalStock()).isEqualTo(8L);
+    assertThat(row.minPrice()).isEqualByComparingTo("0.01");
+    assertThat(row.maxPrice()).isEqualByComparingTo("100.00");
+  }
+
+  @Test
+  void shouldLeavePriceRangeNull_whenProductHasNoModels() {
+    stubPage(0, 0L, null, null);
+
+    ProductDTO row = service.page(filter()).items().getFirst();
+
+    assertThat(row.minPrice()).isNull();
+    assertThat(row.maxPrice()).isNull();
+    assertThat(row.modelCount()).isZero();
+    assertThat(row.totalStock()).isZero();
+  }
+}
