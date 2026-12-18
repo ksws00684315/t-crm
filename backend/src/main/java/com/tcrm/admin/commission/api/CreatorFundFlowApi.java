@@ -27,9 +27,14 @@ public interface CreatorFundFlowApi {
 
   Totals totals(AccountDTO user, Query query);
 
-  record Totals(BigDecimal frozen, BigDecimal available, BigDecimal withdrawn, BigDecimal prepaid) {
+  record Totals(
+      BigDecimal frozen,
+      BigDecimal available,
+      BigDecimal withdrawing,
+      BigDecimal withdrawn,
+      BigDecimal prepaid) {
     public BigDecimal commission() {
-      return frozen.add(available).add(withdrawn);
+      return frozen.add(available).add(withdrawing).add(withdrawn);
     }
   }
 

@@ -86,6 +86,7 @@ const zhCN = {
       statuses: {
         FROZEN: "冻结中",
         AVAILABLE: "可提现",
+        WITHDRAWING: "提现中",
         WITHDRAWN: "已提现",
         CLAWBACK: "扣回",
         PREPAID: "已预付"

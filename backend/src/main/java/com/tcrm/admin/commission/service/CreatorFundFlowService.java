@@ -68,7 +68,7 @@ public class CreatorFundFlowService implements CreatorFundFlowApi {
 
   private PageResult<FundFlow> listInCompany(AccountDTO user, Query query) {
     var scope = displayScope(user, query);
-    var rows = new ArrayList<>(balances(user.tenantId(), scope));
+    var rows = new ArrayList<>(balances(user.tenantId(), scope).rows());
     appendPostings(
         rows,
         flows.withdrawals(user.tenantId(), query.creatorId(), query.from(), query.until()),
@@ -146,12 +146,12 @@ public class CreatorFundFlowService implements CreatorFundFlowApi {
           var scope = displayScope(user, query);
           var balances = balances(user.tenantId(), scope);
           var frozen =
-              balances.stream()
+              balances.rows().stream()
                   .filter(row -> row.status() == Status.FROZEN)
                   .map(FundFlow::amount)
                   .reduce(ZERO, BigDecimal::add);
           var available =
-              balances.stream()
+              balances.rows().stream()
                   .filter(row -> row.status() == Status.AVAILABLE)
                   .map(FundFlow::amount)
                   .reduce(ZERO, BigDecimal::add);
@@ -170,7 +170,7 @@ public class CreatorFundFlowService implements CreatorFundFlowApi {
                       .map(payment -> payment.amountCny())
                       .reduce(ZERO, BigDecimal::add)
                   : null;
-          return new Totals(frozen, available, withdrawn, prepaid);
+          return new Totals(frozen, available, balances.withdrawing(), withdrawn, prepaid);
         });
   }
 
@@ -190,15 +190,23 @@ public class CreatorFundFlowService implements CreatorFundFlowApi {
     return new DisplayScope(query, owner, visible);
   }
 
-  private List<FundFlow> balances(long tenantId, DisplayScope scope) {
+  private record Balances(List<FundFlow> rows, BigDecimal withdrawing) {}
+
+  private Balances balances(long tenantId, DisplayScope scope) {
     var query = scope.query();
     var snapshots = flows.snapshots(tenantId, query.creatorId());
     if (snapshots.isEmpty()) {
-      return List.of();
+      return new Balances(List.of(), ZERO);
     }
+    var pending = new HashMap<Long, BigDecimal>();
     var occupied = new HashMap<Long, BigDecimal>();
     for (var occupation : withdrawals.listOccupationsByKol(query.creatorId())) {
       occupied.merge(occupation.orderItemId(), occupation.occupiedCny(), BigDecimal::add);
+      // Paid allocations already appear in withdrawals. Count only active holds on visible lines.
+      if ("PENDING_REVIEW".equals(occupation.status())
+          || "PENDING_PAYMENT".equals(occupation.status())) {
+        pending.merge(occupation.orderItemId(), occupation.occupiedCny(), BigDecimal::add);
+      }
     }
     var active =
         withdrawals.sumActiveOccupiedByKol(List.of(query.creatorId())).stream()
@@ -214,6 +222,7 @@ public class CreatorFundFlowService implements CreatorFundFlowApi {
       budget = budget.subtract(amount);
     }
     Map<BalanceKey, FundFlow> rows = new HashMap<>();
+    BigDecimal withdrawing = ZERO;
     for (var item : snapshots) {
       var isAllocatable = available.containsKey(item.stateId());
       var blocked =
@@ -225,6 +234,7 @@ public class CreatorFundFlowService implements CreatorFundFlowApi {
                   .min(budget);
       budget = budget.subtract(blocked);
       if (scope.includes(item.shopId(), item.ownerId()) && inPeriod(item.payTime(), query)) {
+        withdrawing = withdrawing.add(pending.getOrDefault(item.orderItemId(), ZERO));
         addBalance(
             rows,
             item,
@@ -233,7 +243,7 @@ public class CreatorFundFlowService implements CreatorFundFlowApi {
         addBalance(rows, item, Status.AVAILABLE, available.getOrDefault(item.stateId(), ZERO));
       }
     }
-    return List.copyOf(rows.values());
+    return new Balances(List.copyOf(rows.values()), withdrawing);
   }
 
   private static void addBalance(

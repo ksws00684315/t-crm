@@ -653,6 +653,10 @@ const incomeHistory = computed(() => {
       detailTerms: [
         { label: t("analytics.fundFlows.statuses.FROZEN"), value: skuMoney(funds?.frozen) },
         { label: t("analytics.fundFlows.statuses.AVAILABLE"), value: skuMoney(funds?.available) },
+        {
+          label: t("analytics.fundFlows.statuses.WITHDRAWING"),
+          value: skuMoney(funds?.withdrawing)
+        },
         { label: t("analytics.fundFlows.statuses.WITHDRAWN"), value: skuMoney(funds?.withdrawn) }
       ]
     },
@@ -1416,6 +1420,13 @@ function changeSize(next: number): void {
 }
 .analytics-detail__history .analytics-detail__cards {
   grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
+.analytics-detail__history :deep(.metric-card__note.metric-card__terms) {
+  white-space: normal;
+  text-wrap: balance;
+}
+.analytics-detail__history :deep(.metric-card__terms > span) {
+  display: inline-block;
 }
 .analytics-detail__metadata {
   display: flex;
