@@ -139,6 +139,7 @@ public class ProductService {
         filter.syncStatus() != null,
         "COALESCE((SELECT s.sync_status FROM crm_product_sync_state s WHERE s.product_id = crm_product.id AND s.tenant_id = crm_product.tenant_id), 'NOT_TRACKED') = {0}",
         filter.syncStatus());
+    query.apply(ProductMapper.MANAGED);
     var result = products.selectPage(new Page<>(filter.page(), filter.size()), query);
     Map<Long, ShopDO> shopMap = shopMap(result.getRecords().stream().map(ProductDO::getShopId));
     var ids = result.getRecords().stream().map(ProductDO::getId).toList();
@@ -184,6 +185,7 @@ public class ProductService {
     return products
         .selectList(
             new LambdaQueryWrapper<ProductDO>()
+                .apply(ProductMapper.MANAGED)
                 .select(ProductDO::getId)
                 .orderByAsc(ProductDO::getId))
         .stream()
@@ -291,7 +293,7 @@ public class ProductService {
 
   ProductDO require(Long id) {
     ProductDO product = products.selectById(id);
-    if (product == null) {
+    if (product == null || products.outsideRegistry(product.getId())) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
     return product;

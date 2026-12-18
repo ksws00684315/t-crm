@@ -63,6 +63,22 @@ class ProductSyncTasksTest {
   }
 
   @Test
+  void registryDoesNotFallBackToLegacyCopiesWhenNoneAreApproved() {
+    when(kolItems.registryEnabled()).thenReturn(true);
+    assertThat(book.currentCopies(42L)).isEmpty();
+    verify(kolItems).verifiedCopies(42L);
+    verify(kolItems, never()).selectList(any());
+  }
+
+  @Test
+  void onlyApprovedTargetsAreReturned() {
+    KolItemDO target = copy(81L, 18L, "12345");
+    when(kolItems.registryEnabled()).thenReturn(true);
+    when(kolItems.verifiedCopies(42L)).thenReturn(List.of(target));
+    assertThat(book.currentCopies(42L)).containsExactly(target);
+  }
+
+  @Test
   void shouldCreateOnlyTheSourceDetail_whenTheSourceRevisionIsBehind() {
     ProductSyncStateDO state = state(5, 4, 5);
 

@@ -98,7 +98,7 @@ public class WeidianItemChangeService implements WeidianItemChangeApi {
                 .eq(ProductDO::getShopId, shop.getId())
                 .eq(ProductDO::getWeidianItemId, row.getItemId())
                 .last("LIMIT 1"));
-    if (product == null) {
+    if (product == null || products.outsideRegistry(product.getId())) {
       // A copy edited directly in Weidian is overwritten by the next sync and not processed here.
       KolItemDO copy = kolItems.findCurrentByShopItem(shop.getId(), row.getItemId());
       return ChangeResult.ignored(copy == null ? UNKNOWN_ITEM : COPY_EDITED);

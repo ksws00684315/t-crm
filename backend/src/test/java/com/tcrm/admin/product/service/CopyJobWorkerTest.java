@@ -91,6 +91,36 @@ class CopyJobWorkerTest {
   }
 
   @Test
+  void registryRejectsUnlistedSourceBeforeConsumingQuota() {
+    stubJob(job(1L, 10L, 20L, 5L), pending(100L, "90002"));
+    when(products.registryEnabled()).thenReturn(true);
+
+    worker.processJob(1L);
+
+    verify(products).registeredSource("90002");
+    verify(kolItems, never()).findCurrentByWeidianItem(any());
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
+    verify(tokens, never()).consume(anyLong(), anyInt());
+  }
+
+  @Test
+  void registryReusesPendingHistoricalLinkWithoutCopyingAgain() {
+    stubJob(job(1L, 10L, 20L, 5L), pending(100L, "10001"));
+    when(products.registryEnabled()).thenReturn(true);
+    when(products.registeredSource("10001")).thenReturn(product(50L, 5L, "10001"));
+    when(shops.selectById(5L)).thenReturn(shop(5L));
+    KolItemDO existing = new KolItemDO();
+    existing.setWeidianItemId("90002");
+    when(kolItems.pendingOrVerified(10L, "10001")).thenReturn(existing);
+
+    worker.processJob(1L);
+
+    verify(kolItems).pendingOrVerified(10L, "10001");
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
+    verify(tokens, never()).consume(anyLong(), anyInt());
+  }
+
+  @Test
   void shouldSkipWithoutCopyOrQuota_whenOwnExclusiveItem() {
     CopyJobDO job = job(1L, 10L, 20L, 5L);
     CopyJobItemDO row = pending(100L, "90001");
