@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.RefundDetailResponse;
+import com.tcrm.admin.kol.api.KolOwnershipApi;
 import com.tcrm.admin.order.api.OrderStatsDateChangedEvent;
 import com.tcrm.admin.order.mapper.OrderItemMapper;
 import com.tcrm.admin.order.mapper.OrderMapper;
@@ -21,6 +23,8 @@ import com.tcrm.admin.order.mapper.RefundMapper;
 import com.tcrm.admin.order.model.OrderDO;
 import com.tcrm.admin.order.model.OrderItemDO;
 import com.tcrm.admin.order.model.RefundDO;
+import com.tcrm.admin.product.api.KolItemRefDTO;
+import com.tcrm.admin.product.api.OrderMappingApi;
 import com.tcrm.admin.shared.CurrentTenantResolver;
 import com.tcrm.admin.shared.TenantScope;
 import com.tcrm.admin.shared.TestTransactions;
@@ -42,6 +46,9 @@ class OrderWriterTest {
   private final OrderSettlementFlowMapper settlementFlows = mock(OrderSettlementFlowMapper.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final CurrentTenantResolver tenantResolver = mock(CurrentTenantResolver.class);
+  private final OrderFamilyResolver family = mock(OrderFamilyResolver.class);
+  private final OrderMappingApi mappings = mock(OrderMappingApi.class);
+  private final KolOwnershipApi ownership = mock(KolOwnershipApi.class);
   private final OrderCommissionSync commissionSync =
       new OrderCommissionSync(
           mock(org.springframework.context.ApplicationEventPublisher.class),
@@ -57,7 +64,27 @@ class OrderWriterTest {
           commissionSync,
           settlementFlows,
           events,
-          tenantResolver);
+          tenantResolver,
+          family,
+          mappings,
+          ownership);
+
+  /** Split-family tests run against a mock commission sync so line routing stays isolated. */
+  private final OrderCommissionSync splitSync = mock(OrderCommissionSync.class);
+
+  private final OrderWriter splitWriter =
+      new OrderWriter(
+          orders,
+          items,
+          refunds,
+          attribution,
+          splitSync,
+          settlementFlows,
+          events,
+          tenantResolver,
+          family,
+          mappings,
+          ownership);
 
   @Test
   void shouldMarkFormerStatisticsDay_whenPaymentTimeMoves() {
@@ -584,5 +611,375 @@ class OrderWriterTest {
 
     verify(items).insert(nextLine);
     verify(items, never()).deleteById(anyLong());
+  }
+
+  // --- Split-family write path (task 187) ---
+
+  private static OrderDO splitParent() {
+    var p = order();
+    p.setAttributionStatus("SPLIT");
+    p.setOrderTime(Instant.parse("2026-11-02T09:00:00Z"));
+    p.setPayTime(Instant.parse("2026-11-02T10:00:00Z"));
+    p.setOrderStatus("PAID");
+    p.setRawStatus("PAID");
+    p.setSource(1);
+    p.setPayAmount(new BigDecimal("100.00"));
+    p.setTotalAmount(new BigDecimal("105.00"));
+    p.setFreight(new BigDecimal("5.00"));
+    p.setDiscount(BigDecimal.ZERO.setScale(2));
+    return p;
+  }
+
+  private static OrderDO child(long id, int seq, Long kolId, String status) {
+    var c = new OrderDO();
+    c.setId(id);
+    c.setTenantId(1L);
+    c.setShopId(5L);
+    c.setParentOrderId(10L);
+    c.setSourceWeidianOrderId("100");
+    c.setSplitSeq(seq);
+    c.setWeidianOrderId("100-" + seq);
+    c.setKolId(kolId);
+    c.setAttributionStatus(status);
+    c.setSource(1);
+    return c;
+  }
+
+  private static OrderItemDO splitLine(long id, long orderId, String sub, String pay, Long kolId) {
+    var i = new OrderItemDO();
+    i.setId(id);
+    i.setOrderId(orderId);
+    i.setSubOrderId(sub);
+    i.setWeidianItemId("90");
+    i.setSkuId("sku");
+    i.setQuantity(1);
+    i.setPayAmount(new BigDecimal(pay));
+    i.setRefundAmount(BigDecimal.ZERO.setScale(2));
+    i.setAttributionType(kolId == null ? 0 : 1);
+    i.setKolId(kolId);
+    return i;
+  }
+
+  private void stubFamily(OrderDO parent, List<OrderDO> children, List<OrderItemDO> allItems) {
+    when(family.isSplitParent(parent)).thenReturn(true);
+    when(family.childrenOf(10L)).thenReturn(children);
+    when(family.allItems(any(OrderDO.class))).thenReturn(allItems);
+    for (OrderDO childOrder : children) {
+      List<OrderItemDO> own =
+          allItems.stream().filter(i -> i.getOrderId().equals(childOrder.getId())).toList();
+      when(family.itemsOf(childOrder.getId())).thenReturn(own);
+    }
+  }
+
+  @Test
+  void shouldUpdateSplitFamilyAndReallocate_whenSubsequentSyncArrives() {
+    var parent = splitParent();
+    var childA = child(20L, 1, 11L, "ATTRIBUTED");
+    var childB = child(21L, 2, 12L, "ATTRIBUTED");
+    var lineA = splitLine(30L, 20L, "sa", "70.00", 11L);
+    var lineB = splitLine(31L, 21L, "sb", "30.00", 12L);
+    stubFamily(parent, List.of(childA, childB), List.of(lineA, lineB));
+    when(orders.selectOne(any())).thenReturn(parent);
+    when(orders.maxSplitSeq(10L)).thenReturn(2);
+    when(tenantResolver.currentLoginTenantId()).thenReturn(null);
+    var next = splitParent();
+    next.setId(null);
+    next.setTenantId(null);
+    var payloadA = splitLine(0L, 0L, "sa", "75.00", null);
+    var payloadB = splitLine(0L, 0L, "sb", "30.00", null);
+
+    TestTransactions.template()
+        .executeWithoutResult(
+            txStatus -> splitWriter.save(new OrderPayloadDTO(next, List.of(payloadA, payloadB))));
+
+    // Parent stays the hidden anchor and gets the synced head.
+    assertThat(next.getId()).isEqualTo(10L);
+    assertThat(next.getTenantId()).isEqualTo(1L);
+    assertThat(next.getAttributionStatus()).isEqualTo("SPLIT");
+    assertThat(next.getKolId()).isNull();
+    assertThat(next.getBdUserId()).isNull();
+    assertThat(next.getParentOrderId()).isNull();
+    // Existing lines keep their child and attribution; only sync fields change.
+    assertThat(lineA.getOrderId()).isEqualTo(20L);
+    assertThat(lineA.getPayAmount()).isEqualByComparingTo("75.00");
+    assertThat(lineA.getKolId()).isEqualTo(11L);
+    assertThat(lineB.getOrderId()).isEqualTo(21L);
+    verify(items, never()).insert(any(OrderItemDO.class));
+    // Re-allocated child amounts still sum up to the parent amounts.
+    assertThat(childA.getPayAmount()).isEqualByComparingTo("71.43");
+    assertThat(childB.getPayAmount()).isEqualByComparingTo("28.57");
+    assertThat(childA.getPayAmount().add(childB.getPayAmount())).isEqualByComparingTo("100.00");
+    assertThat(childA.getTotalAmount()).isEqualByComparingTo("75.00");
+    assertThat(childB.getTotalAmount()).isEqualByComparingTo("30.00");
+    assertThat(childA.getFreight().add(childB.getFreight())).isEqualByComparingTo("5.00");
+    assertThat(childA.getCommissionBasisReason()).isEqualTo(parent.getCommissionBasisReason());
+    // Commission runs per child (task 188 moves this to one family sync).
+    verify(splitSync).sync(same(childA), eq(List.of(lineA)));
+    verify(splitSync).sync(same(childB), eq(List.of(lineB)));
+    verify(splitSync, never()).sync(same(parent), any());
+    verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 10L, null));
+    verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 20L, null));
+    verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 21L, null));
+    verify(attribution, never()).apply(any(), any(), eq(false));
+  }
+
+  @Test
+  void shouldPlaceNewMappedLineIntoExistingCreatorChild() {
+    var parent = splitParent();
+    var childA = child(20L, 1, 11L, "ATTRIBUTED");
+    var lineA = splitLine(30L, 20L, "sa", "70.00", 11L);
+    var newLine = splitLine(0L, 0L, "sc", "30.00", null);
+    when(family.isSplitParent(parent)).thenReturn(true);
+    when(family.childrenOf(10L)).thenReturn(List.of(childA));
+    // First allItems call feeds line distribution, the second one the re-allocation.
+    when(family.allItems(any(OrderDO.class))).thenReturn(List.of(lineA), List.of(lineA, newLine));
+    when(family.itemsOf(20L)).thenReturn(List.of(lineA, newLine));
+    when(orders.selectOne(any())).thenReturn(parent);
+    when(orders.maxSplitSeq(10L)).thenReturn(1);
+    when(tenantResolver.currentLoginTenantId()).thenReturn(null);
+    when(mappings.findAt(5L, "90", parent.getPayTime()))
+        .thenReturn(List.of(new KolItemRefDTO(9L, 11L, 3L, 1L)));
+    var next = splitParent();
+    next.setId(null);
+
+    TestTransactions.template()
+        .executeWithoutResult(
+            txStatus -> splitWriter.save(new OrderPayloadDTO(next, List.of(newLine))));
+
+    assertThat(newLine.getOrderId()).isEqualTo(20L);
+    assertThat(newLine.getKolId()).isEqualTo(11L);
+    assertThat(newLine.getAttributionType()).isEqualTo(1);
+    assertThat(childA.getPayAmount()).isEqualByComparingTo("100.00");
+    verify(orders, never()).insert(any(OrderDO.class));
+    verify(splitSync).sync(same(childA), eq(List.of(lineA, newLine)));
+  }
+
+  @Test
+  void shouldCreateChildForNewCreator_whenMappedLineHasNoChild() {
+    var parent = splitParent();
+    var childA = child(20L, 1, 11L, "ATTRIBUTED");
+    var lineA = splitLine(30L, 20L, "sa", "70.00", 11L);
+    var newLine = splitLine(0L, 0L, "sc", "30.00", null);
+    when(family.isSplitParent(parent)).thenReturn(true);
+    when(family.childrenOf(10L)).thenReturn(List.of(childA));
+    when(family.allItems(any(OrderDO.class))).thenReturn(List.of(lineA), List.of(lineA, newLine));
+    when(family.itemsOf(20L)).thenReturn(List.of(lineA));
+    when(family.itemsOf(22L)).thenReturn(List.of(newLine));
+    when(orders.selectOne(any())).thenReturn(parent);
+    when(orders.maxSplitSeq(10L)).thenReturn(2);
+    when(tenantResolver.currentLoginTenantId()).thenReturn(null);
+    when(ownership.bdAt(13L, parent.getPayTime())).thenReturn(55L);
+    when(orders.insert(any(OrderDO.class)))
+        .thenAnswer(
+            invocation -> {
+              invocation.getArgument(0, OrderDO.class).setId(22L);
+              return 1;
+            });
+    when(mappings.findAt(5L, "90", parent.getPayTime()))
+        .thenReturn(List.of(new KolItemRefDTO(9L, 13L, 3L, 1L)));
+    var next = splitParent();
+    next.setId(null);
+
+    TestTransactions.template()
+        .executeWithoutResult(
+            txStatus -> splitWriter.save(new OrderPayloadDTO(next, List.of(newLine))));
+
+    ArgumentCaptor<OrderDO> inserted = ArgumentCaptor.forClass(OrderDO.class);
+    verify(orders).insert(inserted.capture());
+    var created = inserted.getValue();
+    assertThat(created.getWeidianOrderId()).isEqualTo("100-3");
+    assertThat(created.getSplitSeq()).isEqualTo(3);
+    assertThat(created.getKolId()).isEqualTo(13L);
+    assertThat(created.getBdUserId()).isEqualTo(55L);
+    assertThat(created.getAttributionStatus()).isEqualTo("ATTRIBUTED");
+    assertThat(created.getOrderStatus()).isEqualTo("PAID");
+    assertThat(newLine.getOrderId()).isEqualTo(22L);
+    assertThat(newLine.getAttributionType()).isEqualTo(1);
+    assertThat(created.getPayAmount()).isEqualByComparingTo("30.00");
+    assertThat(childA.getPayAmount()).isEqualByComparingTo("70.00");
+    verify(splitSync).sync(same(created), eq(List.of(newLine)));
+    verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 22L, null));
+  }
+
+  @Test
+  void shouldPutUnmappedNewLineIntoUnmatchedChild() {
+    var parent = splitParent();
+    var childA = child(20L, 1, 11L, "ATTRIBUTED");
+    var lineA = splitLine(30L, 20L, "sa", "70.00", 11L);
+    var newLine = splitLine(0L, 0L, "sc", "30.00", null);
+    when(family.isSplitParent(parent)).thenReturn(true);
+    when(family.childrenOf(10L)).thenReturn(List.of(childA));
+    when(family.allItems(any(OrderDO.class))).thenReturn(List.of(lineA), List.of(lineA, newLine));
+    when(family.itemsOf(20L)).thenReturn(List.of(lineA));
+    when(family.itemsOf(22L)).thenReturn(List.of(newLine));
+    when(orders.selectOne(any())).thenReturn(parent);
+    when(orders.maxSplitSeq(10L)).thenReturn(2);
+    when(tenantResolver.currentLoginTenantId()).thenReturn(null);
+    when(orders.insert(any(OrderDO.class)))
+        .thenAnswer(
+            invocation -> {
+              invocation.getArgument(0, OrderDO.class).setId(22L);
+              return 1;
+            });
+    when(mappings.findAt(5L, "90", parent.getPayTime())).thenReturn(List.of());
+    var next = splitParent();
+    next.setId(null);
+
+    TestTransactions.template()
+        .executeWithoutResult(
+            txStatus -> splitWriter.save(new OrderPayloadDTO(next, List.of(newLine))));
+
+    ArgumentCaptor<OrderDO> inserted = ArgumentCaptor.forClass(OrderDO.class);
+    verify(orders).insert(inserted.capture());
+    var unmatched = inserted.getValue();
+    assertThat(unmatched.getKolId()).isNull();
+    assertThat(unmatched.getBdUserId()).isNull();
+    assertThat(unmatched.getAttributionStatus()).isEqualTo("UNMATCHED");
+    assertThat(unmatched.getWeidianOrderId()).isEqualTo("100-3");
+    assertThat(newLine.getOrderId()).isEqualTo(22L);
+    assertThat(newLine.getKolId()).isNull();
+    assertThat(newLine.getAttributionType()).isZero();
+    assertThat(unmatched.getPayAmount()).isEqualByComparingTo("30.00");
+  }
+
+  @Test
+  void shouldDeleteVanishedLinesAndEmptyChildren_whenApiSyncShrinksFamily() {
+    var parent = splitParent();
+    var childA = child(20L, 1, 11L, "ATTRIBUTED");
+    var lineB = splitLine(31L, 20L, "sb", "30.00", 11L);
+    var newLine = splitLine(0L, 0L, "sa", "100.00", null);
+    when(family.isSplitParent(parent)).thenReturn(true);
+    when(family.childrenOf(10L)).thenReturn(List.of(childA));
+    // First allItems call feeds line distribution, the second one the re-allocation.
+    when(family.allItems(any(OrderDO.class))).thenReturn(List.of(lineB), List.of(newLine));
+    when(family.itemsOf(20L)).thenReturn(List.of()); // emptied by the vanished line
+    when(family.itemsOf(22L)).thenReturn(List.of(newLine));
+    when(orders.selectOne(any())).thenReturn(parent);
+    when(orders.maxSplitSeq(10L)).thenReturn(1);
+    when(tenantResolver.currentLoginTenantId()).thenReturn(null);
+    when(orders.insert(any(OrderDO.class)))
+        .thenAnswer(
+            invocation -> {
+              invocation.getArgument(0, OrderDO.class).setId(22L);
+              return 1;
+            });
+    when(mappings.findAt(5L, "90", parent.getPayTime())).thenReturn(List.of());
+    // Detach of the vanished line, then refund migration of the emptied child.
+    var orphaned = new RefundDO();
+    when(refunds.selectList(any())).thenReturn(List.of(), List.of(orphaned));
+    var next = splitParent();
+    next.setId(null);
+
+    TestTransactions.template()
+        .executeWithoutResult(
+            txStatus -> splitWriter.save(new OrderPayloadDTO(next, List.of(newLine))));
+
+    verify(items).deleteById(31L);
+    // The emptied child is logically deleted and its refund stays under the parent.
+    verify(orders).deleteById(20L);
+    assertThat(orphaned.getOrderId()).isEqualTo(10L);
+    assertThat(orphaned.getOrderItemId()).isNull();
+    assertThat(newLine.getOrderId()).isEqualTo(22L);
+    ArgumentCaptor<OrderDO> inserted = ArgumentCaptor.forClass(OrderDO.class);
+    verify(orders).insert(inserted.capture());
+    assertThat(inserted.getValue().getAttributionStatus()).isEqualTo("UNMATCHED");
+    assertThat(inserted.getValue().getPayAmount()).isEqualByComparingTo("100.00");
+  }
+
+  @Test
+  void shouldRouteRefundToChildLine_whenSplitFamilyMatchesUniquely() {
+    var parent = splitParent();
+    var childA = child(20L, 1, 11L, "ATTRIBUTED");
+    var childB = child(21L, 2, 12L, "ATTRIBUTED");
+    var lineA = splitLine(30L, 20L, "sa", "70.00", 11L);
+    var lineB = splitLine(31L, 21L, "sb", "30.00", 12L);
+    when(family.isSplitParent(parent)).thenReturn(true);
+    when(family.childrenOf(10L)).thenReturn(List.of(childA, childB));
+    when(family.allItems(any(OrderDO.class))).thenReturn(List.of(lineA, lineB));
+    when(orders.selectOne(any())).thenReturn(parent);
+    // refreshRefundState walks parent, childA, childB in order.
+    when(items.selectList(any())).thenReturn(List.of(), List.of(lineA), List.of(lineB));
+    when(refunds.selectList(any())).thenReturn(List.of());
+    when(tenantResolver.currentLoginTenantId()).thenReturn(null);
+
+    TestTransactions.template()
+        .executeWithoutResult(
+            txStatus ->
+                splitWriter.saveRefund(
+                    5,
+                    refund(
+                        "{\"refundBasicInfo\":{\"status\":10,\"itemList\":[{\"orderDescId\":\"sa\"}]}}")));
+
+    var saved = ArgumentCaptor.forClass(RefundDO.class);
+    verify(refunds).insert(saved.capture());
+    assertThat(saved.getValue().getOrderId()).isEqualTo(20L);
+    assertThat(saved.getValue().getOrderItemId()).isEqualTo(30L);
+    assertThat(lineA.getRefundAmount()).isEqualByComparingTo("0");
+    verify(splitSync).sync(same(childA), eq(List.of(lineA)));
+    verify(splitSync).sync(same(childB), eq(List.of(lineB)));
+    verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 10L, null));
+    verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 20L, null));
+    verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 21L, null));
+  }
+
+  @Test
+  void shouldKeepRefundOnParent_whenSplitFamilyHasNoUniqueMatch() {
+    var parent = splitParent();
+    var childA = child(20L, 1, 11L, "ATTRIBUTED");
+    var lineA = splitLine(30L, 20L, "sa", "70.00", 11L);
+    var lineB = splitLine(31L, 20L, "sa", "30.00", 11L);
+    when(family.isSplitParent(parent)).thenReturn(true);
+    when(family.childrenOf(10L)).thenReturn(List.of(childA));
+    when(family.allItems(any(OrderDO.class))).thenReturn(List.of(lineA, lineB));
+    when(orders.selectOne(any())).thenReturn(parent);
+    when(items.selectList(any())).thenReturn(List.of());
+    when(refunds.selectList(any())).thenReturn(List.of());
+    when(tenantResolver.currentLoginTenantId()).thenReturn(null);
+
+    TestTransactions.template()
+        .executeWithoutResult(
+            txStatus ->
+                splitWriter.saveRefund(
+                    5,
+                    refund(
+                        "{\"refundBasicInfo\":{\"status\":10,\"itemList\":[{\"orderDescId\":\"sa\"}]}}")));
+
+    var saved = ArgumentCaptor.forClass(RefundDO.class);
+    verify(refunds).insert(saved.capture());
+    assertThat(saved.getValue().getOrderId()).isEqualTo(10L);
+    assertThat(saved.getValue().getOrderItemId()).isNull();
+    verify(splitSync).sync(same(parent), eq(List.of()));
+    verify(splitSync).sync(same(childA), eq(List.of()));
+  }
+
+  @Test
+  void shouldAllowRefundReroutingWithinSplitFamily() {
+    var parent = splitParent();
+    var childA = child(20L, 1, 11L, "ATTRIBUTED");
+    var lineA = splitLine(30L, 20L, "sa", "70.00", 11L);
+    when(family.isSplitParent(parent)).thenReturn(true);
+    when(family.childrenOf(10L)).thenReturn(List.of(childA));
+    when(family.allItems(any(OrderDO.class))).thenReturn(List.of(lineA));
+    when(orders.selectOne(any())).thenReturn(parent);
+    when(items.selectList(any())).thenReturn(List.of(lineA));
+    var existing = new RefundDO();
+    existing.setId(40L);
+    existing.setOrderId(10L);
+    existing.setFinishTime(Instant.parse("2026-11-03T00:00:00Z"));
+    when(refunds.selectOne(any())).thenReturn(existing);
+    when(refunds.selectList(any())).thenReturn(List.of());
+    when(tenantResolver.currentLoginTenantId()).thenReturn(null);
+
+    TestTransactions.template()
+        .executeWithoutResult(
+            txStatus ->
+                splitWriter.saveRefund(
+                    5,
+                    refund(
+                        "{\"refundBasicInfo\":{\"status\":10,\"itemList\":[{\"orderDescId\":\"sa\"}]}}")));
+
+    assertThat(existing.getOrderId()).isEqualTo(20L);
+    assertThat(existing.getOrderItemId()).isEqualTo(30L);
+    verify(refunds).updateById(existing);
   }
 }
