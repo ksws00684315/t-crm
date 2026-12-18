@@ -771,6 +771,7 @@ const zhCN = {
     add: "手动添加",
     addShop: "来源店铺",
     addItemId: "微店商品 ID",
+    pendingMothers: "已登记 {count} 条待拉取，请选择或搜索母商品 ID",
     addIdHint: "请输入 1 至 32 位数字",
     addHint: "从微店读取已有商品并添加到 CRM，保留原上下架状态。",
     addSubmit: "读取并添加",

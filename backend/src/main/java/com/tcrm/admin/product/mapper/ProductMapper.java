@@ -19,6 +19,15 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface ProductMapper extends BaseMapper<ProductDO> {
+  @Select(
+      """
+      SELECT m.shop_id, m.item_id AS weidian_item_id FROM crm_mother_item m
+      WHERE NOT EXISTS (SELECT 1 FROM crm_product p WHERE p.tenant_id=m.tenant_id
+        AND p.shop_id=m.shop_id AND p.weidian_item_id=m.item_id)
+      ORDER BY m.shop_id,m.item_id
+      """)
+  List<ProductDO> pendingMothers();
+
   String MANAGED =
       "id IN (SELECT mp.id FROM crm_managed_product mp WHERE mp.tenant_id=crm_product.tenant_id)";
 

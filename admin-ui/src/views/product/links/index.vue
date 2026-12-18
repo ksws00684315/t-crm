@@ -17,6 +17,7 @@ import {
   refreshSourceProduct,
   listSourceProducts,
   addSourceProduct,
+  listPendingMothers,
   setSourceProductStatus,
   type SourceProduct,
   type SourceProductQuery
@@ -68,6 +69,12 @@ const loadingShops = ref(false);
 const shops = ref<ShopOptionVO[]>([]);
 const shopId = ref("");
 const itemId = ref("");
+const pendingMothers = ref<Array<{ shopId: string; itemId: string }>>([]);
+const pendingOptions = computed(() =>
+  pendingMothers.value
+    .filter(row => row.shopId === shopId.value)
+    .map(row => ({ value: row.itemId, label: row.itemId }))
+);
 const validItemId = computed(() => /^[0-9]{1,32}$/.test(itemId.value));
 
 async function openAdd(): Promise<void> {
@@ -81,6 +88,7 @@ async function openAdd(): Promise<void> {
       ElMessage.warning(t("productLinks.noShops"));
       return;
     }
+    pendingMothers.value = await listPendingMothers();
     shopId.value = shops.value.length === 1 ? shops.value[0].id : "";
     itemId.value = "";
     addVisible.value = true;
@@ -514,7 +522,7 @@ onActivated(() => {
     >
       <el-form label-position="top" :disabled="adding" @submit.prevent="addProduct">
         <el-form-item :label="t('productLinks.addShop')" required>
-          <el-select v-model="shopId" filterable>
+          <el-select v-model="shopId" filterable @change="itemId = ''">
             <el-option
               v-for="shop in shops"
               :key="shop.id"
@@ -524,7 +532,16 @@ onActivated(() => {
           </el-select>
         </el-form-item>
         <el-form-item :label="t('productLinks.addItemId')" required>
+          <el-select-v2
+            v-if="pendingOptions.length"
+            data-test="pending-mothers"
+            v-model="itemId"
+            filterable
+            :options="pendingOptions"
+            :placeholder="t('productLinks.pendingMothers', { count: pendingOptions.length })"
+          />
           <el-input
+            v-else
             v-model.trim="itemId"
             data-test="source-add-id"
             inputmode="numeric"

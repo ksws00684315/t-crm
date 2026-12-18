@@ -180,6 +180,14 @@ public class ProductService {
     return date == null ? null : date.atStartOfDay(BUSINESS_ZONE).toInstant();
   }
 
+  public record PendingMother(String shopId, String itemId) {}
+
+  public List<PendingMother> pendingMothers() {
+    return products.pendingMothers().stream()
+        .map(p -> new PendingMother(p.getShopId().toString(), p.getWeidianItemId()))
+        .toList();
+  }
+
   /** Freeze the tenant's target list before a manual refresh, independent of UI filters. */
   public List<Long> refreshTargets() {
     return products
