@@ -441,8 +441,8 @@ class OrderServiceTest {
     ArgumentCaptor<LambdaQueryWrapper<OrderDO>> query = ArgumentCaptor.captor();
     verify(orders).selectPage(any(), query.capture());
     assertThat(query.getValue().getSqlSegment())
-        .contains("ORDER BY order_time DESC NULLS LAST, id DESC")
-        .doesNotContain("shop_id", "order_status", "attribution_status", "bd_user_id");
+        .contains("ORDER BY order_time DESC NULLS LAST, id DESC", "attribution_status <>")
+        .doesNotContain("shop_id", "order_status", "bd_user_id");
   }
 
   @Test
