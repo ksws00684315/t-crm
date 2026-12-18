@@ -187,7 +187,9 @@ public class OrderSettlementProjection implements OrderSettlementApi {
   private static OrderRefDTO toDto(OrderDO row) {
     return new OrderRefDTO(
         row.getId(),
-        row.getWeidianOrderId(),
+        row.getSourceWeidianOrderId() == null
+            ? row.getWeidianOrderId()
+            : row.getSourceWeidianOrderId(),
         row.getShopId(),
         row.getPayTime(),
         row.getOrderStatus(),

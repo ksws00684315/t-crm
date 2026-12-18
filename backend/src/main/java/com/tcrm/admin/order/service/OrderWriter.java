@@ -281,8 +281,10 @@ public class OrderWriter {
       child.setLastSyncTime(next.getLastSyncTime());
       child.setSourceUpdateTime(next.getSourceUpdateTime());
       orders.updateById(child);
-      commissionSync.sync(child, childLines);
       markStatsDates(child, formerPayTime, child.getPayTime());
+    }
+    if (!allLines.isEmpty()) {
+      commissionSync.syncFamily(parent.getId());
     }
 
     recordPreIncome(next, parent);
@@ -620,8 +622,12 @@ public class OrderWriter {
       }
       order.setLastSyncTime(Instant.now());
       orders.updateById(order);
-      commissionSync.sync(order, orderItems);
       markStatsDates(order, formerFinish, finishTime);
+    }
+    if (children.isEmpty()) {
+      commissionSync.sync(root, listItems(root.getId()));
+    } else {
+      commissionSync.syncFamily(root.getId());
     }
   }
 }

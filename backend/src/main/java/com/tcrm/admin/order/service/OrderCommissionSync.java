@@ -119,6 +119,9 @@ public class OrderCommissionSync {
     familyOrders.add(root);
     familyOrders.addAll(children);
     List<OrderItemDO> allLines = family.allItems(root);
+    if (allLines.isEmpty()) {
+      return;
+    }
     List<OrderSettlementFlowDO> flows =
         settlementFlows.listByRemoteOrderId(root.getShopId(), root.getWeidianOrderId());
     // The flows hang on the real order number, i.e. on the parent; the whole family shares them.

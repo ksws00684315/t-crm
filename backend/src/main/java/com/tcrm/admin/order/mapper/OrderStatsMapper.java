@@ -472,7 +472,7 @@ public interface OrderStatsMapper {
           + """
         LIMIT #{size} OFFSET #{offset}
       )
-      SELECT p.id, p.weidian_order_id AS order_no, p.shop_id, shop.shop_name, p.pay_time AS event_time,
+      SELECT p.id, COALESCE(p.source_weidian_order_id, p.weidian_order_id) AS order_no, p.shop_id, shop.shop_name, p.pay_time AS event_time,
              p.pay_amount AS amount, p.refund_amount, p.net_transaction_amount,
              commission.amount AS estimated_commission,
              CASE WHEN after_sales.active THEN 'REFUNDING' ELSE p.order_status END AS order_status,

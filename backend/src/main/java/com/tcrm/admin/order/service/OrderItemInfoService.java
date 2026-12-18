@@ -44,7 +44,11 @@ public class OrderItemInfoService implements OrderItemInfoApi {
     List<Long> orderIds = rows.stream().map(OrderItemDO::getOrderId).distinct().toList();
     Map<Long, String> orderNoById = new HashMap<>();
     for (OrderDO order : orders.selectBatchIds(orderIds)) {
-      orderNoById.put(order.getId(), order.getWeidianOrderId());
+      orderNoById.put(
+          order.getId(),
+          order.getSourceWeidianOrderId() == null
+              ? order.getWeidianOrderId()
+              : order.getSourceWeidianOrderId());
     }
     return rows.stream()
         .map(

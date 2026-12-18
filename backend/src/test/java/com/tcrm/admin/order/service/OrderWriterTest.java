@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -714,10 +713,9 @@ class OrderWriterTest {
     assertThat(childB.getTotalAmount()).isEqualByComparingTo("30.00");
     assertThat(childA.getFreight().add(childB.getFreight())).isEqualByComparingTo("5.00");
     assertThat(childA.getCommissionBasisReason()).isEqualTo(parent.getCommissionBasisReason());
-    // Commission runs per child (task 188 moves this to one family sync).
-    verify(splitSync).sync(same(childA), eq(List.of(lineA)));
-    verify(splitSync).sync(same(childB), eq(List.of(lineB)));
-    verify(splitSync, never()).sync(same(parent), any());
+    // Commission runs once for the whole family (task 188).
+    verify(splitSync).syncFamily(10L);
+    verify(splitSync, never()).sync(any(), any());
     verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 10L, null));
     verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 20L, null));
     verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 21L, null));
@@ -752,7 +750,8 @@ class OrderWriterTest {
     assertThat(newLine.getAttributionType()).isEqualTo(1);
     assertThat(childA.getPayAmount()).isEqualByComparingTo("100.00");
     verify(orders, never()).insert(any(OrderDO.class));
-    verify(splitSync).sync(same(childA), eq(List.of(lineA, newLine)));
+    verify(splitSync).syncFamily(10L);
+    verify(splitSync, never()).sync(any(), any());
   }
 
   @Test
@@ -798,7 +797,8 @@ class OrderWriterTest {
     assertThat(newLine.getAttributionType()).isEqualTo(1);
     assertThat(created.getPayAmount()).isEqualByComparingTo("30.00");
     assertThat(childA.getPayAmount()).isEqualByComparingTo("70.00");
-    verify(splitSync).sync(same(created), eq(List.of(newLine)));
+    verify(splitSync).syncFamily(10L);
+    verify(splitSync, never()).sync(any(), any());
     verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 22L, null));
   }
 
@@ -916,8 +916,8 @@ class OrderWriterTest {
     assertThat(saved.getValue().getOrderId()).isEqualTo(20L);
     assertThat(saved.getValue().getOrderItemId()).isEqualTo(30L);
     assertThat(lineA.getRefundAmount()).isEqualByComparingTo("0");
-    verify(splitSync).sync(same(childA), eq(List.of(lineA)));
-    verify(splitSync).sync(same(childB), eq(List.of(lineB)));
+    verify(splitSync).syncFamily(10L);
+    verify(splitSync, never()).sync(any(), any());
     verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 10L, null));
     verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 20L, null));
     verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 21L, null));
@@ -949,8 +949,8 @@ class OrderWriterTest {
     verify(refunds).insert(saved.capture());
     assertThat(saved.getValue().getOrderId()).isEqualTo(10L);
     assertThat(saved.getValue().getOrderItemId()).isNull();
-    verify(splitSync).sync(same(parent), eq(List.of()));
-    verify(splitSync).sync(same(childA), eq(List.of()));
+    verify(splitSync).syncFamily(10L);
+    verify(splitSync, never()).sync(any(), any());
   }
 
   @Test

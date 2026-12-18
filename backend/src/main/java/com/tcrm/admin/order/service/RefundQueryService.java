@@ -151,7 +151,7 @@ public class RefundQueryService {
         refund.getId(),
         refund.getWeidianRefundNo(),
         order.getId(),
-        order.getWeidianOrderId(),
+        displayOrderNo(order),
         OrderChannels.WEIDIAN,
         order.getShopId(),
         shop == null ? null : shop.name(),
@@ -218,7 +218,7 @@ public class RefundQueryService {
                   refund.getId(),
                   refund.getWeidianRefundNo(),
                   refund.getOrderId(),
-                  order == null ? null : order.getWeidianOrderId(),
+                  order == null ? null : displayOrderNo(order),
                   OrderChannels.WEIDIAN,
                   order == null ? null : order.getShopId(),
                   shop == null ? null : shop.name(),
@@ -300,6 +300,15 @@ public class RefundQueryService {
 
   private List<Long> orderIds(LambdaQueryWrapper<OrderDO> wrapper) {
     return orders.selectList(wrapper.select(OrderDO::getId)).stream().map(OrderDO::getId).toList();
+  }
+
+  private static String displayOrderNo(OrderDO order) {
+    if (order == null) {
+      return null;
+    }
+    return order.getSourceWeidianOrderId() == null
+        ? order.getWeidianOrderId()
+        : order.getSourceWeidianOrderId();
   }
 
   private OrderDO scopedOrder(Long orderId) {

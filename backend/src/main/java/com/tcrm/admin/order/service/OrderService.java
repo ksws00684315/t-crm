@@ -464,7 +464,7 @@ public class OrderService {
         commission.allVerified() ? commission.commissionableCny() : null,
         order.getShopId() == null
             ? null
-            : settlementFlows.orderReceivable(order.getShopId(), order.getWeidianOrderId()),
+            : settlementFlows.orderReceivable(order.getShopId(), displayOrderNo(order)),
         List.copyOf(rates),
         commission.allVerified() ? commission.netCommissionCny() : null,
         commission.afterSales());
@@ -693,12 +693,12 @@ public class OrderService {
     if (order.getSettledTime() != null && order.getShopId() != null) {
       chainFlows.add(
           new OrderChainDTO.FlowDTO(
-              "WS" + order.getWeidianOrderId(),
+              "WS" + displayOrderNo(order),
               null,
               shopName,
               "ORDER_SETTLEMENT",
               null,
-              settlementFlows.orderReceivable(order.getShopId(), order.getWeidianOrderId()),
+              settlementFlows.orderReceivable(order.getShopId(), displayOrderNo(order)),
               order.getSettledTime(),
               null,
               null,
@@ -1128,7 +1128,7 @@ public class OrderService {
     }
     commissionChain.supplementRate(
         user.tenantId(), id, itemId, target.getKolId(), rate.setScale(4), reason.trim(), user.id());
-    commissionSync.sync(order, lines);
+    syncCommission(order, lines);
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -1204,9 +1204,17 @@ public class OrderService {
   private void persist(OrderDO order, List<OrderItemDO> lines) {
     orders.updateById(order);
     lines.forEach(items::updateById);
-    commissionSync.sync(order, lines);
+    syncCommission(order, lines);
     TransactionalEvents.publish(
         events, new OrderStatsDateChangedEvent(current.user().tenantId(), order.getId(), null));
+  }
+
+  private void syncCommission(OrderDO order, List<OrderItemDO> lines) {
+    if (order.getParentOrderId() != null) {
+      commissionSync.syncFamily(order.getId());
+    } else {
+      commissionSync.sync(order, lines);
+    }
   }
 
   private Map<Long, KolRefDTO> kolById(java.util.Collection<Long> kolIds) {
