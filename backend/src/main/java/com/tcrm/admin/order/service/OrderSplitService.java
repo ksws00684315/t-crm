@@ -251,13 +251,9 @@ public class OrderSplitService {
     publishDate(parent.getId(), parent);
   }
 
+  /** One family commission sync (task 188) plus the stats-date events of every affected order. */
   private void syncAndMarkDates(OrderDO parent, java.util.Collection<OrderDO> children) {
-    for (OrderDO child : children) {
-      List<OrderItemDO> childLines = family.itemsOf(child.getId());
-      if (!childLines.isEmpty()) {
-        commissionSync.sync(child, childLines);
-      }
-    }
+    commissionSync.syncFamily(parent.getId());
     for (OrderDO child : children) {
       publishDate(child.getId(), parent);
     }

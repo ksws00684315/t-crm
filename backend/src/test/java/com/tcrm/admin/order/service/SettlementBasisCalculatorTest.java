@@ -152,6 +152,79 @@ class SettlementBasisCalculatorTest {
   }
 
   @Test
+  void shouldComputeTheFamilyBasisAcrossCreatorsWithoutBlocking() {
+    // Split family (task 188): the lines belong to two creators — MULTIPLE_KOLS unsplit, but the
+    // family entry allocates the parent's pay once over every line, one creator per child.
+    // Pays 1/2/3, parent pay 10.00: 1.67 + 3.33 + 5.00 = 10.00, tail 0.00.
+    List<OrderItemDO> lines =
+        List.of(item(9001L, 101L, "1.00"), item(9002L, 202L, "2.00"), item(9003L, 101L, "3.00"));
+
+    BasisOutcome outcome =
+        SettlementBasisCalculator.computeFamily(order("10.00"), lines, List.of(income("1000")));
+
+    assertThat(outcome.reason()).isNull();
+    assertThat(outcome.settlementTime()).isEqualTo(INCOME_TIME);
+    assertThat(outcome.lineBasis().get(9001L)).isEqualByComparingTo("1.67");
+    assertThat(outcome.lineBasis().get(9002L)).isEqualByComparingTo("3.33");
+    assertThat(outcome.lineBasis().get(9003L)).isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void shouldKeepTheFamilyBasisStableAcrossResplits() {
+    // Regrouping the same lines into different children must not change any line basis: the
+    // allocation runs over the family once, never over a child's own amounts (task 188).
+    List<OrderItemDO> family =
+        List.of(
+            familyLine(9001L, 101L, "1.00", 6001L),
+            familyLine(9002L, 202L, "2.00", 6002L),
+            familyLine(9003L, 101L, "3.00", 6003L));
+    BasisOutcome before =
+        SettlementBasisCalculator.computeFamily(order("10.00"), family, List.of(income("1000")));
+
+    family.get(2).setOrderId(6002L); // the third line moves to the second child
+    BasisOutcome after =
+        SettlementBasisCalculator.computeFamily(order("10.00"), family, List.of(income("1000")));
+
+    assertThat(after.lineBasis()).isEqualTo(before.lineBasis());
+  }
+
+  @Test
+  void shouldShareSettlementConfirmationAndRefundGapAcrossTheFamily() {
+    // One goods-income flow on the parent confirms the whole family; a refund the CRM cannot tie
+    // to a line is a parent-level gap, identical for every child.
+    List<OrderItemDO> lines =
+        List.of(familyLine(9001L, 101L, "4.00", 6001L), familyLine(9002L, 202L, "2.00", 6002L));
+    List<OrderSettlementFlowDO> flows =
+        List.of(
+            income("600"),
+            flow("支出", "退款", "-60", INCOME_TIME, SettlementBasisCalculator.QUERY_INCOME_DETAIL));
+
+    BasisOutcome confirmed =
+        SettlementBasisCalculator.computeFamily(order("6.00"), lines, List.of(income("600")));
+    BasisOutcome gap = SettlementBasisCalculator.computeFamily(order("6.00"), lines, flows);
+
+    assertThat(confirmed.reason()).isNull();
+    assertThat(confirmed.settlementTime()).isEqualTo(INCOME_TIME);
+    assertThat(confirmed.refundGap()).isFalse();
+    assertThat(gap.reason()).isNull();
+    assertThat(gap.settlementTime()).isEqualTo(INCOME_TIME);
+    assertThat(gap.refundGap()).isTrue();
+  }
+
+  @Test
+  void shouldNotAccrueUnpaidFamily() {
+    OrderDO unpaid = order("6.00");
+    unpaid.setPayTime(null);
+
+    BasisOutcome outcome =
+        SettlementBasisCalculator.computeFamily(
+            unpaid, List.of(familyLine(9001L, 101L, "4.00", 6001L)), List.of(income("600")));
+
+    assertThat(outcome.reason()).isEqualTo("NO_SETTLEMENT");
+    assertThat(outcome.lineBasis()).isEmpty();
+  }
+
+  @Test
   void shouldReturnAllocationFailedWhenEveryLinePayIsZero() {
     List<OrderItemDO> zeroPay = List.of(item(9001L, 101L, "0.00"), item(9002L, 101L, "0.00"));
 
@@ -479,6 +552,13 @@ class SettlementBasisCalculatorTest {
     item.setKolId(kolId);
     item.setAttributionType(kolId == null ? 0 : 1);
     item.setPayAmount(new BigDecimal(pay));
+    return item;
+  }
+
+  /** A line of a split family, attributed to one creator and living on one child order. */
+  private static OrderItemDO familyLine(long id, Long kolId, String pay, long childOrderId) {
+    OrderItemDO item = item(id, kolId, pay);
+    item.setOrderId(childOrderId);
     return item;
   }
 
