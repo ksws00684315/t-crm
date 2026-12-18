@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tcrm.admin.AdminMvcSupport;
 import com.tcrm.admin.order.service.OrderFilterDTO;
 import com.tcrm.admin.order.service.OrderService;
+import com.tcrm.admin.order.service.OrderSplitService;
 import com.tcrm.admin.order.service.OrderSyncCoordinator;
 import com.tcrm.admin.order.service.OrderSyncStateDTO;
 import com.tcrm.admin.security.api.CurrentUserContext;
@@ -36,8 +37,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class OrderControllerTest {
   private final OrderService orders = mock(OrderService.class);
   private final OrderSyncCoordinator sync = mock(OrderSyncCoordinator.class);
+  private final OrderSplitService splits = mock(OrderSplitService.class);
   private final CurrentUserContext current = mock(CurrentUserContext.class);
-  private final MockMvc mvc = AdminMvcSupport.build(current, new OrderController(orders, sync));
+  private final MockMvc mvc =
+      AdminMvcSupport.build(current, new OrderController(orders, sync, splits));
 
   private String admin() {
     return AdminMvcSupport.actAs(current, 7L, Role.SUPER_ADMIN, DataScope.ALL);

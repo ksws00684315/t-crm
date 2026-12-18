@@ -80,6 +80,15 @@ public class OrderDO extends BaseEntity {
   @TableField(updateStrategy = FieldStrategy.ALWAYS)
   private Instant sourceUpdateTime;
 
+  @TableField(updateStrategy = FieldStrategy.ALWAYS)
+  private Long parentOrderId;
+
+  @TableField(updateStrategy = FieldStrategy.ALWAYS)
+  private String sourceWeidianOrderId;
+
+  @TableField(updateStrategy = FieldStrategy.ALWAYS)
+  private Integer splitSeq;
+
   @TableField(updateStrategy = FieldStrategy.NEVER)
   private Long tenantId;
 
@@ -257,6 +266,30 @@ public class OrderDO extends BaseEntity {
 
   public void setSourceUpdateTime(Instant value) {
     sourceUpdateTime = value;
+  }
+
+  public Long getParentOrderId() {
+    return parentOrderId;
+  }
+
+  public void setParentOrderId(Long value) {
+    parentOrderId = value;
+  }
+
+  public String getSourceWeidianOrderId() {
+    return sourceWeidianOrderId;
+  }
+
+  public void setSourceWeidianOrderId(String value) {
+    sourceWeidianOrderId = value;
+  }
+
+  public Integer getSplitSeq() {
+    return splitSeq;
+  }
+
+  public void setSplitSeq(Integer value) {
+    splitSeq = value;
   }
 
   public Long getTenantId() {

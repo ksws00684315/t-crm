@@ -109,7 +109,7 @@ public class OrderAttribution {
    * and the line stays null — the safe side. Only {@code kol_item_id} is written: {@code
    * product_id} feeds the commission snapshot and stays as it was.
    */
-  private Long manualKolItemId(OrderDO order, OrderItemDO item, Long kolId) {
+  Long manualKolItemId(OrderDO order, OrderItemDO item, Long kolId) {
     if (kolId == null
         || order.getPayTime() == null
         || item.getWeidianItemId() == null

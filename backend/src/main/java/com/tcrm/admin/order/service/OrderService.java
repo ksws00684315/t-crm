@@ -131,6 +131,7 @@ public class OrderService {
     }
     var query =
         new LambdaQueryWrapper<OrderDO>()
+            .ne(OrderDO::getAttributionStatus, OrderFamilyResolver.STATUS_SPLIT)
             .eq(filter.shopId() != null, OrderDO::getShopId, filter.shopId())
             .eq(
                 filter.orderNo() != null && !filter.orderNo().isBlank(),
@@ -275,8 +276,8 @@ public class OrderService {
                   shop == null ? null : shop.name(),
                   shop == null ? null : shop.shopCode(),
                   OrderChannels.WEIDIAN,
-                  o.getWeidianOrderId(),
-                  o.getWeidianOrderId(),
+                  displayOrderNo(o),
+                  displayOrderNo(o),
                   o.getKolId(),
                   kol == null ? null : kol.kolCode(),
                   kol == null ? null : kol.name(),
@@ -294,7 +295,10 @@ public class OrderService {
                   totals.getOrDefault(o.getId(), BigDecimal.ZERO.setScale(2)),
                   lines.getOrDefault(o.getId(), List.of()).stream()
                       .map(line -> line(line, kolById, images))
-                      .toList());
+                      .toList(),
+                  o.getParentOrderId(),
+                  o.getSplitSeq(),
+                  null);
             })
         .toList();
   }
@@ -342,7 +346,7 @@ public class OrderService {
                 : inviter.nickname();
     return new OrderDetailDTO(
         order.getId(),
-        order.getWeidianOrderId(),
+        displayOrderNo(order),
         OrderChannels.WEIDIAN,
         order.getShopId(),
         shop == null ? null : shop.name(),
@@ -392,7 +396,10 @@ public class OrderService {
                       line.getRefundAmount(),
                       order.getOrderStatus());
                 })
-            .toList());
+            .toList(),
+        order.getParentOrderId(),
+        order.getSplitSeq(),
+        null);
   }
 
   /**
@@ -534,7 +541,7 @@ public class OrderService {
     }
     return new OrderChainDTO(
         order.getId(),
-        order.getWeidianOrderId(),
+        displayOrderNo(order),
         finance.funds(),
         chainLines,
         finance.flows(),
@@ -544,7 +551,16 @@ public class OrderService {
                 order.getShopId() == null
                     ? List.of()
                     : settlementFlows.listByRemoteOrderId(
-                        order.getShopId(), order.getWeidianOrderId())));
+                        order.getShopId(), displayOrderNo(order))),
+        order.getParentOrderId(),
+        order.getSplitSeq(),
+        null);
+  }
+
+  private static String displayOrderNo(OrderDO order) {
+    return order.getSourceWeidianOrderId() == null
+        ? order.getWeidianOrderId()
+        : order.getSourceWeidianOrderId();
   }
 
   /**
@@ -1086,6 +1102,9 @@ public class OrderService {
       throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
     }
     var order = locked(id);
+    if (OrderFamilyResolver.STATUS_SPLIT.equals(order.getAttributionStatus())) {
+      throw new BusinessException(ErrorCode.ORDER_SPLIT_STATE_CONFLICT);
+    }
     if (order.getPayTime() == null) {
       throw new BusinessException(ErrorCode.COMMON_CONFLICT);
     }
@@ -1100,6 +1119,10 @@ public class OrderService {
   @Transactional(rollbackFor = Exception.class)
   public void reattribute(Long id) {
     var order = locked(id);
+    if (OrderFamilyResolver.STATUS_SPLIT.equals(order.getAttributionStatus())
+        || order.getParentOrderId() != null) {
+      throw new BusinessException(ErrorCode.ORDER_SPLIT_STATE_CONFLICT);
+    }
     var lines = lines(id);
     attribution.apply(order, lines, true);
     persist(order, lines);

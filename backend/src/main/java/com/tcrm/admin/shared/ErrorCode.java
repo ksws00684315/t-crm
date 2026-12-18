@@ -8,6 +8,8 @@ public enum ErrorCode {
   COMMON_UNSUPPORTED_MEDIA_TYPE(415, "Unsupported media type"),
   ORDER_COMMISSION_RATE_EXISTS(409, "Existing or supplemented rate cannot be overwritten"),
   ORDER_COMMISSION_RATE_STATE_CONFLICT(409, "Only a paid attributed line can take a rate"),
+  ORDER_SPLIT_STATE_CONFLICT(409, "Order cannot be split in its current state"),
+  ORDER_SPLIT_ALLOCATION_FAILED(422, "Order amounts cannot be allocated across split child orders"),
   COMMON_CONFLICT(409, "Conflicts with existing data"),
   COMMON_INTERNAL_ERROR(500, "Internal server error"),
   SYSTEM_CONFIG_INVALID(400, "Invalid system configuration value"),

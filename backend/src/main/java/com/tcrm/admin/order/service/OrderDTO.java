@@ -13,6 +13,9 @@ import java.util.List;
  * @param channel sales channel, WEIDIAN today
  * @param refundStatus order-level status from {@link OrderRefundStatuses}
  * @param shopCode shop code from {@code crm_shop.shop_code}
+ * @param parentOrderId split parent order id; null for normal orders and unsplit parents
+ * @param splitSeq child split ordinal (1..N); null for normal orders and parents
+ * @param splitTotal number of live children of the split family; null until populated by the query
  */
 public record OrderDTO(
     Long id,
@@ -37,4 +40,7 @@ public record OrderDTO(
     BigDecimal payAmount,
     BigDecimal freight,
     BigDecimal refundAmount,
-    List<OrderItemDTO> items) {}
+    List<OrderItemDTO> items,
+    Long parentOrderId,
+    Integer splitSeq,
+    Integer splitTotal) {}

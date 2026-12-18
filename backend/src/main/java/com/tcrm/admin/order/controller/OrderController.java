@@ -6,6 +6,9 @@ import com.tcrm.admin.order.service.OrderChainDTO;
 import com.tcrm.admin.order.service.OrderDTO;
 import com.tcrm.admin.order.service.OrderDetailDTO;
 import com.tcrm.admin.order.service.OrderService;
+import com.tcrm.admin.order.service.OrderSplitDTO;
+import com.tcrm.admin.order.service.OrderSplitService;
+import com.tcrm.admin.order.service.OrderSplitTarget;
 import com.tcrm.admin.order.service.OrderSyncCoordinator;
 import com.tcrm.admin.order.service.OrderSyncStateDTO;
 import com.tcrm.admin.order.service.SyncFailureDTO;
@@ -37,10 +40,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrderController {
   private final OrderService orders;
   private final OrderSyncCoordinator syncs;
+  private final OrderSplitService splits;
 
-  public OrderController(OrderService orders, OrderSyncCoordinator syncs) {
+  public OrderController(
+      OrderService orders, OrderSyncCoordinator syncs, OrderSplitService splits) {
     this.orders = orders;
     this.syncs = syncs;
+    this.splits = splits;
   }
 
   /** order:view; paginated orders, lines and completed refund totals; no buyer data. */
@@ -118,6 +124,40 @@ public class OrderController {
   @SaCheckPermission("order:manage")
   public R<UnmatchedEvidenceDTO> evidence(@PathVariable @Positive Long orderItemId) {
     return R.ok(orders.evidence(orderItemId));
+  }
+
+  /** order:manage; split preview/current grouping of an abnormal or split order family. */
+  @GetMapping("/orders/{id}/split")
+  @SaCheckPermission("order:manage")
+  public R<OrderSplitDTO> splitPreview(@PathVariable @Positive Long id) {
+    return R.ok(splits.preview(id));
+  }
+
+  /** order:manage; split an abnormal paid order into single-creator child orders. */
+  @PostMapping("/orders/{id}/split")
+  @SaCheckPermission("order:manage")
+  @AuditLog(module = "ORDER", action = "Split order attribution")
+  public R<OrderSplitDTO> split(
+      @PathVariable @Positive Long id, @Valid @RequestBody OrderSplitRequest request) {
+    return R.ok(splits.split(id, targets(request), request.reason()));
+  }
+
+  /** order:manage; re-split/re-group an already split order family. */
+  @PutMapping("/orders/{id}/split")
+  @SaCheckPermission("order:manage")
+  @AuditLog(module = "ORDER", action = "Resplit order attribution")
+  public R<OrderSplitDTO> resplit(
+      @PathVariable @Positive Long id, @Valid @RequestBody OrderSplitRequest request) {
+    return R.ok(splits.resplit(id, targets(request), request.reason()));
+  }
+
+  private static List<OrderSplitTarget> targets(OrderSplitRequest request) {
+    return request.items().stream()
+        .map(
+            item ->
+                new OrderSplitTarget(
+                    item.orderItemId(), item.kolId(), Boolean.TRUE.equals(item.nonKol())))
+        .toList();
   }
 
   /** order:manage; 400 invalid target/reason, 404 foreign order or KOL, 403 outside OWN scope. */
