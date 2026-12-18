@@ -39,7 +39,7 @@ public interface OrderDailyStatsMapper {
           + """
         WHERE o.tenant_id = #{scope.tenantId} AND i.tenant_id = #{scope.tenantId}
           AND NOT o.is_deleted AND NOT i.is_deleted AND o.pay_time IS NOT NULL
-          AND o.attribution_status <> 'SPLIT'
+          AND o.attribution_status != 'SPLIT'
 
           AND i.weidian_item_id != ''
         <if test="scope.ownerId != null">AND o.bd_user_id = #{scope.ownerId}</if>
@@ -205,7 +205,7 @@ public interface OrderDailyStatsMapper {
                attribution_status, pay_time, pay_amount
         FROM crm_order
         WHERE tenant_id = #{tenantId} AND NOT is_deleted AND pay_time IS NOT NULL
-          AND attribution_status <> 'SPLIT'
+          AND attribution_status != 'SPLIT'
       ),
       paid AS (
         SELECT id, shop_id, kol_id, owner_id, attribution_status, pay_time, pay_amount

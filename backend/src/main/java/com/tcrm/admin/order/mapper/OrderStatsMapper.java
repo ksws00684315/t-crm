@@ -91,7 +91,7 @@ public interface OrderStatsMapper {
           + PRODUCT_ITEMS
           + """
       scoped_orders AS NOT MATERIALIZED (
-        SELECT o.id, o.shop_id, o.kol_id, o.bd_user_id, o.pay_time, o.weidian_order_id, o.source_weidian_order_id, o.order_status,
+        SELECT o.id, o.shop_id, o.kol_id, o.bd_user_id, o.pay_time, o.weidian_order_id, o.source_weidian_order_id, o.parent_order_id, o.order_status,
         <choose>
           <when test="scope.affiliateOnly or scope.productKeyword != null">matched.amount</when>
           <otherwise>o.pay_amount</otherwise>
@@ -110,7 +110,7 @@ public interface OrderStatsMapper {
           ) matched ON TRUE
         </if>
         WHERE o.tenant_id = #{scope.tenantId} AND NOT o.is_deleted
-          AND o.attribution_status <> 'SPLIT'
+          AND o.attribution_status != 'SPLIT'
           AND o.pay_time IS NOT NULL
         <if test="scope.affiliateOnly">AND o.attribution_status = 'ATTRIBUTED'</if>
         <if test="scope.ownerId != null">AND o.bd_user_id = #{scope.ownerId}</if>
