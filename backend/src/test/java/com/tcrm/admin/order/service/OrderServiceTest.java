@@ -112,7 +112,8 @@ class OrderServiceTest {
               mock(org.springframework.context.ApplicationEventPublisher.class),
               refunds,
               mock(OrderSettlementFlowMapper.class),
-              orders),
+              orders,
+              mock(OrderFamilyResolver.class)),
           commissionChain,
           mock(org.springframework.context.ApplicationEventPublisher.class));
 
@@ -440,9 +441,11 @@ class OrderServiceTest {
         false);
     ArgumentCaptor<LambdaQueryWrapper<OrderDO>> query = ArgumentCaptor.captor();
     verify(orders).selectPage(any(), query.capture());
+    // Task 186: split parents are hidden from the list unconditionally, without a filter request.
     assertThat(query.getValue().getSqlSegment())
         .contains("ORDER BY order_time DESC NULLS LAST, id DESC")
-        .doesNotContain("shop_id", "order_status", "attribution_status", "bd_user_id");
+        .contains("attribution_status <>")
+        .doesNotContain("shop_id", "order_status", "bd_user_id");
   }
 
   @Test
@@ -734,6 +737,7 @@ class OrderServiceTest {
                         "UNVERIFIED",
                         BigDecimal.ZERO,
                         List.of(),
+                        null,
                         null)),
                 List.of(),
                 null,
@@ -976,6 +980,7 @@ class OrderServiceTest {
                         "UNSETTLED",
                         BigDecimal.ZERO,
                         List.of(),
+                        new BigDecimal("100.00"),
                         new BigDecimal("100.00"))),
                 List.of(),
                 new BigDecimal("100.00"),
@@ -1008,6 +1013,7 @@ class OrderServiceTest {
                         "AFTER_SALES",
                         BigDecimal.ZERO,
                         List.of(),
+                        new BigDecimal("0.00"),
                         new BigDecimal("0.00"))),
                 List.of(),
                 new BigDecimal("0.00"),
@@ -1033,7 +1039,15 @@ class OrderServiceTest {
                 false,
                 List.of(
                     new OrderChainCommissionApi.LineCommissionDTO(
-                        20L, null, false, null, "UNVERIFIED", BigDecimal.ZERO, List.of(), null)),
+                        20L,
+                        null,
+                        false,
+                        null,
+                        "UNVERIFIED",
+                        BigDecimal.ZERO,
+                        List.of(),
+                        null,
+                        null)),
                 List.of(),
                 null,
                 true));
@@ -1179,6 +1193,7 @@ class OrderServiceTest {
                                 31L, "W20261016000001", new BigDecimal("3.00"), "PAID", PAID),
                             new OrderChainCommissionApi.WithdrawalRefDTO(
                                 32L, "W20261016000002", new BigDecimal("1.00"), "REJECTED", null)),
+                        new BigDecimal("12.50"),
                         new BigDecimal("12.50"))),
                 List.of(
                     new OrderChainCommissionApi.FlowDTO(

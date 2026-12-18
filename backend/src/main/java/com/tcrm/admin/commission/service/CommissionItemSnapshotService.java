@@ -106,14 +106,21 @@ public class CommissionItemSnapshotService implements CommissionItemApi {
       long tenantId = currentTenant();
       CommissionItemStateDO row = states.lockByOrderItemId(item.orderItemId());
       boolean exists = row != null;
+      boolean moved = false;
       if (!exists) {
         row = newRow(item, order, now);
+      } else {
+        moved = followLine(row, order);
       }
       ResolvedRate rate = resolveRate(tenantId, order, item, kolRates);
       String fingerprint = fingerprint(order, item, rate, rule);
       if (exists
           && fingerprint.equals(fingerprintOf(row.getSourceVersion()))
           && !hasStaleRefundAccrual(row, item, rate)) {
+        if (moved) {
+          // Only the order reference changed: re-point without appending a revision.
+          states.updateById(row);
+        }
         continue;
       }
       String version = fingerprint + REVISION_SEPARATOR + (revisionNo(row.getSourceVersion()) + 1);
@@ -142,6 +149,25 @@ public class CommissionItemSnapshotService implements CommissionItemApi {
 
   private static List<Long> itemIds(List<ItemSourceDTO> items) {
     return items.stream().map(ItemSourceDTO::orderItemId).toList();
+  }
+
+  /**
+   * Follows a line that moved between orders (split family, task 188): the state row keeps its id,
+   * source key and revision history and moves with the line to its current order, so the child
+   * order's commission views find their rows. A row the previous sync dropped (the losing child's
+   * stale cleanup ran first in a re-split) comes back live on the order the line moved to; the
+   * revision below then re-evaluates the wallet and pause linkage. Returns true when the row
+   * changed and needs a write outside a revision.
+   */
+  private static boolean followLine(CommissionItemStateDO row, OrderSourceDTO order) {
+    boolean moved = row.getOrderId() == null || order.orderId() != row.getOrderId();
+    if (moved) {
+      row.setOrderId(order.orderId());
+      if (Boolean.TRUE.equals(row.getDeleted())) {
+        row.setDeleted(false);
+      }
+    }
+    return moved;
   }
 
   private void applyRevision(

@@ -218,7 +218,8 @@ public class OrderChainCommissionService implements OrderChainCommissionApi {
         state == null ? null : state.getReleaseBasis(),
         occupied.setScale(2, RoundingMode.UNNECESSARY),
         List.copyOf(refs),
-        commissionable(state));
+        commissionable(state),
+        state == null ? null : state.getBasisCny());
   }
 
   /**

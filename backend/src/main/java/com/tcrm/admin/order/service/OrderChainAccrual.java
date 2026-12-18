@@ -1,6 +1,7 @@
 package com.tcrm.admin.order.service;
 
 import com.tcrm.admin.order.api.OrderChainCommissionApi;
+import com.tcrm.admin.order.api.OrderChainCommissionApi.LineCommissionDTO;
 import com.tcrm.admin.order.api.OrderChainCommissionApi.OrderCommissionChainDTO;
 import com.tcrm.admin.order.model.OrderDO;
 import com.tcrm.admin.order.model.OrderItemDO;
@@ -10,6 +11,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -64,9 +66,13 @@ record OrderChainAccrual(String status, BigDecimal amount, List<OrderChainDTO.Fl
         commission.lines().stream()
             .filter(line -> line.rateSnapshot() != null)
             .collect(Collectors.toMap(line -> line.orderItemId(), line -> line.rateSnapshot()));
+    // Refund step-down runs on the snapshots' refund-exclusive per-line basis (task 188): every
+    // split-family line carries the parent-wide allocation, so a child order never re-allocates
+    // its own pay amount here (which would land the rounding tail differently). For a normal
+    // order the snapshots hold the same allocation this class used to recompute.
     Map<Long, BigDecimal> basis =
         order.getPayAmount() != null && commission.allVerified() && rates.size() == items.size()
-            ? SettlementBasisCalculator.allocate(order.getPayAmount(), items)
+            ? snapshotBasis(commission)
             : null;
     BigDecimal gross =
         effectiveRefunds.isEmpty()
@@ -237,6 +243,21 @@ record OrderChainAccrual(String status, BigDecimal amount, List<OrderChainDTO.Fl
         null,
         null,
         null);
+  }
+
+  /**
+   * The snapshots' refund-exclusive per-line basis, keyed by line id; null when a line has none
+   * (unverified basis — the guard keeps the whole order unverified instead of mixing sources).
+   */
+  private static Map<Long, BigDecimal> snapshotBasis(OrderCommissionChainDTO commission) {
+    Map<Long, BigDecimal> basis = new HashMap<>();
+    for (LineCommissionDTO line : commission.lines()) {
+      if (line.basisCny() == null) {
+        return null;
+      }
+      basis.put(line.orderItemId(), line.basisCny());
+    }
+    return basis;
   }
 
   private static boolean applyRefund(Map<Long, BigDecimal> basis, RefundDO refund) {

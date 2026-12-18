@@ -88,6 +88,10 @@ public interface OrderChainCommissionApi {
    * @param commissionableCny commissionable amount of the line (task 112, 计佣金额): the effective
    *     basis of the snapshot, successful refunds already deducted — the amount the net commission
    *     is accrued from; null while the line is unverified or has no snapshot
+   * @param basisCny the line's source commissionable basis (task 188): the refund-exclusive
+   *     allocation the commission engine holds — for a split family the parent-wide allocation
+   *     once, not the child's own pay amount re-allocated; null while the line is unverified or has
+   *     no snapshot
    */
   record LineCommissionDTO(
       long orderItemId,
@@ -97,7 +101,8 @@ public interface OrderChainCommissionApi {
       String releaseBasis,
       BigDecimal occupiedCny,
       List<WithdrawalRefDTO> withdrawals,
-      BigDecimal commissionableCny) {}
+      BigDecimal commissionableCny,
+      BigDecimal basisCny) {}
 
   /** One allocation of the line, with the payment fact when the application is paid (B09). */
   record WithdrawalRefDTO(

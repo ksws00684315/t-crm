@@ -13,7 +13,10 @@ import com.tcrm.admin.order.model.RefundDO;
 import com.tcrm.admin.order.service.SettlementBasisCalculator.BasisOutcome;
 import com.tcrm.admin.shared.TransactionalEvents;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +31,10 @@ import org.springframework.stereotype.Component;
  * per-line basis (with the settlement time of the goods-income flow once confirmed) or leaves the
  * order unverified with a queryable reason, persisted on {@code crm_order}. Refunds are netted by
  * the commission engine, so the event marks the basis as not refund-inclusive.
+ *
+ * <p>Since task 188 a split-order family is synced as one unit via {@link #syncFamily(long)}: the
+ * basis is computed once from the parent's whole-order facts and each child receives its own event
+ * with only its lines, so children never re-allocate their own pay amount.
  */
 @Component
 public class OrderCommissionSync {
@@ -37,16 +44,19 @@ public class OrderCommissionSync {
   private final RefundMapper refunds;
   private final OrderSettlementFlowMapper settlementFlows;
   private final OrderMapper orders;
+  private final OrderFamilyResolver family;
 
   public OrderCommissionSync(
       ApplicationEventPublisher events,
       RefundMapper refunds,
       OrderSettlementFlowMapper settlementFlows,
-      OrderMapper orders) {
+      OrderMapper orders,
+      OrderFamilyResolver family) {
     this.events = events;
     this.refunds = refunds;
     this.settlementFlows = settlementFlows;
     this.orders = orders;
+    this.family = family;
   }
 
   /** Publishes one fact row per item line; runs inside the caller's transaction. */
@@ -54,7 +64,7 @@ public class OrderCommissionSync {
     if (order == null || items == null || items.isEmpty()) {
       return;
     }
-    boolean refundBlocked = hasBlockingRefund(order.getId());
+    boolean refundBlocked = hasBlockingRefund(List.of(order.getId()));
     List<OrderSettlementFlowDO> flows =
         settlementFlows.listByRemoteOrderId(order.getShopId(), order.getWeidianOrderId());
     BasisOutcome basis = SettlementBasisCalculator.compute(order, items, flows);
@@ -69,6 +79,75 @@ public class OrderCommissionSync {
     persistOutcome(order, basis);
     List<OrderItemsCommissionEvent.ItemFacts> facts =
         items.stream().map(item -> toFacts(order, item, basis, afterSales)).toList();
+    TransactionalEvents.publish(
+        events,
+        new OrderItemsCommissionEvent(order.getId(), order.getShopId(), order.getPayTime(), facts));
+  }
+
+  /**
+   * Commission sync of one order family (task 188); accepts a normal, split-parent or child order
+   * id. A normal order follows {@link #sync(OrderDO, List)} unchanged. A split family is computed
+   * once from the parent's whole-order facts — the parent's pay amount is allocated over every line
+   * of the family — and each child then receives its own event with only its lines and its own
+   * order id (same pay time), so no child re-allocates its own amounts and the refund gap and
+   * settlement confirmation stay identical across the family. Refund blocking is judged on the
+   * whole family: a refund on the parent that no product line can be tied to blocks every child.
+   * Runs inside the caller's transaction.
+   */
+  public void syncFamily(long anyOrderId) {
+    OrderDO order = orders.selectById(anyOrderId);
+    if (order == null) {
+      return;
+    }
+    OrderDO root = family.rootOf(order);
+    if (root == null) {
+      // Broken family link (defensive): treat the row as its own order.
+      sync(order, family.itemsOf(order.getId()));
+      return;
+    }
+    List<OrderDO> children = family.childrenOf(root.getId());
+    if (!OrderFamilyResolver.STATUS_SPLIT.equals(root.getAttributionStatus())
+        && children.isEmpty()) {
+      sync(root, family.itemsOf(root.getId()));
+      return;
+    }
+    syncSplitFamily(root, children);
+  }
+
+  private void syncSplitFamily(OrderDO root, List<OrderDO> children) {
+    List<OrderDO> familyOrders = new ArrayList<>();
+    familyOrders.add(root);
+    familyOrders.addAll(children);
+    List<OrderItemDO> allLines = family.allItems(root);
+    List<OrderSettlementFlowDO> flows =
+        settlementFlows.listByRemoteOrderId(root.getShopId(), root.getWeidianOrderId());
+    // The flows hang on the real order number, i.e. on the parent; the whole family shares them.
+    boolean refundBlocked = hasBlockingRefund(familyOrders.stream().map(OrderDO::getId).toList());
+    BasisOutcome basis = SettlementBasisCalculator.computeFamily(root, allLines, flows);
+    if (basis.refundGap()) {
+      LOG.warn("settlement refund needs matched item evidence for order family {}", root.getId());
+    }
+    boolean afterSales = refundBlocked || basis.refundGap();
+    persistOutcome(root, basis);
+    Map<Long, List<OrderItemDO>> linesByOrder = new HashMap<>();
+    for (OrderItemDO line : allLines) {
+      linesByOrder.computeIfAbsent(line.getOrderId(), id -> new ArrayList<>()).add(line);
+    }
+    publishFacts(root, linesByOrder.get(root.getId()), basis, afterSales);
+    for (OrderDO child : children) {
+      persistOutcome(child, basis);
+      publishFacts(child, linesByOrder.get(child.getId()), basis, afterSales);
+    }
+  }
+
+  /** One event per order with only its own lines; skipped when the order carries no lines. */
+  private void publishFacts(
+      OrderDO order, List<OrderItemDO> lines, BasisOutcome basis, boolean afterSales) {
+    if (lines == null || lines.isEmpty()) {
+      return;
+    }
+    List<OrderItemsCommissionEvent.ItemFacts> facts =
+        lines.stream().map(item -> toFacts(order, item, basis, afterSales)).toList();
     TransactionalEvents.publish(
         events,
         new OrderItemsCommissionEvent(order.getId(), order.getShopId(), order.getPayTime(), facts));
@@ -155,13 +234,13 @@ public class OrderCommissionSync {
         && UNCONCLUDED_REFUND_STATUSES.contains(refund.getRefundStatus());
   }
 
-  /** Open refunds and successful refunds lacking a product line block the entire order. */
-  private boolean hasBlockingRefund(long orderId) {
+  /** Open refunds and successful refunds lacking a product line block the entire order family. */
+  private boolean hasBlockingRefund(List<Long> orderIds) {
     return !refunds
         .selectList(
             new LambdaQueryWrapper<RefundDO>()
                 .select(RefundDO::getId)
-                .eq(RefundDO::getOrderId, orderId)
+                .in(RefundDO::getOrderId, orderIds)
                 .and(
                     query ->
                         query

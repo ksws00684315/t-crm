@@ -47,7 +47,8 @@ class OrderWriterTest {
           mock(org.springframework.context.ApplicationEventPublisher.class),
           refunds,
           settlementFlows,
-          orders);
+          orders,
+          new OrderFamilyResolver(orders, items));
   private final OrderWriter writer =
       new OrderWriter(
           orders,

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -43,7 +44,9 @@ class OrderCommissionSyncTest {
   private final RefundMapper refunds = mock(RefundMapper.class);
   private final OrderSettlementFlowMapper flows = mock(OrderSettlementFlowMapper.class);
   private final OrderMapper orders = mock(OrderMapper.class);
-  private final OrderCommissionSync sync = new OrderCommissionSync(events, refunds, flows, orders);
+  private final OrderFamilyResolver family = mock(OrderFamilyResolver.class);
+  private final OrderCommissionSync sync =
+      new OrderCommissionSync(events, refunds, flows, orders, family);
 
   @BeforeAll
   static void metadata() {
@@ -378,6 +381,201 @@ class OrderCommissionSyncTest {
     verifyNoInteractions(events);
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldSyncANormalOrderThroughTheFamilyEntryWithoutChange() {
+    when(refunds.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+    when(flows.listByRemoteOrderId(anyLong(), anyString())).thenReturn(List.of());
+    OrderDO order = order(null);
+    when(orders.selectById(order.getId())).thenReturn(order);
+    when(family.rootOf(order)).thenReturn(order);
+    when(family.childrenOf(order.getId())).thenReturn(List.of());
+    when(family.itemsOf(order.getId())).thenReturn(List.of(item(9001L, 101L, 1, null, "60.00")));
+
+    TestTransactions.template().executeWithoutResult(status -> sync.syncFamily(order.getId()));
+
+    ArgumentCaptor<OrderItemsCommissionEvent> captor =
+        ArgumentCaptor.forClass(OrderItemsCommissionEvent.class);
+    verify(events).publishEvent(captor.capture());
+    assertThat(captor.getValue().orderId()).isEqualTo(5001L);
+    // Same single-order facts as sync(): the basis is the pay amount, unconfirmed without flows.
+    assertThat(captor.getValue().items().getFirst().basisCny()).isEqualByComparingTo("60.00");
+    assertThat(captor.getValue().items().getFirst().basisCheckReason()).isEqualTo("NO_SETTLEMENT");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldPublishOneEventPerChildFromTheWholeFamilyBasis() {
+    when(refunds.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+    // The flows hang on the parent's real order number and confirm the whole family.
+    when(flows.listByRemoteOrderId(anyLong(), anyString()))
+        .thenReturn(
+            List.of(
+                flow(
+                    "收入", "货款收入", "6000", SETTLED, SettlementBasisCalculator.QUERY_INCOME_DETAIL)));
+    OrderDO root = order(null);
+    root.setAttributionStatus(OrderFamilyResolver.STATUS_SPLIT);
+    OrderDO childA = child(6001L, 101L, "40.00");
+    OrderDO childB = child(6002L, 202L, "20.00");
+    when(orders.selectById(root.getId())).thenReturn(root);
+    when(family.rootOf(root)).thenReturn(root);
+    when(family.childrenOf(root.getId())).thenReturn(List.of(childA, childB));
+    OrderItemDO lineA = item(9001L, 101L, 1, null, "40.00");
+    lineA.setOrderId(6001L);
+    OrderItemDO lineB = item(9002L, 202L, 1, null, "20.00");
+    lineB.setOrderId(6002L);
+    when(family.allItems(root)).thenReturn(List.of(lineA, lineB));
+
+    TestTransactions.template().executeWithoutResult(status -> sync.syncFamily(root.getId()));
+
+    // The parent itself carries no lines: exactly one event per child.
+    ArgumentCaptor<OrderItemsCommissionEvent> captor =
+        ArgumentCaptor.forClass(OrderItemsCommissionEvent.class);
+    verify(events, times(2)).publishEvent(captor.capture());
+    List<OrderItemsCommissionEvent> eventsOf = captor.getAllValues();
+    assertThat(eventsOf)
+        .extracting(OrderItemsCommissionEvent::orderId)
+        .containsExactly(6001L, 6002L);
+    // Hand-computed: the parent's 60.00 allocated once over all lines: 40.00 + 20.00, confirmed.
+    assertThat(eventsOf.get(0).items()).hasSize(1);
+    assertThat(eventsOf.get(0).items().getFirst().orderItemId()).isEqualTo(9001L);
+    assertThat(eventsOf.get(0).items().getFirst().basisCny()).isEqualByComparingTo("40.00");
+    assertThat(eventsOf.get(0).items().getFirst().settlementState()).isEqualTo("CONFIRMED");
+    assertThat(eventsOf.get(0).items().getFirst().settlementTime()).isEqualTo(SETTLED);
+    assertThat(eventsOf.get(1).items().getFirst().basisCny()).isEqualByComparingTo("20.00");
+    // Both children share the parent's pay time and the parent-level settlement confirmation.
+    assertThat(eventsOf.get(0).payTime()).isEqualTo(PAY_TIME);
+    assertThat(eventsOf.get(1).payTime()).isEqualTo(PAY_TIME);
+    // The flows were read from the parent's real order number, never a synthetic child number.
+    verify(flows).listByRemoteOrderId(30L, REMOTE_ORDER_ID);
+    // settled_time and the reason land on the parent and on every child.
+    assertThat(root.getSettledTime()).isEqualTo(SETTLED);
+    assertThat(childA.getSettledTime()).isEqualTo(SETTLED);
+    assertThat(childB.getSettledTime()).isEqualTo(SETTLED);
+    verify(orders, times(3)).update(org.mockito.ArgumentMatchers.isNull(), any(Wrapper.class));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldResolveTheFamilyFromAnyChildOrderId() {
+    when(refunds.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+    when(flows.listByRemoteOrderId(anyLong(), anyString())).thenReturn(List.of());
+    OrderDO root = order(null);
+    root.setAttributionStatus(OrderFamilyResolver.STATUS_SPLIT);
+    OrderDO childA = child(6001L, 101L, "60.00");
+    OrderDO childB = child(6002L, 202L, "0.00");
+    when(orders.selectById(6001L)).thenReturn(childA);
+    when(family.rootOf(childA)).thenReturn(root);
+    when(family.childrenOf(root.getId())).thenReturn(List.of(childA, childB));
+    OrderItemDO lineA = item(9001L, 101L, 1, null, "40.00");
+    lineA.setOrderId(6001L);
+    OrderItemDO lineB = item(9002L, 202L, 1, null, "20.00");
+    lineB.setOrderId(6002L);
+    when(family.allItems(root)).thenReturn(List.of(lineA, lineB));
+
+    TestTransactions.template().executeWithoutResult(status -> sync.syncFamily(6001L));
+
+    ArgumentCaptor<OrderItemsCommissionEvent> captor =
+        ArgumentCaptor.forClass(OrderItemsCommissionEvent.class);
+    verify(events, times(2)).publishEvent(captor.capture());
+    // Basis from the parent's 60.00, never re-allocated from the child's own amounts.
+    assertThat(captor.getAllValues().get(0).items().getFirst().basisCny())
+        .isEqualByComparingTo("40.00");
+    assertThat(captor.getAllValues().get(1).items().getFirst().basisCny())
+        .isEqualByComparingTo("20.00");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldBlockEveryChildWhenTheParentCarriesAnUnlinkableRefund() {
+    // A successful refund on the parent without a product line cannot be tied to a child: it
+    // blocks the whole family (task 188), while its basis stays verified.
+    when(refunds.selectList(any(LambdaQueryWrapper.class)))
+        .thenReturn(List.of(refund(null, "SUCCESS")));
+    when(flows.listByRemoteOrderId(anyLong(), anyString())).thenReturn(List.of());
+    OrderDO root = order(null);
+    root.setAttributionStatus(OrderFamilyResolver.STATUS_SPLIT);
+    OrderDO childA = child(6001L, 101L, "40.00");
+    OrderDO childB = child(6002L, 202L, "20.00");
+    when(orders.selectById(root.getId())).thenReturn(root);
+    when(family.rootOf(root)).thenReturn(root);
+    when(family.childrenOf(root.getId())).thenReturn(List.of(childA, childB));
+    OrderItemDO lineA = item(9001L, 101L, 1, null, "40.00");
+    lineA.setOrderId(6001L);
+    OrderItemDO lineB = item(9002L, 202L, 1, null, "20.00");
+    lineB.setOrderId(6002L);
+    when(family.allItems(root)).thenReturn(List.of(lineA, lineB));
+
+    TestTransactions.template().executeWithoutResult(status -> sync.syncFamily(root.getId()));
+
+    ArgumentCaptor<LambdaQueryWrapper<RefundDO>> wrapper =
+        ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+    verify(refunds).selectList(wrapper.capture());
+    // Rendering the segment fills the lazy params; the query then covers the whole family.
+    assertThat(wrapper.getValue().getSqlSegment()).contains("refund_status IN");
+    assertThat(wrapper.getValue().getParamNameValuePairs().values()).contains(5001L, 6001L, 6002L);
+    ArgumentCaptor<OrderItemsCommissionEvent> captor =
+        ArgumentCaptor.forClass(OrderItemsCommissionEvent.class);
+    verify(events, times(2)).publishEvent(captor.capture());
+    assertThat(captor.getAllValues())
+        .extracting(OrderItemsCommissionEvent::items)
+        .allSatisfy(
+            items ->
+                assertThat(items)
+                    .extracting(OrderItemsCommissionEvent.ItemFacts::afterSales)
+                    .containsOnly(true));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void shouldNotBlockTheFamilyWhenRefundsAreRoutedToChildLines() {
+    // Refund routing (task 189) re-points a concluded refund to the child line it belongs to: the
+    // blocking query — which covers the whole family and only keeps open refunds and successful
+    // refunds without a product line — then matches nothing, so nothing is blocked anywhere.
+    when(refunds.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+    when(flows.listByRemoteOrderId(anyLong(), anyString())).thenReturn(List.of());
+    OrderDO root = order(null);
+    root.setAttributionStatus(OrderFamilyResolver.STATUS_SPLIT);
+    OrderDO childA = child(6001L, 101L, "40.00");
+    OrderDO childB = child(6002L, 202L, "20.00");
+    when(orders.selectById(root.getId())).thenReturn(root);
+    when(family.rootOf(root)).thenReturn(root);
+    when(family.childrenOf(root.getId())).thenReturn(List.of(childA, childB));
+    OrderItemDO lineA = item(9001L, 101L, 1, null, "40.00");
+    lineA.setOrderId(6001L);
+    OrderItemDO lineB = item(9002L, 202L, 1, null, "20.00");
+    lineB.setOrderId(6002L);
+    when(family.allItems(root)).thenReturn(List.of(lineA, lineB));
+
+    TestTransactions.template().executeWithoutResult(status -> sync.syncFamily(root.getId()));
+
+    ArgumentCaptor<LambdaQueryWrapper<RefundDO>> wrapper =
+        ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+    verify(refunds).selectList(wrapper.capture());
+    // Rendering the segment fills the lazy params; the query then covers the whole family and
+    // keeps only open refunds and successful ones without a product line.
+    assertThat(wrapper.getValue().getSqlSegment()).contains("refund_status IN");
+    assertThat(wrapper.getValue().getSqlSegment()).contains("order_item_id IS NULL");
+    assertThat(wrapper.getValue().getParamNameValuePairs().values()).contains(5001L, 6001L, 6002L);
+    ArgumentCaptor<OrderItemsCommissionEvent> captor =
+        ArgumentCaptor.forClass(OrderItemsCommissionEvent.class);
+    verify(events, times(2)).publishEvent(captor.capture());
+    assertThat(captor.getAllValues())
+        .extracting(OrderItemsCommissionEvent::items)
+        .allSatisfy(
+            items ->
+                assertThat(items)
+                    .extracting(OrderItemsCommissionEvent.ItemFacts::afterSales)
+                    .containsOnly(false));
+  }
+
+  @Test
+  void shouldIgnoreUnknownOrderIds() {
+    when(orders.selectById(404L)).thenReturn(null);
+    TestTransactions.template().executeWithoutResult(status -> sync.syncFamily(404L));
+    verifyNoInteractions(events, family);
+  }
+
   private static OrderDO order(Instant settledTime) {
     OrderDO order = new OrderDO();
     order.setId(5001L);
@@ -387,6 +585,21 @@ class OrderCommissionSyncTest {
     order.setPayAmount(new BigDecimal("60.00"));
     order.setSettledTime(settledTime);
     return order;
+  }
+
+  /** One child of the split family: synthetic number, the real one as its source, same pay time. */
+  private static OrderDO child(long id, Long kolId, String payAmount) {
+    OrderDO child = new OrderDO();
+    child.setId(id);
+    child.setShopId(30L);
+    child.setParentOrderId(5001L);
+    child.setSourceWeidianOrderId(REMOTE_ORDER_ID);
+    child.setWeidianOrderId(REMOTE_ORDER_ID + "-" + id);
+    child.setPayTime(PAY_TIME);
+    child.setPayAmount(new BigDecimal(payAmount));
+    child.setKolId(kolId);
+    child.setAttributionStatus("ATTRIBUTED");
+    return child;
   }
 
   private static OrderItemDO item(long id, Long kolId, int type, String refund, String pay) {
@@ -415,7 +628,7 @@ class OrderCommissionSyncTest {
     return flow;
   }
 
-  private static RefundDO refund(long itemId, String status) {
+  private static RefundDO refund(Long itemId, String status) {
     RefundDO refund = new RefundDO();
     refund.setOrderItemId(itemId);
     refund.setRefundStatus(status);

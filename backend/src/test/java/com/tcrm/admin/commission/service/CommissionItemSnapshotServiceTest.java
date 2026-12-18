@@ -197,6 +197,128 @@ class CommissionItemSnapshotServiceTest {
   }
 
   @Test
+  void shouldRepointSnapshotOrderWhenLineMovesToAChildWithoutNewRevision() {
+    // Split (task 188): the line moves from the parent to a child with identical facts — the
+    // fingerprint is unchanged, so only the order reference is re-pointed and no revision row is
+    // appended. Id and source key survive.
+    whenRateAtPayTime(KOL_A, "0.1000", 3);
+    CommissionItemStateDO inserted = firstRevision(new BigDecimal("100.00"));
+    org.mockito.Mockito.clearInvocations(states, revisions);
+    TenantScope.runCompany(
+        TENANT,
+        () ->
+            service.syncOrderItems(
+                new OrderSourceDTO(6001L, 30L, PAY_TIME),
+                List.of(item(9001L, KOL_A, 1, new BigDecimal("100.00"), null))));
+    verify(revisions, never()).insert(any(CommissionItemRevisionDO.class));
+    verify(wallet, never())
+        .postCommissionAdjustment(anyLong(), anyLong(), anyLong(), any(), any(), any());
+    ArgumentCaptor<CommissionItemStateDO> row =
+        ArgumentCaptor.forClass(CommissionItemStateDO.class);
+    verify(states).updateById(row.capture());
+    assertThat(row.getValue().getOrderId()).isEqualTo(6001L);
+    assertThat(row.getValue().getId()).isEqualTo(inserted.getId());
+    assertThat(row.getValue().getSourceKey()).isEqualTo("ORDER_ITEM:9001");
+    assertThat(row.getValue().getSourceVersion()).isEqualTo(inserted.getSourceVersion());
+    assertThat(row.getValue().getDeleted()).isNotEqualTo(Boolean.TRUE);
+  }
+
+  @Test
+  void shouldReviveDroppedRowAndClawBackReleasedCommissionWhenALineMovesBetweenChildren() {
+    // Re-split (task 188): the losing child's stale cleanup deleted the row before the gaining
+    // child's sync ran. The gaining child revives it on itself — keeping id, source key and the
+    // revision history — and the released amount is clawed back from the previous creator.
+    whenRateAtPayTime(KOL_B, "0.2000", 5);
+    CommissionItemStateDO row = releasedRow(7001L, 9001L);
+    row.setOrderId(6001L);
+    row.setDeleted(true);
+    when(states.lockByOrderItemId(9001L)).thenReturn(row);
+    TenantScope.runCompany(
+        TENANT,
+        () ->
+            service.syncOrderItems(
+                new OrderSourceDTO(6002L, 30L, PAY_TIME),
+                List.of(item(9001L, KOL_B, 1, new BigDecimal("75.00"), null))));
+    ArgumentCaptor<CommissionItemStateDO> saved =
+        ArgumentCaptor.forClass(CommissionItemStateDO.class);
+    verify(states).updateById(saved.capture());
+    assertThat(saved.getValue().getDeleted()).isFalse();
+    assertThat(saved.getValue().getOrderId()).isEqualTo(6002L);
+    assertThat(saved.getValue().getId()).isEqualTo(7001L);
+    assertThat(saved.getValue().getSourceKey()).isEqualTo("ORDER_ITEM:9001");
+    assertThat(saved.getValue().getKolId()).isEqualTo(KOL_B);
+    // Hand calc: the released 15.00 is clawed back from KOL_A; KOL_B accrues 75 × 0.20 = 15.00.
+    verify(wallet)
+        .postCommissionAdjustment(
+            eq(TENANT),
+            eq(KOL_A),
+            eq(7001L),
+            any(String.class),
+            eq(new BigDecimal("-15.00")),
+            eq(NOW));
+    assertThat(saved.getValue().getReleasedCommissionCny()).isEqualByComparingTo("0.00");
+    assertThat(saved.getValue().getAccruedCommissionCny()).isEqualByComparingTo("15.00");
+    assertThat(saved.getValue().getVerified()).isTrue();
+    verify(revisions).insert(any(CommissionItemRevisionDO.class));
+  }
+
+  @Test
+  void shouldClawBackReleasedCommissionWhenALineMovesToTheNonCreatorGroup() {
+    // The line is re-attributed to no creator: the released money comes back from the previous
+    // creator's wallet and the row turns unverified with nothing accrued.
+    CommissionItemStateDO row = releasedRow(7001L, 9001L);
+    row.setOrderId(6001L);
+    when(states.lockByOrderItemId(9001L)).thenReturn(row);
+    TenantScope.runCompany(
+        TENANT,
+        () ->
+            service.syncOrderItems(
+                new OrderSourceDTO(6002L, 30L, PAY_TIME),
+                List.of(item(9001L, null, 3, new BigDecimal("75.00"), null))));
+    ArgumentCaptor<CommissionItemStateDO> saved =
+        ArgumentCaptor.forClass(CommissionItemStateDO.class);
+    verify(states).updateById(saved.capture());
+    assertThat(saved.getValue().getOrderId()).isEqualTo(6002L);
+    assertThat(saved.getValue().getKolId()).isNull();
+    assertThat(saved.getValue().getVerified()).isFalse();
+    assertThat(saved.getValue().getAccruedCommissionCny()).isEqualByComparingTo("0.00");
+    assertThat(saved.getValue().getReleasedCommissionCny()).isEqualByComparingTo("0.00");
+    verify(wallet)
+        .postCommissionAdjustment(
+            eq(TENANT),
+            eq(KOL_A),
+            eq(7001L),
+            any(String.class),
+            eq(new BigDecimal("-15.00")),
+            eq(NOW));
+    verify(revisions).insert(any(CommissionItemRevisionDO.class));
+  }
+
+  @Test
+  void shouldRepointRowAndRepauseWhenTheMovedLineStaysBlocked() {
+    // A line that moves while blocked keeps its withdrawal pause linkage: the losing child's
+    // cleanup resumed it, the gaining child's revision re-pauses it (task 188).
+    whenRateAtPayTime(KOL_A, "0.1000", 3);
+    CommissionItemStateDO row = verifiedRow(9001L, KOL_A, "100.00", "0.00");
+    row.setOrderId(6001L);
+    when(states.lockByOrderItemId(9001L)).thenReturn(row);
+    when(pauses.isItemBlocked(7001L)).thenReturn(false, true);
+    TenantScope.runCompany(
+        TENANT,
+        () ->
+            service.syncOrderItems(
+                new OrderSourceDTO(6002L, 30L, PAY_TIME),
+                List.of(item(9001L, KOL_A, 1, new BigDecimal("100.00"), null))));
+    ArgumentCaptor<CommissionItemStateDO> saved =
+        ArgumentCaptor.forClass(CommissionItemStateDO.class);
+    verify(states).updateById(saved.capture());
+    assertThat(saved.getValue().getOrderId()).isEqualTo(6002L);
+    assertThat(saved.getValue().getAccruedCommissionCny()).isEqualByComparingTo("10.00");
+    verify(pauses).pauseForItem(7001L);
+    verify(pauses, never()).resumeForItem(7001L);
+  }
+
+  @Test
   void shouldKeepUnreleasedAccrualInAfterSales_andUnblockWhenRefundIsRejected() {
     // Task 113: pay 100, rate 10%, nothing released.
     whenRateAtPayTime(KOL_A, "0.1000", 3);
