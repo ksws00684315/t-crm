@@ -1078,6 +1078,10 @@ const enUS: MessageSchema = {
       "This line already has a commission rate or was supplemented. Existing rates cannot be overwritten; refresh to view it.",
     ORDER_COMMISSION_RATE_STATE_CONFLICT:
       "Only paid order lines with an attributed creator can receive a missing rate.",
+    ORDER_SPLIT_STATE_CONFLICT:
+      "The order changed state and can no longer be split or re-attributed. Refresh and try again.",
+    ORDER_SPLIT_ALLOCATION_FAILED:
+      "Order amounts cannot be allocated to child orders with the current assignment. Adjust the line assignments and try again.",
     COMMON_CONFLICT: "The data conflicts with existing records. Please refresh and try again.",
     COMMON_INTERNAL_ERROR: "Something went wrong on our side. Please try again later.",
     AUTH_UNAUTHORIZED: "Your session has expired. Please sign in again.",
@@ -2525,6 +2529,35 @@ const enUS: MessageSchema = {
       confirm:
         "Add the missing rate for this order line only? Existing rates cannot be overwritten.",
       note: "This does not register payment, settlement or withdrawal eligibility. Missing commission evidence remains unverified."
+    },
+    split: {
+      action: "Split",
+      adjustAction: "Reassign",
+      title: "Split order attribution",
+      parentOrder: "Original order",
+      linesTitle: "Item line assignments",
+      lineProduct: "Item line",
+      currentGroup: "Current assignment",
+      newTarget: "Assign to",
+      targetPlaceholder: "Search creators by code or name",
+      nonKol: "Non-creator",
+      reason: "Split reason",
+      reasonRequired: "Enter a split reason",
+      targetRequired: "Assign every item line",
+      splitTag: "Split",
+      tagLabel: "Split info",
+      childTag: "Split child #{seq}",
+      childrenTitle: "Existing child orders",
+      childOrderNo: "Child order ID",
+      splitSeq: "Split seq",
+      childCreator: "Creator",
+      resplitHint:
+        "This order is already split. Submitting rebuilds the child orders with the new assignment: released commission is reverted and withdrawn amounts may be clawed back.",
+      resplitConfirm:
+        "Re-splitting rebuilds the child orders with the new assignment. Released commission is reverted and withdrawn amounts may be clawed back. Continue?",
+      saved: "Order split",
+      resplitSaved: "Assignment updated",
+      loadFailed: "Failed to load the split preview"
     },
 
     drawerProduct: "Product",

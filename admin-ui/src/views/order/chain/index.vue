@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import RateSupplementDialog from "../RateSupplementDialog.vue";
+import OrderSplitDialog from "../OrderSplitDialog.vue";
 import { Document, ShoppingCart, Refresh, Money, Wallet, Right } from "@element-plus/icons-vue";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -12,7 +13,12 @@ import { useUserStore } from "@/stores/user";
 import { formatInstant, formatNameWithCode, formatAmountWithCurrency } from "@/utils/format";
 import { cents, decimal, sumMoney, validMoney } from "@/utils/finance";
 import { notifyError } from "@/utils/notify";
-import { channelText, orderStatusText, orderRefundStatusText } from "@/utils/order";
+import {
+  channelText,
+  orderSplitEntry,
+  orderStatusText,
+  orderRefundStatusText
+} from "@/utils/order";
 import { formatRate } from "@/utils/rate";
 import OrderProductImage from "../OrderProductImage.vue";
 
@@ -28,6 +34,22 @@ function shopLabel(name: string | null | undefined, code: string | null | undefi
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
+
+const routeId = computed(() => String(route.params.id ?? ""));
+
+/** Task 186 split entry: paid abnormal orders split, split families re-assign (order:manage). */
+const canManage = computed(() => userStore.can("order:manage"));
+const splitMode = computed(() =>
+  detail.value && canManage.value ? orderSplitEntry(detail.value) : null
+);
+const splitVisible = ref(false);
+const splitTagText = computed<string | null>(() => {
+  const row = detail.value;
+  if (!row) return null;
+  if (row.attributionStatus === "SPLIT") return t("order.split.splitTag");
+  if (row.splitSeq != null) return t("order.split.childTag", { seq: row.splitSeq });
+  return null;
+});
 
 const rateDialog = ref(false);
 const rateTarget = ref<ChainLineVO | null>(null);
@@ -632,15 +654,29 @@ onMounted(load);
       :item-name="lineName(rateTarget)"
       @saved="load"
     />
+    <OrderSplitDialog v-model="splitVisible" :order-id="routeId" @saved="load" />
     <template v-if="chain">
       <header class="chain-page__card" data-test="chain-header">
         <h1 class="chain-page__heading">{{ t("order.chain.orderInfoSection") }}</h1>
         <div class="chain-header__title">
           <CopyText :value="chain.orderNo" />
+          <el-tag v-if="splitTagText" type="warning" effect="light" data-test="chain-split-tag">{{
+            splitTagText
+          }}</el-tag>
           <el-tag v-if="detail" effect="light">{{ orderStatusText(detail.orderStatus) }}</el-tag>
           <el-tag v-if="refundInProgress" type="warning" effect="light">
             {{ orderRefundStatusText("PROCESSING") }}
           </el-tag>
+          <el-button
+            v-if="splitMode"
+            class="chain-split-action"
+            type="primary"
+            plain
+            data-test="chain-split-action"
+            @click="splitVisible = true"
+          >
+            {{ splitMode === "split" ? t("order.split.action") : t("order.split.adjustAction") }}
+          </el-button>
         </div>
         <dl class="chain-meta">
           <div>
@@ -943,6 +979,10 @@ onMounted(load);
 
 .chain-header__title {
   margin-block: var(--tcrm-space-1) var(--tcrm-space-2);
+}
+
+.chain-split-action {
+  margin: 0;
 }
 
 .chain-meta {
