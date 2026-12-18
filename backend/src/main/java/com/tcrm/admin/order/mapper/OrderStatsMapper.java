@@ -91,7 +91,7 @@ public interface OrderStatsMapper {
           + PRODUCT_ITEMS
           + """
       scoped_orders AS NOT MATERIALIZED (
-        SELECT o.id, o.shop_id, o.kol_id, o.bd_user_id, o.pay_time, o.weidian_order_id, o.order_status,
+        SELECT o.id, o.shop_id, o.kol_id, o.bd_user_id, o.pay_time, o.weidian_order_id, o.source_weidian_order_id, o.order_status,
         <choose>
           <when test="scope.affiliateOnly or scope.productKeyword != null">matched.amount</when>
           <otherwise>o.pay_amount</otherwise>
@@ -110,6 +110,7 @@ public interface OrderStatsMapper {
           ) matched ON TRUE
         </if>
         WHERE o.tenant_id = #{scope.tenantId} AND NOT o.is_deleted
+          AND o.attribution_status <> 'SPLIT'
           AND o.pay_time IS NOT NULL
         <if test="scope.affiliateOnly">AND o.attribution_status = 'ATTRIBUTED'</if>
         <if test="scope.ownerId != null">AND o.bd_user_id = #{scope.ownerId}</if>
@@ -189,14 +190,18 @@ public interface OrderStatsMapper {
   @Select(
       SCOPED_ORDERS
           + """
-      SELECT ROUND(SUM(f.amount_cny), 2)
-      FROM scoped_orders o
-      JOIN crm_order_settlement_flow f ON f.shop_id = o.shop_id AND f.weidian_order_id = o.weidian_order_id
-        AND (f.order_id IS NULL OR f.order_id = o.id)
-        AND f.tenant_id = #{scope.tenantId} AND NOT f.is_deleted
-      WHERE f.query_type = 'INCOME_DETAIL' AND f.trade_sub_type IN ('货款收入', '退款')
-        AND f.trade_time &gt;= #{from} AND f.trade_time &lt; #{until}
-      HAVING COUNT(*) &gt; 0 AND COUNT(*) = COUNT(f.amount_cny)
+      SELECT ROUND(SUM(flows.amount_cny), 2)
+      FROM (
+        SELECT DISTINCT f.id, f.amount_cny
+        FROM scoped_orders o
+        JOIN crm_order_settlement_flow f ON f.shop_id = o.shop_id
+          AND f.weidian_order_id = COALESCE(o.source_weidian_order_id, o.weidian_order_id)
+          AND (f.order_id IS NULL OR f.order_id = o.id OR f.order_id = o.parent_order_id)
+          AND f.tenant_id = #{scope.tenantId} AND NOT f.is_deleted
+        WHERE f.query_type = 'INCOME_DETAIL' AND f.trade_sub_type IN ('货款收入', '退款')
+          AND f.trade_time &gt;= #{from} AND f.trade_time &lt; #{until}
+      ) flows
+      HAVING COUNT(*) &gt; 0 AND COUNT(*) = COUNT(flows.amount_cny)
       </script>
       """)
   BigDecimal scopedSettlement(

@@ -24,7 +24,8 @@ public interface OrderSettlementQueryMapper {
 
   @Select(
       "<script>SELECT o.id FROM crm_order o WHERE o.is_deleted = FALSE"
-          + "<if test='orderNo != null and orderNo != \"\"'> AND o.weidian_order_id = #{orderNo}</if>"
+          + " AND o.attribution_status <> 'SPLIT'"
+          + "<if test='orderNo != null and orderNo != \"\"'> AND (o.weidian_order_id = #{orderNo} OR o.source_weidian_order_id = #{orderNo})</if>"
           + "<if test='shopId != null'> AND o.shop_id = #{shopId}</if>"
           + OWN_SCOPE
           + " ORDER BY o.pay_time DESC NULLS LAST, o.id DESC"
@@ -38,7 +39,8 @@ public interface OrderSettlementQueryMapper {
 
   @Select(
       "<script>SELECT COUNT(*) FROM crm_order o WHERE o.is_deleted = FALSE"
-          + "<if test='orderNo != null and orderNo != \"\"'> AND o.weidian_order_id = #{orderNo}</if>"
+          + " AND o.attribution_status <> 'SPLIT'"
+          + "<if test='orderNo != null and orderNo != \"\"'> AND (o.weidian_order_id = #{orderNo} OR o.source_weidian_order_id = #{orderNo})</if>"
           + "<if test='shopId != null'> AND o.shop_id = #{shopId}</if>"
           + OWN_SCOPE
           + "</script>")

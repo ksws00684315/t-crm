@@ -26,6 +26,7 @@ public interface OrderEvidenceMapper {
         SELECT o.id, o.weidian_order_id, o.shop_id, o.kol_id, o.pay_time, o.pay_amount, o.attribution_status
         FROM crm_order o
         WHERE o.tenant_id = #{s.scope.tenantId} AND NOT o.is_deleted AND o.pay_time IS NOT NULL
+          AND o.attribution_status <> 'SPLIT'
         <if test="s.scope.shopId != null">AND o.shop_id = #{s.scope.shopId}</if>
         <if test="s.scope.ownerId != null">AND o.bd_user_id = #{s.scope.ownerId}</if>
         <if test="s.scope.inviterId != null">AND o.bd_user_id = #{s.scope.inviterId}</if>

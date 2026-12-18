@@ -80,7 +80,13 @@ public class RefundQueryService {
     if (filter.orderNo() != null && !filter.orderNo().isBlank()) {
       var ids =
           orderIds(
-              new LambdaQueryWrapper<OrderDO>().eq(OrderDO::getWeidianOrderId, filter.orderNo()));
+              new LambdaQueryWrapper<OrderDO>()
+                  .and(
+                      orderNo ->
+                          orderNo
+                              .eq(OrderDO::getWeidianOrderId, filter.orderNo())
+                              .or()
+                              .eq(OrderDO::getSourceWeidianOrderId, filter.orderNo())));
       if (ids.isEmpty()) {
         return new PageResult<>(List.of(), 0, filter.page(), filter.size());
       }

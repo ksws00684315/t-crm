@@ -104,9 +104,13 @@ public class OrderSettlementProjection implements OrderSettlementApi {
     }
     for (OrderDO order :
         orders.selectList(new LambdaQueryWrapper<OrderDO>().in(OrderDO::getId, orderIds))) {
+      String remoteOrderNo =
+          order.getSourceWeidianOrderId() == null
+              ? order.getWeidianOrderId()
+              : order.getSourceWeidianOrderId();
       BigDecimal total =
           SettlementBasisCalculator.incomeDetailTotal(
-              settlementFlows.listByRemoteOrderId(order.getShopId(), order.getWeidianOrderId()));
+              settlementFlows.listByRemoteOrderId(order.getShopId(), remoteOrderNo));
       if (total != null) {
         result.put(order.getId(), total);
       }

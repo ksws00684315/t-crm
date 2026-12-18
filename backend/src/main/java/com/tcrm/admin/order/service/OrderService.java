@@ -133,10 +133,13 @@ public class OrderService {
         new LambdaQueryWrapper<OrderDO>()
             .ne(OrderDO::getAttributionStatus, OrderFamilyResolver.STATUS_SPLIT)
             .eq(filter.shopId() != null, OrderDO::getShopId, filter.shopId())
-            .eq(
+            .and(
                 filter.orderNo() != null && !filter.orderNo().isBlank(),
-                OrderDO::getWeidianOrderId,
-                filter.orderNo())
+                orderNo ->
+                    orderNo
+                        .eq(OrderDO::getWeidianOrderId, filter.orderNo())
+                        .or()
+                        .eq(OrderDO::getSourceWeidianOrderId, filter.orderNo()))
             .ge(filter.payFrom() != null, OrderDO::getPayTime, filter.payFrom())
             .lt(filter.payTo() != null, OrderDO::getPayTime, filter.payTo())
             .ge(filter.orderTimeFrom() != null, OrderDO::getOrderTime, filter.orderTimeFrom())
@@ -265,6 +268,7 @@ public class OrderService {
                 .map(OrderItemDO::getProductId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet()));
+    Map<Long, Integer> splitTotals = splitTotals(records);
     return records.stream()
         .map(
             o -> {
@@ -298,9 +302,32 @@ public class OrderService {
                       .toList(),
                   o.getParentOrderId(),
                   o.getSplitSeq(),
-                  null);
+                  o.getParentOrderId() == null
+                      ? null
+                      : splitTotals.getOrDefault(o.getParentOrderId(), 0));
             })
         .toList();
+  }
+
+  /** Child counts per parent for a page, in one grouped query; empty when no child rows. */
+  private Map<Long, Integer> splitTotals(List<OrderDO> records) {
+    Set<Long> parentIds =
+        records.stream()
+            .map(OrderDO::getParentOrderId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    if (parentIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<Long, Integer> counts = new HashMap<>();
+    for (OrderDO child :
+        orders.selectList(
+            new LambdaQueryWrapper<OrderDO>()
+                .select(OrderDO::getParentOrderId)
+                .in(OrderDO::getParentOrderId, parentIds))) {
+      counts.merge(child.getParentOrderId(), 1, Integer::sum);
+    }
+    return counts;
   }
 
   /** Nickname first, then username; null when the snapshot assigns the order to the company. */
@@ -399,7 +426,18 @@ public class OrderService {
             .toList(),
         order.getParentOrderId(),
         order.getSplitSeq(),
-        null);
+        splitTotalOf(order));
+  }
+
+  private Integer splitTotalOf(OrderDO order) {
+    if (order.getParentOrderId() == null
+        && !OrderFamilyResolver.STATUS_SPLIT.equals(order.getAttributionStatus())) {
+      return null;
+    }
+    Long count =
+        orders.selectCount(
+            new LambdaQueryWrapper<OrderDO>().eq(OrderDO::getParentOrderId, order.getId()));
+    return count == null ? 0 : count.intValue();
   }
 
   /**
@@ -554,7 +592,7 @@ public class OrderService {
                         order.getShopId(), displayOrderNo(order))),
         order.getParentOrderId(),
         order.getSplitSeq(),
-        null);
+        splitTotalOf(order));
   }
 
   private static String displayOrderNo(OrderDO order) {
