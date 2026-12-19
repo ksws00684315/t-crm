@@ -23,9 +23,10 @@ public interface OrderEvidenceMapper {
       <script>
       <bind name="productSearch" value="s.scope.productKeyword"/>
       WITH scoped_orders AS NOT MATERIALIZED (
-        SELECT o.id, o.weidian_order_id, o.shop_id, o.kol_id, o.pay_time, o.pay_amount, o.attribution_status
+        SELECT o.id, o.weidian_order_id, o.source_weidian_order_id, o.shop_id, o.kol_id, o.pay_time, o.pay_amount, o.attribution_status
         FROM crm_order o
         WHERE o.tenant_id = #{s.scope.tenantId} AND NOT o.is_deleted AND o.pay_time IS NOT NULL
+          AND o.attribution_status != 'SPLIT'
         <if test="s.scope.shopId != null">AND o.shop_id = #{s.scope.shopId}</if>
         <if test="s.scope.ownerId != null">AND o.bd_user_id = #{s.scope.ownerId}</if>
         <if test="s.scope.inviterId != null">AND o.bd_user_id = #{s.scope.inviterId}</if>
@@ -124,7 +125,7 @@ public interface OrderEvidenceMapper {
 
   String ORDERS =
       """
-      SELECT i.id, o.weidian_order_id AS order_no, NULL::text AS refund_no,
+      SELECT i.id, COALESCE(o.source_weidian_order_id, o.weidian_order_id) AS order_no, NULL::text AS refund_no,
              i.item_name AS product, i.sku_name AS sku, i.quantity AS units,
              i.pay_amount AS amount, o.pay_time AS event_time, o.pay_time AS order_paid_at,
              o.shop_id,
@@ -143,7 +144,7 @@ public interface OrderEvidenceMapper {
 
   String REFUNDS =
       """
-      SELECT r.id, o.weidian_order_id AS order_no, r.weidian_refund_no AS refund_no,
+      SELECT r.id, COALESCE(o.source_weidian_order_id, o.weidian_order_id) AS order_no, r.weidian_refund_no AS refund_no,
              i.item_name AS product, i.sku_name AS sku, NULL::integer AS units,
              r.amount, r.finish_time AS event_time, o.pay_time AS order_paid_at,
              o.shop_id, COALESCE(i.kol_id, o.kol_id) AS creator_id, i.reporting_product_id, i.spu_id, i.weidian_item_id AS transaction_item_id,

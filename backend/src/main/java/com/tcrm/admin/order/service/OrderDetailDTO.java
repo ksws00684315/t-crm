@@ -51,7 +51,10 @@ public record OrderDetailDTO(
     BigDecimal pendingRefundAmount,
     BigDecimal netReceived,
     CommissionDTO commission,
-    List<OrderDetailItemDTO> items) {
+    List<OrderDetailItemDTO> items,
+    Long parentOrderId,
+    Integer splitSeq,
+    Integer splitTotal) {
 
   /**
    * Order-level commission of the detail (task 112).

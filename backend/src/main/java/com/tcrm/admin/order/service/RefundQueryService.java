@@ -80,7 +80,13 @@ public class RefundQueryService {
     if (filter.orderNo() != null && !filter.orderNo().isBlank()) {
       var ids =
           orderIds(
-              new LambdaQueryWrapper<OrderDO>().eq(OrderDO::getWeidianOrderId, filter.orderNo()));
+              new LambdaQueryWrapper<OrderDO>()
+                  .and(
+                      orderNo ->
+                          orderNo
+                              .eq(OrderDO::getWeidianOrderId, filter.orderNo())
+                              .or()
+                              .eq(OrderDO::getSourceWeidianOrderId, filter.orderNo())));
       if (ids.isEmpty()) {
         return new PageResult<>(List.of(), 0, filter.page(), filter.size());
       }
@@ -145,7 +151,7 @@ public class RefundQueryService {
         refund.getId(),
         refund.getWeidianRefundNo(),
         order.getId(),
-        order.getWeidianOrderId(),
+        displayOrderNo(order),
         OrderChannels.WEIDIAN,
         order.getShopId(),
         shop == null ? null : shop.name(),
@@ -212,7 +218,7 @@ public class RefundQueryService {
                   refund.getId(),
                   refund.getWeidianRefundNo(),
                   refund.getOrderId(),
-                  order == null ? null : order.getWeidianOrderId(),
+                  order == null ? null : displayOrderNo(order),
                   OrderChannels.WEIDIAN,
                   order == null ? null : order.getShopId(),
                   shop == null ? null : shop.name(),
@@ -294,6 +300,15 @@ public class RefundQueryService {
 
   private List<Long> orderIds(LambdaQueryWrapper<OrderDO> wrapper) {
     return orders.selectList(wrapper.select(OrderDO::getId)).stream().map(OrderDO::getId).toList();
+  }
+
+  private static String displayOrderNo(OrderDO order) {
+    if (order == null) {
+      return null;
+    }
+    return order.getSourceWeidianOrderId() == null
+        ? order.getWeidianOrderId()
+        : order.getSourceWeidianOrderId();
   }
 
   private OrderDO scopedOrder(Long orderId) {

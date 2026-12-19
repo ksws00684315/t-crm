@@ -6,11 +6,9 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.TradeDetailItem;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.TradeDetailRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.TradeDetailResponse;
-import com.tcrm.admin.order.mapper.OrderItemMapper;
 import com.tcrm.admin.order.mapper.OrderMapper;
 import com.tcrm.admin.order.mapper.OrderSettlementFlowMapper;
 import com.tcrm.admin.order.model.OrderDO;
-import com.tcrm.admin.order.model.OrderItemDO;
 import com.tcrm.admin.order.model.OrderSettlementFlowDO;
 import com.tcrm.admin.order.service.SettlementPullPlanner.Window;
 import java.time.Clock;
@@ -61,7 +59,6 @@ public class OrderSettlementFlowService {
   private final WeidianBusinessApi api;
   private final OrderSettlementFlowMapper flows;
   private final OrderMapper orders;
-  private final OrderItemMapper items;
   private final OrderCommissionSync commissionSync;
   private final TransactionTemplate tx;
   private final Clock clock;
@@ -71,24 +68,21 @@ public class OrderSettlementFlowService {
       WeidianBusinessApi api,
       OrderSettlementFlowMapper flows,
       OrderMapper orders,
-      OrderItemMapper items,
       OrderCommissionSync commissionSync,
       TransactionTemplate tx) {
-    this(api, flows, orders, items, commissionSync, tx, Clock.systemUTC());
+    this(api, flows, orders, commissionSync, tx, Clock.systemUTC());
   }
 
   OrderSettlementFlowService(
       WeidianBusinessApi api,
       OrderSettlementFlowMapper flows,
       OrderMapper orders,
-      OrderItemMapper items,
       OrderCommissionSync commissionSync,
       TransactionTemplate tx,
       Clock clock) {
     this.api = api;
     this.flows = flows;
     this.orders = orders;
-    this.items = items;
     this.commissionSync = commissionSync;
     this.tx = tx;
     this.clock = clock;
@@ -339,6 +333,13 @@ public class OrderSettlementFlowService {
     }
   }
 
+  /**
+   * Recomputes one order's commission facts in its own transaction (task 91 L-023). The row is
+   * locked by id — the flows match the real order number, so the id is the split parent when the
+   * order was split — and the family sync resolves parent and children from there (task 188): a
+   * split family is recomputed as one unit, a normal order exactly as before. The retry mark stays
+   * on the row the pull matched, i.e. the parent.
+   */
   private void recomputeOne(long orderId, boolean marked) {
     tx.executeWithoutResult(
         status -> {
@@ -350,18 +351,10 @@ public class OrderSettlementFlowService {
           }
           flows.backfillOrderId(
               order.getShopId(), order.getWeidianOrderId(), order.getId(), clock.instant());
-          List<OrderItemDO> lines = listItems(order.getId());
-          commissionSync.sync(order, lines);
+          commissionSync.syncFamily(order.getId());
           if (marked) {
             orders.clearSettlementRecomputeFailed(orderId);
           }
         });
-  }
-
-  private List<OrderItemDO> listItems(long orderId) {
-    return items.selectList(
-        new LambdaQueryWrapper<OrderItemDO>()
-            .eq(OrderItemDO::getOrderId, orderId)
-            .orderByAsc(OrderItemDO::getId));
   }
 }

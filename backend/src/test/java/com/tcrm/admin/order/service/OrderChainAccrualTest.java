@@ -39,7 +39,9 @@ class OrderChainAccrualTest {
         new OrderCommissionChainDTO(
             new BigDecimal("31.00"),
             true,
-            List.of(confirmedLine(11L, "0.20", "16", "80"), confirmedLine(12L, "0.30", "15", "50")),
+            List.of(
+                confirmedLine(11L, "0.20", "16", "80", "100"),
+                confirmedLine(12L, "0.30", "15", "50", "50")),
             List.of(
                 releasedFlow(11L, "CL1", "INCREASE", "20", PAID),
                 releasedFlow(12L, "CL2", "INCREASE", "15", PAID),
@@ -65,7 +67,7 @@ class OrderChainAccrualTest {
   }
 
   private static LineCommissionDTO confirmedLine(
-      long itemId, String rate, String net, String basis) {
+      long itemId, String rate, String net, String basis, String sourceBasis) {
     return new LineCommissionDTO(
         itemId,
         new BigDecimal(rate),
@@ -74,7 +76,8 @@ class OrderChainAccrualTest {
         "CONFIRMED",
         BigDecimal.ZERO,
         List.of(),
-        new BigDecimal(basis));
+        new BigDecimal(basis),
+        new BigDecimal(sourceBasis));
   }
 
   private static FlowDTO releasedFlow(
@@ -141,6 +144,80 @@ class OrderChainAccrualTest {
     assertThat(full.flows().getLast().amount()).isEqualByComparingTo("30");
   }
 
+  @Test
+  void aSplitChildReusesTheFamilyLineBasisInsteadOfReallocatingItsOwnPayAmount() {
+    // Task 188: the child's pay amount (60.00) is its group's line-pay sum, but the commission
+    // snapshots hold the parent-wide allocation (40.00 / 25.00). Re-allocating the child's own
+    // pay would give 35.00 / 25.00 and round differently — the chain must reuse the snapshots.
+    var order = new OrderDO();
+    order.setWeidianOrderId("991121000002");
+    order.setPayTime(PAID);
+    order.setPayAmount(new BigDecimal("60.00"));
+    var lineA = new OrderItemDO();
+    lineA.setId(31L);
+    lineA.setPayAmount(new BigDecimal("35.00"));
+    var lineB = new OrderItemDO();
+    lineB.setId(32L);
+    lineB.setPayAmount(new BigDecimal("25.00"));
+
+    var refund = new RefundDO();
+    refund.setId(41L);
+    refund.setOrderItemId(31L);
+    refund.setAmount(new BigDecimal("20"));
+    refund.setRefundStatus("SUCCESS");
+    refund.setFinishTime(PAID.plusSeconds(120));
+
+    var commission =
+        new OrderCommissionChainDTO(
+            new BigDecimal("7.00"),
+            true,
+            List.of(
+                new LineCommissionDTO(
+                    31L,
+                    new BigDecimal("0.10"),
+                    false,
+                    new BigDecimal("2.00"),
+                    "CONFIRMED",
+                    BigDecimal.ZERO,
+                    List.of(),
+                    new BigDecimal("20.00"),
+                    new BigDecimal("40.00")),
+                new LineCommissionDTO(
+                    32L,
+                    new BigDecimal("0.20"),
+                    false,
+                    new BigDecimal("5.00"),
+                    "CONFIRMED",
+                    BigDecimal.ZERO,
+                    List.of(),
+                    new BigDecimal("25.00"),
+                    new BigDecimal("25.00"))),
+            List.of(),
+            new BigDecimal("55.00"),
+            false);
+
+    var accrual =
+        OrderChainAccrual.of(order, List.of(lineA, lineB), List.of(refund), commission, "XD");
+
+    // Gross from the family basis: 40 × 0.10 + 25 × 0.20 = 9.00 (child-local would say 8.50);
+    // after the 20 refund on line A: 20 × 0.10 + 5.00 = 7.00, so the deduction is 2.00.
+    var accrualFlow =
+        accrual.flows().stream()
+            .filter(flow -> "COMMISSION_ACCRUAL".equals(flow.type()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(accrualFlow.amount()).isEqualByComparingTo("9.00");
+    var deduction =
+        accrual.flows().stream()
+            .filter(flow -> "COMMISSION_REFUND".equals(flow.type()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(deduction.amount()).isEqualByComparingTo("2.00");
+    assertThat(deduction.orderItemId()).isEqualTo(31L);
+    assertThat(accrual.amount()).isEqualByComparingTo("7.00");
+    assertThat(accrual.commissionStatus(commission)).isEqualTo("FROZEN");
+  }
+
   private OrderCommissionChainDTO commission(String net, boolean afterSales) {
     var line =
         new LineCommissionDTO(
@@ -151,6 +228,7 @@ class OrderChainAccrualTest {
             "UNSETTLED",
             BigDecimal.ZERO,
             List.of(),
+            new BigDecimal("150"),
             new BigDecimal("150"));
     return new OrderCommissionChainDTO(
         new BigDecimal(net), true, List.of(line), List.of(), null, afterSales);

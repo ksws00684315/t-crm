@@ -22,6 +22,15 @@ public interface OrderMapper extends BaseMapper<OrderDO> {
       """)
   BigDecimal recordedPreIncome(@Param("orderId") long orderId);
 
+  /** Highest split sequence ever used under a parent, including logically deleted children. */
+  @Select(
+      """
+      SELECT COALESCE(MAX(split_seq), 0)
+        FROM crm_order
+       WHERE parent_order_id = #{parentOrderId}
+      """)
+  int maxSplitSeq(@Param("parentOrderId") long parentOrderId);
+
   @Insert(
       """
       INSERT INTO crm_order_receivable_event

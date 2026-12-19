@@ -13,34 +13,44 @@ import {
   channelText,
   orderRefundStatusText,
   orderRefundTagType,
+  orderSplitEntry,
   orderStatusText
 } from "@/utils/order";
+import { orderAbilities } from "@/utils/permission";
+import { useUserStore } from "@/stores/user";
 import { i18n, translate } from "@/locales";
 import OrderAmounts from "./OrderAmounts.vue";
 import OrderProductCell from "./OrderProductCell.vue";
+import OrderSplitDialog from "./OrderSplitDialog.vue";
 defineOptions({ name: "OrderDetailDrawer" });
 const props = defineProps<{ modelValue: boolean; orderId: string | null }>();
 const emit = defineEmits<{ (event: "update:modelValue", value: boolean): void }>();
 const { t, locale } = useI18n();
+const me = useUserStore();
+const canManage = computed(() => orderAbilities(me.user).canManage);
 const detailRegion = ref<HTMLElement | null>(null);
 const detailColumns = useDescriptionColumns(detailRegion);
 const detailLabelWidth = computed(() => (locale.value.startsWith("en") ? 150 : 112));
 const loading = ref(false);
 const detail = ref<OrderDetailVO | null>(null);
+async function loadDetail() {
+  if (!props.orderId) return;
+  loading.value = true;
+  try {
+    detail.value = await getOrder(props.orderId);
+  } catch (error) {
+    notifyError(error);
+    emit("update:modelValue", false);
+  } finally {
+    loading.value = false;
+  }
+}
 watch(
   () => [props.modelValue, props.orderId] as const,
   async ([open, id]) => {
     if (!open || !id) return;
-    loading.value = true;
     detail.value = null;
-    try {
-      detail.value = await getOrder(id);
-    } catch (error) {
-      notifyError(error);
-      emit("update:modelValue", false);
-    } finally {
-      loading.value = false;
-    }
+    await loadDetail();
   }
 );
 function asLine(row: object): OrderDetailItemVO {
@@ -54,6 +64,19 @@ function lineStatusText(status: string | null | undefined): string {
   }
   return status;
 }
+
+/** Split tag of a family member: the split parent reads "split", a child reads "split child #seq". */
+const splitTagText = computed<string | null>(() => {
+  const row = detail.value;
+  if (!row) return null;
+  if (row.attributionStatus === "SPLIT") return t("order.split.splitTag");
+  if (row.splitSeq != null) return t("order.split.childTag", { seq: row.splitSeq });
+  return null;
+});
+const splitMode = computed(() =>
+  detail.value && canManage.value ? orderSplitEntry(detail.value) : null
+);
+const splitVisible = ref(false);
 
 const columns = computed<DataColumn[]>(() => [
   { key: "product", align: "left", label: t("order.drawerProductIdentity"), minWidth: 190 },
@@ -111,7 +134,37 @@ const columns = computed<DataColumn[]>(() => [
           <el-descriptions-item :label="t('order.payTime')">{{
             formatInstant(detail.payTime)
           }}</el-descriptions-item>
+          <el-descriptions-item
+            v-if="splitTagText || detail.parentOrderId"
+            :label="t('order.split.tagLabel')"
+          >
+            <div class="drawer-split-info">
+              <el-tag
+                v-if="splitTagText"
+                size="small"
+                type="warning"
+                effect="light"
+                data-test="order-detail-split-tag"
+                >{{ splitTagText }}</el-tag
+              >
+              <CopyText
+                v-if="detail.parentOrderId"
+                :value="detail.parentOrderId"
+                data-test="order-detail-split-parent"
+              />
+            </div>
+          </el-descriptions-item>
         </el-descriptions>
+        <div v-if="splitMode" class="drawer-split">
+          <el-button
+            type="primary"
+            plain
+            data-test="order-detail-split-action"
+            @click="splitVisible = true"
+          >
+            {{ splitMode === "split" ? t("order.split.action") : t("order.split.adjustAction") }}
+          </el-button>
+        </div>
         <OrderAmounts
           class="drawer-amounts"
           :detail="detail"
@@ -163,6 +216,7 @@ const columns = computed<DataColumn[]>(() => [
         </DataTable>
       </template>
     </div>
+    <OrderSplitDialog v-model="splitVisible" :order-id="orderId" @saved="loadDetail" />
   </el-drawer>
 </template>
 <style scoped>
@@ -174,6 +228,18 @@ const columns = computed<DataColumn[]>(() => [
 }
 .drawer-detail :deep(.el-descriptions__content) {
   overflow-wrap: anywhere;
+}
+.drawer-split {
+  margin-top: var(--tcrm-space-4);
+}
+.drawer-split .el-button {
+  margin: 0;
+}
+.drawer-split-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tcrm-space-2);
+  align-items: center;
 }
 .drawer-amounts,
 .drawer-products {

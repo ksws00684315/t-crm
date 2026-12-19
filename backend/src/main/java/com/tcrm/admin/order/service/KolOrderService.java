@@ -167,7 +167,7 @@ public class KolOrderService {
                               })
                           .toList();
                   return new KolOrderDTO(
-                      maskOrderNo(order.getWeidianOrderId()),
+                      maskOrderNo(displayOrderNo(order)),
                       order.getPayTime(),
                       order.getOrderTime(),
                       order.getOrderStatus(),
@@ -403,6 +403,12 @@ public class KolOrderService {
       byStatus.computeIfAbsent(status, key -> new ArrayList<>()).add(order.getId());
     }
     return byStatus;
+  }
+
+  private static String displayOrderNo(OrderDO order) {
+    return order.getSourceWeidianOrderId() == null
+        ? order.getWeidianOrderId()
+        : order.getSourceWeidianOrderId();
   }
 
   static String maskOrderNo(String orderNo) {

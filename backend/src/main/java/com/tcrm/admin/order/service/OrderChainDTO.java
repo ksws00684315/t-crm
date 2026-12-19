@@ -18,7 +18,10 @@ public record OrderChainDTO(
     FundsDTO funds,
     List<ChainLineDTO> lines,
     List<FlowDTO> financeFlows,
-    WeidianReconciliationDTO weidianReconciliation) {
+    WeidianReconciliationDTO weidianReconciliation,
+    Long parentOrderId,
+    Integer splitSeq,
+    Integer splitTotal) {
 
   /** Platform evidence, gated by the same permissions as the order's other financial data. */
   record WeidianReconciliationDTO(

@@ -5,6 +5,8 @@ import type {
   Channel,
   OrderChainVO,
   OrderDetailVO,
+  OrderSplitRequest,
+  OrderSplitVO,
   OrderStatus,
   OrderSyncStateVO,
   OrderVO,
@@ -71,6 +73,32 @@ export function getOrder(id: string): Promise<OrderDetailVO> {
 /** The per-line chain: copy job → KOL item link → order line → refunds (task 40 §3.4). */
 export function getOrderChain(id: string): Promise<OrderChainVO> {
   return http.request<OrderChainVO>({ method: "get", url: `/order/orders/${id}/chain` });
+}
+
+/**
+ * Split preview / current grouping of one order family (task 186); accepts a parent or child id.
+ * order:manage; 409 ORDER_SPLIT_STATE_CONFLICT when the family cannot change any more.
+ */
+export function getOrderSplit(id: string): Promise<OrderSplitVO> {
+  return http.request<OrderSplitVO>({ method: "get", url: `/order/orders/${id}/split` });
+}
+
+/** Split a paid abnormal (CONFLICT / UNMATCHED) parent into single-creator child orders. */
+export function splitOrder(id: string, request: OrderSplitRequest): Promise<OrderSplitVO> {
+  return http.request<OrderSplitVO>({
+    method: "post",
+    url: `/order/orders/${id}/split`,
+    data: request
+  });
+}
+
+/** Re-split an already split family; the backend reverts released commission. */
+export function resplitOrder(id: string, request: OrderSplitRequest): Promise<OrderSplitVO> {
+  return http.request<OrderSplitVO>({
+    method: "put",
+    url: `/order/orders/${id}/split`,
+    data: request
+  });
 }
 
 export function listRefunds(query: RefundQuery): Promise<PageResult<RefundVO>> {

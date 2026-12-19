@@ -4,6 +4,7 @@ import {
   orderRefundStatusText,
   orderRefundTagType,
   orderSourceText,
+  orderSplitEntry,
   orderStatusText,
   orderTimeRangeToQuery,
   refundStatusText,
@@ -85,5 +86,53 @@ describe("refund status, type and channel texts (task 40)", () => {
     expect(orderSourceText("API")).toBe("接口同步");
     expect(orderSourceText("IMPORT")).toBe("导入");
     expect(syncSourceText(null)).toBe("-");
+  });
+});
+
+describe("orderSplitEntry (task 186)", () => {
+  it("offers the first split only to paid abnormal orders", () => {
+    expect(
+      orderSplitEntry({ payTime: "2026-12-18T10:00:00Z", attributionStatus: "CONFLICT" })
+    ).toBe("split");
+    expect(
+      orderSplitEntry({ payTime: "2026-12-18T10:00:00Z", attributionStatus: "UNMATCHED" })
+    ).toBe("split");
+    expect(
+      orderSplitEntry({ payTime: "2026-12-18T10:00:00Z", attributionStatus: "ATTRIBUTED" })
+    ).toBe(null);
+  });
+
+  it("offers the re-split entry to members of a split family", () => {
+    expect(orderSplitEntry({ payTime: "2026-12-18T10:00:00Z", attributionStatus: "SPLIT" })).toBe(
+      "resplit"
+    );
+    expect(
+      orderSplitEntry({
+        payTime: "2026-12-18T10:00:00Z",
+        attributionStatus: "ATTRIBUTED",
+        parentOrderId: "501",
+        splitSeq: 2
+      })
+    ).toBe("resplit");
+    expect(
+      orderSplitEntry({
+        payTime: "2026-12-18T10:00:00Z",
+        attributionStatus: "ATTRIBUTED",
+        splitSeq: 1
+      })
+    ).toBe("resplit");
+    // Family membership outranks the abnormal status: an abnormal child re-assigns.
+    expect(
+      orderSplitEntry({
+        payTime: "2026-12-18T10:00:00Z",
+        attributionStatus: "UNMATCHED",
+        parentOrderId: "501"
+      })
+    ).toBe("resplit");
+  });
+
+  it("never offers an entry without a payment time", () => {
+    expect(orderSplitEntry({ payTime: null, attributionStatus: "CONFLICT" })).toBe(null);
+    expect(orderSplitEntry({ payTime: null, attributionStatus: "SPLIT" })).toBe(null);
   });
 });

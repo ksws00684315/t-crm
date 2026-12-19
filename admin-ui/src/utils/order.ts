@@ -10,6 +10,32 @@ import type {
   SyncSource
 } from "@/api/types";
 
+/**
+ * Which split entry (task 186) an order row offers, or null when it offers none: paid abnormal
+ * orders (CONFLICT / UNMATCHED) can be split for the first time, members of an already split
+ * family (the SPLIT parent, or a child carrying `parentOrderId`/`splitSeq`) can be re-split.
+ * Family membership is checked first so an abnormal child reads as a re-split, not a first split.
+ */
+export function orderSplitEntry(order: {
+  payTime: string | null | undefined;
+  attributionStatus: string | null | undefined;
+  parentOrderId?: string | null;
+  splitSeq?: number | null;
+}): "split" | "resplit" | null {
+  if (!order.payTime) return null;
+  if (
+    order.attributionStatus === "SPLIT" ||
+    order.parentOrderId != null ||
+    order.splitSeq != null
+  ) {
+    return "resplit";
+  }
+  if (order.attributionStatus === "CONFLICT" || order.attributionStatus === "UNMATCHED") {
+    return "split";
+  }
+  return null;
+}
+
 /** Selectable order status filters (design §8.1). */
 export const ORDER_STATUSES: readonly OrderStatus[] = [
   "UNPAID",

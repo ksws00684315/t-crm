@@ -355,6 +355,45 @@ describe("order chain page (task 40)", () => {
     wrapper.unmount();
   });
 
+  it("offers the split entry in the header for abnormal paid orders and split children (task 186)", async () => {
+    signIn("SUPER_ADMIN", ["order:view", "order:manage"]);
+    vi.mocked(orderApi.getOrder).mockResolvedValue({
+      ...orderDetail,
+      attributionStatus: "CONFLICT"
+    });
+    const { wrapper } = await mountPage();
+    const header = wrapper.get('[data-test="chain-header"]');
+    // Paid abnormal order: the first-split entry, no split tag.
+    expect(header.get('[data-test="chain-split-action"]').text()).toBe("拆分");
+    expect(wrapper.find('[data-test="chain-split-tag"]').exists()).toBe(false);
+
+    // Split child: the tag and the re-assign entry.
+    vi.mocked(orderApi.getOrder).mockResolvedValue({
+      ...orderDetail,
+      attributionStatus: "ATTRIBUTED",
+      parentOrderId: "101",
+      splitSeq: 2
+    });
+    const child = await mountPage();
+    const childHeader = child.wrapper.get('[data-test="chain-header"]');
+    expect(childHeader.get('[data-test="chain-split-tag"]').text()).toBe("拆分子单 #2");
+    expect(childHeader.get('[data-test="chain-split-action"]').text()).toBe("调整归属");
+    child.wrapper.unmount();
+    wrapper.unmount();
+  });
+
+  it("hides the chain split entry without order:manage (task 186)", async () => {
+    // A plain staff account cannot bypass the permission check the way a super admin can.
+    signIn("STAFF", ["order:view"]);
+    vi.mocked(orderApi.getOrder).mockResolvedValue({
+      ...orderDetail,
+      attributionStatus: "CONFLICT"
+    });
+    const { wrapper } = await mountPage();
+    expect(wrapper.find('[data-test="chain-split-action"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("shows each creator once and uses the chain link when an item has no creator details", async () => {
     signIn("SUPER_ADMIN", ["order:view"]);
     const [first, second] = chain.lines;

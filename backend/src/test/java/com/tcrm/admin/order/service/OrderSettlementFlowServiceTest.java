@@ -19,7 +19,6 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.TradeDetailItem;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.TradeDetailRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.TradeDetailResponse;
-import com.tcrm.admin.order.mapper.OrderItemMapper;
 import com.tcrm.admin.order.mapper.OrderMapper;
 import com.tcrm.admin.order.mapper.OrderSettlementFlowMapper;
 import com.tcrm.admin.order.model.OrderDO;
@@ -58,13 +57,12 @@ class OrderSettlementFlowServiceTest {
   private final WeidianBusinessApi api = mock(WeidianBusinessApi.class);
   private final OrderSettlementFlowMapper flows = mock(OrderSettlementFlowMapper.class);
   private final OrderMapper orders = mock(OrderMapper.class);
-  private final OrderItemMapper items = mock(OrderItemMapper.class);
   private final OrderCommissionSync commissionSync = mock(OrderCommissionSync.class);
   private final TransactionTemplate tx = TestTransactions.template();
 
   private OrderSettlementFlowService service(Instant now) {
     return new OrderSettlementFlowService(
-        api, flows, orders, items, commissionSync, tx, Clock.fixed(now, java.time.ZoneOffset.UTC));
+        api, flows, orders, commissionSync, tx, Clock.fixed(now, java.time.ZoneOffset.UTC));
   }
 
   /** Stubs the trade detail responses per query type; {@code income} applies to INCOME_DETAIL. */
@@ -85,11 +83,10 @@ class OrderSettlementFlowServiceTest {
     return request == null ? null : request.queryType();
   }
 
-  /** Stubs the recompute path: locked order row plus its item lines. */
+  /** Stubs the recompute path: the locked order row (item lines now resolved inside syncFamily). */
   private void stubRecompute() {
     when(orders.selectOne(any(LambdaQueryWrapper.class)))
         .thenReturn(orderRow(50L, "t76_wd_order_1"));
-    when(items.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
   }
 
   @Test
@@ -110,7 +107,7 @@ class OrderSettlementFlowServiceTest {
     verify(flows).insert(captor.capture());
     assertThat(captor.getValue().getOrderId()).isEqualTo(50L);
     assertThat(captor.getValue().getWeidianOrderId()).isEqualTo("t76_wd_order_1");
-    verify(commissionSync).sync(any(), any());
+    verify(commissionSync).syncFamily(anyLong());
     // The recompute set came from the persisted flows since the checkpoint.
     verify(flows).listMatchedOrderIdsSince(30L, Instant.EPOCH);
     // Both query types were asked for.
@@ -131,7 +128,7 @@ class OrderSettlementFlowServiceTest {
 
     assertThat(ok).isTrue();
     verify(flows, never()).insert(any(OrderSettlementFlowDO.class));
-    verify(commissionSync).sync(any(), any());
+    verify(commissionSync).syncFamily(anyLong());
   }
 
   @Test
@@ -145,13 +142,13 @@ class OrderSettlementFlowServiceTest {
     when(orders.settlementRecomputeFailures(50L)).thenReturn(1);
     org.mockito.Mockito.doThrow(new RuntimeException("wallet down"))
         .when(commissionSync)
-        .sync(any(), any());
+        .syncFamily(org.mockito.ArgumentMatchers.anyLong());
     stubDetail(detail("t76_wd_order_1", "收入", "货款收入", "600"));
 
     boolean ok = service(START.plusSeconds(60)).pull(30L, START, END, null);
 
     assertThat(ok).isTrue();
-    verify(commissionSync).sync(any(), any());
+    verify(commissionSync).syncFamily(anyLong());
     verify(orders).markSettlementRecomputeFailed(50L);
     verify(orders, never()).clearSettlementRecomputeFailed(anyLong());
   }
@@ -164,23 +161,22 @@ class OrderSettlementFlowServiceTest {
     when(orders.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
     when(orders.selectOne(any(LambdaQueryWrapper.class)))
         .thenReturn(orderRow(50L, "t91_wd_order_50"), orderRow(51L, "t91_wd_order_51"));
-    when(items.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
     when(orders.settlementRecomputeFailures(50L)).thenReturn(1);
     org.mockito.Mockito.doAnswer(
             invocation -> {
-              if (invocation.<OrderDO>getArgument(0).getId() == 50L) {
+              if ((long) invocation.<Long>getArgument(0) == 50L) {
                 throw new RuntimeException("recompute broke");
               }
               return null;
             })
         .when(commissionSync)
-        .sync(any(), any());
+        .syncFamily(org.mockito.ArgumentMatchers.anyLong());
     stubDetail(detail("t91_wd_order_50", "收入", "货款收入", "600"));
 
     boolean ok = service(START.plusSeconds(60)).pull(30L, START, END, null);
 
     assertThat(ok).isTrue();
-    verify(commissionSync, org.mockito.Mockito.times(2)).sync(any(), any());
+    verify(commissionSync, org.mockito.Mockito.times(2)).syncFamily(anyLong());
     verify(orders).markSettlementRecomputeFailed(50L);
     verify(orders, never()).markSettlementRecomputeFailed(51L);
   }
@@ -199,7 +195,7 @@ class OrderSettlementFlowServiceTest {
     boolean ok = service(START.plusSeconds(60)).pull(30L, START, END, checkpoint);
 
     assertThat(ok).isTrue();
-    verify(commissionSync).sync(any(), any());
+    verify(commissionSync).syncFamily(anyLong());
     verify(orders).clearSettlementRecomputeFailed(50L);
     verify(orders, never()).markSettlementRecomputeFailed(anyLong());
   }
@@ -214,14 +210,14 @@ class OrderSettlementFlowServiceTest {
     when(orders.settlementRecomputeFailures(50L)).thenReturn(3);
     org.mockito.Mockito.doThrow(new RuntimeException("still broken"))
         .when(commissionSync)
-        .sync(any(), any());
+        .syncFamily(org.mockito.ArgumentMatchers.anyLong());
     stubDetail(detail("t76_wd_order_1", "收入", "货款收入", "600"));
 
     boolean ok = service(START.plusSeconds(60)).pull(30L, START, END, checkpoint);
 
     // One attempt per round, never a loop; the pull still counts as done.
     assertThat(ok).isTrue();
-    verify(commissionSync).sync(any(), any());
+    verify(commissionSync).syncFamily(anyLong());
     verify(orders).markSettlementRecomputeFailed(50L);
     verify(orders, never()).clearSettlementRecomputeFailed(anyLong());
   }
@@ -236,7 +232,7 @@ class OrderSettlementFlowServiceTest {
     stubRecompute();
     org.mockito.Mockito.doThrow(new RuntimeException("wallet down"))
         .when(commissionSync)
-        .sync(any(), any());
+        .syncFamily(org.mockito.ArgumentMatchers.anyLong());
     when(orders.markSettlementRecomputeFailed(50L)).thenThrow(new RuntimeException("db down"));
     stubDetail(detail("t76_wd_order_1", "收入", "货款收入", "600"));
     ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -273,7 +269,7 @@ class OrderSettlementFlowServiceTest {
 
     assertThatThrownBy(() -> underTest.pull(30L, START, END, null))
         .isInstanceOf(RuntimeException.class);
-    verify(commissionSync, never()).sync(any(), any());
+    verify(commissionSync, never()).syncFamily(anyLong());
     verify(orders, never()).markSettlementRecomputeFailed(anyLong());
   }
 
@@ -288,7 +284,7 @@ class OrderSettlementFlowServiceTest {
 
     // Flows pulled before the last successful checkpoint are not recomputed again.
     verify(flows).listMatchedOrderIdsSince(30L, checkpoint);
-    verify(commissionSync, never()).sync(any(), any());
+    verify(commissionSync, never()).syncFamily(anyLong());
   }
 
   @Test
@@ -363,7 +359,7 @@ class OrderSettlementFlowServiceTest {
     // A missing total never satisfies the stop condition, so the 200-page cap ends the loop;
     // every stored row keeps its insert (200 pages x 100 rows), none triggered a recompute.
     verify(flows, org.mockito.Mockito.times(20_000)).insert(any(OrderSettlementFlowDO.class));
-    verify(commissionSync, never()).sync(any(), any());
+    verify(commissionSync, never()).syncFamily(anyLong());
   }
 
   private static OrderDO orderRow(long id, String remoteId) {

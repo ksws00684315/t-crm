@@ -16,6 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tcrm.admin.AdminMvcSupport;
 import com.tcrm.admin.order.service.OrderFilterDTO;
 import com.tcrm.admin.order.service.OrderService;
+import com.tcrm.admin.order.service.OrderSplitService;
+import com.tcrm.admin.order.service.OrderSplitTarget;
 import com.tcrm.admin.order.service.OrderSyncCoordinator;
 import com.tcrm.admin.order.service.OrderSyncStateDTO;
 import com.tcrm.admin.security.api.CurrentUserContext;
@@ -36,8 +38,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class OrderControllerTest {
   private final OrderService orders = mock(OrderService.class);
   private final OrderSyncCoordinator sync = mock(OrderSyncCoordinator.class);
+  private final OrderSplitService splits = mock(OrderSplitService.class);
   private final CurrentUserContext current = mock(CurrentUserContext.class);
-  private final MockMvc mvc = AdminMvcSupport.build(current, new OrderController(orders, sync));
+  private final MockMvc mvc =
+      AdminMvcSupport.build(current, new OrderController(orders, sync, splits));
 
   private String admin() {
     return AdminMvcSupport.actAs(current, 7L, Role.SUPER_ADMIN, DataScope.ALL);
@@ -285,6 +289,39 @@ class OrderControllerTest {
                 .content(body))
         .andExpect(status().isBadRequest());
     verifyNoInteractions(orders);
+  }
+
+  @Test
+  void shouldForwardSplitTargets_whenRequestIsValid() throws Exception {
+    mvc.perform(
+            post("/admin-api/order/orders/10/split")
+                .header(AdminMvcSupport.TOKEN_HEADER, admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"reason\":\"multi creator\",\"items\":[{\"orderItemId\":20,\"kolId\":100},{\"orderItemId\":21,\"nonKol\":true}]}"))
+        .andExpect(status().isOk());
+    verify(splits)
+        .split(
+            10L,
+            List.of(new OrderSplitTarget(20L, 100L, false), new OrderSplitTarget(21L, null, true)),
+            "multi creator");
+  }
+
+  @Test
+  void shouldRejectInvalidSplitTarget_whenBothOrNeitherTargetIsGiven() throws Exception {
+    for (String body :
+        List.of(
+            "{\"reason\":\"valid\",\"items\":[{\"orderItemId\":20,\"kolId\":100,\"nonKol\":true}]}",
+            "{\"reason\":\"valid\",\"items\":[{\"orderItemId\":20}]}",
+            "{\"reason\":\" \",\"items\":[{\"orderItemId\":20,\"nonKol\":true}]}")) {
+      mvc.perform(
+              post("/admin-api/order/orders/10/split")
+                  .header(AdminMvcSupport.TOKEN_HEADER, admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body))
+          .andExpect(status().isBadRequest());
+    }
+    verifyNoInteractions(splits);
   }
 
   @ParameterizedTest

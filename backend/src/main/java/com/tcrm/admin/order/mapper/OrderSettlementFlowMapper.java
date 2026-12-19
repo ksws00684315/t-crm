@@ -94,8 +94,10 @@ public interface OrderSettlementFlowMapper extends BaseMapper<OrderSettlementFlo
         AND o.weidian_order_id = f.weidian_order_id AND NOT o.is_deleted
       LEFT JOIN LATERAL (
         SELECT CASE WHEN COUNT(*) = 1 THEN MIN(r.order_item_id) END AS item_id
-        FROM crm_refund r WHERE r.tenant_id = #{tenantId} AND r.order_id = o.id
-          AND NOT r.is_deleted AND r.weidian_refund_no = f.refund_id
+        FROM crm_refund r
+        JOIN crm_order ro ON ro.id = r.order_id AND ro.tenant_id = #{tenantId} AND NOT ro.is_deleted
+        WHERE r.tenant_id = #{tenantId} AND NOT r.is_deleted AND r.weidian_refund_no = f.refund_id
+          AND (ro.id = o.id OR ro.parent_order_id = o.id)
       ) refund ON TRUE
       LEFT JOIN LATERAL (
         SELECT MIN(lines.item_name) AS item_name, MIN(lines.sku_name) AS sku_name,
@@ -113,7 +115,11 @@ public interface OrderSettlementFlowMapper extends BaseMapper<OrderSettlementFlo
           + OrderProductSql.PRODUCT_JOIN
           + OrderProductSql.CATALOG_JOIN
           + """
-          WHERE i.tenant_id = #{tenantId} AND i.order_id = o.id AND NOT i.is_deleted
+          WHERE i.tenant_id = #{tenantId} AND NOT i.is_deleted
+            AND (i.order_id = o.id OR EXISTS (
+              SELECT 1 FROM crm_order c
+              WHERE c.tenant_id = #{tenantId} AND c.parent_order_id = o.id
+                AND NOT c.is_deleted AND c.id = i.order_id))
             AND (refund.item_id IS NULL OR i.id = refund.item_id)
         ) lines
         HAVING COUNT(*) &gt; 0
@@ -151,7 +157,10 @@ public interface OrderSettlementFlowMapper extends BaseMapper<OrderSettlementFlo
           AND EXISTS (
             SELECT 1 FROM crm_order o
             WHERE o.tenant_id = f.tenant_id AND o.shop_id = f.shop_id AND NOT o.is_deleted
-              AND o.weidian_order_id = f.weidian_order_id AND (f.order_id IS NULL OR f.order_id = o.id)
+              AND (
+                (f.order_id IS NOT NULL AND (o.id = f.order_id OR o.parent_order_id = f.order_id))
+                OR (f.order_id IS NULL AND (o.weidian_order_id = f.weidian_order_id OR o.source_weidian_order_id = f.weidian_order_id))
+              )
               AND o.bd_user_id = #{scope.ownerId}
           )
         </if>
@@ -170,27 +179,42 @@ public interface OrderSettlementFlowMapper extends BaseMapper<OrderSettlementFlo
                  CASE f.trade_type WHEN '收入' THEN 'INCOME' WHEN '支出' THEN 'EXPENSE' ELSE f.trade_type END AS trade_type,
                  f.amount_cny AS amount,
                  f.trade_sub_type AS bill_type, NULL::numeric AS balance, f.weidian_order_id AS order_no,
-                 k.name AS creator_name, k.kol_code AS creator_code, commission.amount AS commission_amount
+                 creator.creator_name AS creator_name, creator.creator_code AS creator_code,
+                 commission.amount AS commission_amount
           FROM paged f
           LEFT JOIN LATERAL (
-            SELECT o.id, o.kol_id FROM crm_order o
+            SELECT o.id
+            FROM crm_order o
             WHERE o.tenant_id = f.tenant_id AND o.shop_id = f.shop_id AND NOT o.is_deleted
-              AND o.weidian_order_id = f.weidian_order_id AND (f.order_id IS NULL OR f.order_id = o.id)
+              AND (
+                (f.order_id IS NOT NULL AND o.id = f.order_id)
+                OR (f.order_id IS NULL AND o.weidian_order_id = f.weidian_order_id)
+              )
             ORDER BY o.id DESC LIMIT 1
           ) p ON TRUE
-          LEFT JOIN crm_kol k ON k.id = p.kol_id AND k.tenant_id = f.tenant_id AND NOT k.is_deleted
+          LEFT JOIN LATERAL (
+            SELECT CASE WHEN COUNT(DISTINCT i.kol_id) = 1 THEN MIN(k.name)
+                        WHEN COUNT(DISTINCT i.kol_id) &gt; 1 THEN STRING_AGG(DISTINCT k.name, ', ')
+                   END AS creator_name,
+                   CASE WHEN COUNT(DISTINCT i.kol_id) = 1 THEN MIN(k.kol_code)
+                        WHEN COUNT(DISTINCT i.kol_id) &gt; 1 THEN STRING_AGG(DISTINCT k.kol_code, ', ')
+                   END AS creator_code
+            FROM crm_order_item i
+            JOIN crm_order co ON co.id = i.order_id AND co.tenant_id = f.tenant_id AND NOT co.is_deleted
+              AND (co.id = p.id OR co.parent_order_id = p.id)
+            LEFT JOIN crm_kol k ON k.id = i.kol_id AND k.tenant_id = f.tenant_id AND NOT k.is_deleted
+            WHERE i.tenant_id = f.tenant_id AND NOT i.is_deleted AND i.kol_id IS NOT NULL
+          ) creator ON p.id IS NOT NULL
           LEFT JOIN LATERAL (
             SELECT SUM(s.accrued_commission_cny) AS amount
             FROM crm_order_item i
-            LEFT JOIN crm_commission_item_state s ON s.order_item_id = i.id AND s.order_id = p.id
+            JOIN crm_order co ON co.id = i.order_id AND co.tenant_id = f.tenant_id AND NOT co.is_deleted
+              AND (co.id = p.id OR co.parent_order_id = p.id)
+            LEFT JOIN crm_commission_item_state s ON s.order_item_id = i.id AND s.order_id = co.id
               AND s.tenant_id = f.tenant_id AND NOT s.is_deleted
-            WHERE i.order_id = p.id AND i.tenant_id = f.tenant_id AND NOT i.is_deleted
-            HAVING BOOL_AND(
-          """
-          + OrderStatsMapper.VERIFIED_COMMISSION_LINE
-          + """
-            )
-          ) commission ON p.kol_id IS NOT NULL
+            WHERE i.tenant_id = f.tenant_id AND NOT i.is_deleted
+            HAVING BOOL_AND((s.verified IS TRUE AND s.kol_id = i.kol_id) IS TRUE)
+          ) commission ON p.id IS NOT NULL
           ORDER BY f.trade_time DESC, f.id DESC
           </script>
           """)

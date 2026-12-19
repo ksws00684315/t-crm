@@ -131,11 +131,15 @@ public class OrderService {
     }
     var query =
         new LambdaQueryWrapper<OrderDO>()
+            .ne(OrderDO::getAttributionStatus, OrderFamilyResolver.STATUS_SPLIT)
             .eq(filter.shopId() != null, OrderDO::getShopId, filter.shopId())
-            .eq(
+            .and(
                 filter.orderNo() != null && !filter.orderNo().isBlank(),
-                OrderDO::getWeidianOrderId,
-                filter.orderNo())
+                orderNo ->
+                    orderNo
+                        .eq(OrderDO::getWeidianOrderId, filter.orderNo())
+                        .or()
+                        .eq(OrderDO::getSourceWeidianOrderId, filter.orderNo()))
             .ge(filter.payFrom() != null, OrderDO::getPayTime, filter.payFrom())
             .lt(filter.payTo() != null, OrderDO::getPayTime, filter.payTo())
             .ge(filter.orderTimeFrom() != null, OrderDO::getOrderTime, filter.orderTimeFrom())
@@ -264,6 +268,7 @@ public class OrderService {
                 .map(OrderItemDO::getProductId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet()));
+    Map<Long, Integer> splitTotals = splitTotals(records);
     return records.stream()
         .map(
             o -> {
@@ -275,8 +280,8 @@ public class OrderService {
                   shop == null ? null : shop.name(),
                   shop == null ? null : shop.shopCode(),
                   OrderChannels.WEIDIAN,
-                  o.getWeidianOrderId(),
-                  o.getWeidianOrderId(),
+                  displayOrderNo(o),
+                  displayOrderNo(o),
                   o.getKolId(),
                   kol == null ? null : kol.kolCode(),
                   kol == null ? null : kol.name(),
@@ -294,9 +299,35 @@ public class OrderService {
                   totals.getOrDefault(o.getId(), BigDecimal.ZERO.setScale(2)),
                   lines.getOrDefault(o.getId(), List.of()).stream()
                       .map(line -> line(line, kolById, images))
-                      .toList());
+                      .toList(),
+                  o.getParentOrderId(),
+                  o.getSplitSeq(),
+                  o.getParentOrderId() == null
+                      ? null
+                      : splitTotals.getOrDefault(o.getParentOrderId(), 0));
             })
         .toList();
+  }
+
+  /** Child counts per parent for a page, in one grouped query; empty when no child rows. */
+  private Map<Long, Integer> splitTotals(List<OrderDO> records) {
+    Set<Long> parentIds =
+        records.stream()
+            .map(OrderDO::getParentOrderId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    if (parentIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<Long, Integer> counts = new HashMap<>();
+    for (OrderDO child :
+        orders.selectList(
+            new LambdaQueryWrapper<OrderDO>()
+                .select(OrderDO::getParentOrderId)
+                .in(OrderDO::getParentOrderId, parentIds))) {
+      counts.merge(child.getParentOrderId(), 1, Integer::sum);
+    }
+    return counts;
   }
 
   /** Nickname first, then username; null when the snapshot assigns the order to the company. */
@@ -342,7 +373,7 @@ public class OrderService {
                 : inviter.nickname();
     return new OrderDetailDTO(
         order.getId(),
-        order.getWeidianOrderId(),
+        displayOrderNo(order),
         OrderChannels.WEIDIAN,
         order.getShopId(),
         shop == null ? null : shop.name(),
@@ -392,7 +423,21 @@ public class OrderService {
                       line.getRefundAmount(),
                       order.getOrderStatus());
                 })
-            .toList());
+            .toList(),
+        order.getParentOrderId(),
+        order.getSplitSeq(),
+        splitTotalOf(order));
+  }
+
+  private Integer splitTotalOf(OrderDO order) {
+    if (order.getParentOrderId() == null
+        && !OrderFamilyResolver.STATUS_SPLIT.equals(order.getAttributionStatus())) {
+      return null;
+    }
+    Long count =
+        orders.selectCount(
+            new LambdaQueryWrapper<OrderDO>().eq(OrderDO::getParentOrderId, order.getId()));
+    return count == null ? 0 : count.intValue();
   }
 
   /**
@@ -419,7 +464,7 @@ public class OrderService {
         commission.allVerified() ? commission.commissionableCny() : null,
         order.getShopId() == null
             ? null
-            : settlementFlows.orderReceivable(order.getShopId(), order.getWeidianOrderId()),
+            : settlementFlows.orderReceivable(order.getShopId(), displayOrderNo(order)),
         List.copyOf(rates),
         commission.allVerified() ? commission.netCommissionCny() : null,
         commission.afterSales());
@@ -534,7 +579,7 @@ public class OrderService {
     }
     return new OrderChainDTO(
         order.getId(),
-        order.getWeidianOrderId(),
+        displayOrderNo(order),
         finance.funds(),
         chainLines,
         finance.flows(),
@@ -544,7 +589,16 @@ public class OrderService {
                 order.getShopId() == null
                     ? List.of()
                     : settlementFlows.listByRemoteOrderId(
-                        order.getShopId(), order.getWeidianOrderId())));
+                        order.getShopId(), displayOrderNo(order))),
+        order.getParentOrderId(),
+        order.getSplitSeq(),
+        splitTotalOf(order));
+  }
+
+  private static String displayOrderNo(OrderDO order) {
+    return order.getSourceWeidianOrderId() == null
+        ? order.getWeidianOrderId()
+        : order.getSourceWeidianOrderId();
   }
 
   /**
@@ -639,12 +693,12 @@ public class OrderService {
     if (order.getSettledTime() != null && order.getShopId() != null) {
       chainFlows.add(
           new OrderChainDTO.FlowDTO(
-              "WS" + order.getWeidianOrderId(),
+              "WS" + displayOrderNo(order),
               null,
               shopName,
               "ORDER_SETTLEMENT",
               null,
-              settlementFlows.orderReceivable(order.getShopId(), order.getWeidianOrderId()),
+              settlementFlows.orderReceivable(order.getShopId(), displayOrderNo(order)),
               order.getSettledTime(),
               null,
               null,
@@ -1074,7 +1128,7 @@ public class OrderService {
     }
     commissionChain.supplementRate(
         user.tenantId(), id, itemId, target.getKolId(), rate.setScale(4), reason.trim(), user.id());
-    commissionSync.sync(order, lines);
+    syncCommission(order, lines);
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -1086,6 +1140,9 @@ public class OrderService {
       throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
     }
     var order = locked(id);
+    if (OrderFamilyResolver.STATUS_SPLIT.equals(order.getAttributionStatus())) {
+      throw new BusinessException(ErrorCode.ORDER_SPLIT_STATE_CONFLICT);
+    }
     if (order.getPayTime() == null) {
       throw new BusinessException(ErrorCode.COMMON_CONFLICT);
     }
@@ -1100,6 +1157,10 @@ public class OrderService {
   @Transactional(rollbackFor = Exception.class)
   public void reattribute(Long id) {
     var order = locked(id);
+    if (OrderFamilyResolver.STATUS_SPLIT.equals(order.getAttributionStatus())
+        || order.getParentOrderId() != null) {
+      throw new BusinessException(ErrorCode.ORDER_SPLIT_STATE_CONFLICT);
+    }
     var lines = lines(id);
     attribution.apply(order, lines, true);
     persist(order, lines);
@@ -1143,9 +1204,17 @@ public class OrderService {
   private void persist(OrderDO order, List<OrderItemDO> lines) {
     orders.updateById(order);
     lines.forEach(items::updateById);
-    commissionSync.sync(order, lines);
+    syncCommission(order, lines);
     TransactionalEvents.publish(
         events, new OrderStatsDateChangedEvent(current.user().tenantId(), order.getId(), null));
+  }
+
+  private void syncCommission(OrderDO order, List<OrderItemDO> lines) {
+    if (order.getParentOrderId() != null) {
+      commissionSync.syncFamily(order.getId());
+    } else {
+      commissionSync.sync(order, lines);
+    }
   }
 
   private Map<Long, KolRefDTO> kolById(java.util.Collection<Long> kolIds) {

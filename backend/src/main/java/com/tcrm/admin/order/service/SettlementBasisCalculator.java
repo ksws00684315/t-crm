@@ -86,6 +86,28 @@ public final class SettlementBasisCalculator {
     if (distinctKols(items).size() > 1) {
       return BasisOutcome.unverified(REASON_MULTIPLE_KOLS);
     }
+    return confirmByFlows(order, items, flows);
+  }
+
+  /**
+   * Computes the per-line basis of one split-order family (task 188): the parent's pay amount is
+   * allocated once over every line of the family, so children never re-allocate their own amounts
+   * (which would land the rounding tail differently). Unlike {@link #compute}, the distinct-KOL
+   * block does not apply — a split family legitimately carries one creator per child. The refund
+   * gap and the settlement confirmation are whole-family facts and come back identical for every
+   * child built from this outcome.
+   */
+  public static BasisOutcome computeFamily(
+      OrderDO parent, List<OrderItemDO> allItems, List<OrderSettlementFlowDO> flows) {
+    if (parent.getPayTime() == null) {
+      return BasisOutcome.unverified(REASON_NO_SETTLEMENT);
+    }
+    return confirmByFlows(parent, allItems, flows);
+  }
+
+  /** Shared settlement-confirmation branch of {@link #compute} and {@link #computeFamily}. */
+  private static BasisOutcome confirmByFlows(
+      OrderDO order, List<OrderItemDO> items, List<OrderSettlementFlowDO> flows) {
     List<OrderSettlementFlowDO> incomeFlows = new ArrayList<>();
     for (OrderSettlementFlowDO flow : flows) {
       if (QUERY_INCOME_DETAIL.equals(flow.getQueryType())) {
