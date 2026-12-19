@@ -6,6 +6,7 @@ import { defineConfig } from "vitest/config";
 const backend = process.env.VITE_KOL_API_TARGET ?? "http://localhost:8080";
 
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(Date.now().toString(36)) },
   plugins: [vue()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) }

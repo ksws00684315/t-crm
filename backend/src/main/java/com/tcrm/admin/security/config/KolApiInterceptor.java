@@ -21,6 +21,7 @@ class KolApiInterceptor implements HandlerInterceptor {
     "/kol-api/auth/forgot",
     "/kol-api/auth/reset",
     "/kol-api/public/site-config",
+    "/kol-api/public/client-errors",
     "/kol-api/register",
     "/kol-api/register/**"
   };

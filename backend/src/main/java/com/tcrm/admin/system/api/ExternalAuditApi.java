@@ -27,12 +27,12 @@ public interface ExternalAuditApi {
 
   /**
    * Records a KOL self-service operation (activation, password change, reset; task 12a §4.4). The
-   * actor is a crm_kol row, not a sys_user, so the account is named by its email; include the KOL
-   * id in {@code safeParams}, which must never contain passwords, tokens or links.
+   * actor is identified by the internal creator ID. Include the KOL id in {@code safeParams}, which
+   * must never contain passwords, tokens or links.
    */
   void recordKolOperation(
       long tenantId,
-      String email,
+      long kolId,
       String module,
       String action,
       String requestUri,

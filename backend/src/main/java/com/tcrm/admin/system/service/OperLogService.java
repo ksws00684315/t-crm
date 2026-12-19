@@ -49,12 +49,16 @@ public class OperLogService {
     }
     if (hasText(query.keyword())) {
       String keyword = query.keyword().strip();
-      wrapper.and(
-          nested ->
-              nested
-                  .like(SysOperLogDO::getAction, keyword)
-                  .or()
-                  .like(SysOperLogDO::getRequestParams, keyword));
+      if (keyword.matches("[a-fA-F0-9]{32}")) {
+        wrapper.eq(SysOperLogDO::getTraceId, keyword.toLowerCase(java.util.Locale.ROOT));
+      } else {
+        wrapper.and(
+            nested ->
+                nested
+                    .like(SysOperLogDO::getAction, keyword)
+                    .or()
+                    .like(SysOperLogDO::getRequestParams, keyword));
+      }
     }
     if (hasText(query.operator())) {
       String operator = query.operator().strip();
@@ -116,6 +120,9 @@ public class OperLogService {
     String operatorName = row.getUserId() == null ? null : names.get(row.getUserId());
     if (!hasText(operatorName)) {
       operatorName = row.getUsername();
+      if (operatorName != null && operatorName.contains("@")) {
+        operatorName = "[REDACTED]";
+      }
     }
     return new OperLogDTO(
         row.getId(),
@@ -128,7 +135,9 @@ public class OperLogService {
         "SUCCESS".equalsIgnoreCase(row.getResult()),
         row.getOperTime(),
         row.getIp(),
-        row.getUserId());
+        row.getUserId(),
+        row.getTraceId(),
+        row.getCostMs());
   }
 
   private String summary(SysOperLogDO row) {

@@ -134,7 +134,8 @@ class OrderSyncTest {
     assertThat(state.getOrderCursor()).isEqualTo(time);
     assertThat(state.getRefundCursor()).isEqualTo(time);
     assertThat(state.getLastError()).isNull();
-    assertThat(OrderSync.start(time, time.plusSeconds(1000))).isEqualTo(time.minusSeconds(600));
+    assertThat(OrderSync.start(time, time.plusSeconds(1000), java.time.Duration.ofMinutes(10)))
+        .isEqualTo(time.minusSeconds(600));
   }
 
   @Test

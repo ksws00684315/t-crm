@@ -16,6 +16,8 @@ export interface OperLogVO {
   success: boolean;
   operTime: string;
   ip: string | null;
+  traceId?: string | null;
+  costMs?: string | null;
 }
 
 /** `OperLogQuery`; omitted fields mean "no filter". `from`/`to` are ISO 8601 instants. */

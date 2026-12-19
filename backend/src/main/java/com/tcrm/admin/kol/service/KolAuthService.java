@@ -186,7 +186,7 @@ public class KolAuthService {
     StpKolUtil.logout(kol.id());
     audit.recordKolOperation(
         kol.tenantId(),
-        kol.email(),
+        kol.id(),
         "KolAuth",
         "Change password",
         "/kol-api/me/password",
@@ -218,7 +218,7 @@ public class KolAuthService {
                 }));
     audit.recordKolOperation(
         kol.tenantId(),
-        kol.email(),
+        kol.id(),
         "KolAuth",
         "Activate",
         "/kol-api/auth/activate",
@@ -283,7 +283,7 @@ public class KolAuthService {
     StpKolUtil.logout(kol.id());
     audit.recordKolOperation(
         kol.tenantId(),
-        kol.email(),
+        kol.id(),
         "KolAuth",
         "Reset password",
         "/kol-api/auth/reset",

@@ -158,7 +158,7 @@ class PayoutAccountServiceTest {
     verify(audit)
         .recordKolOperation(
             eq(2L),
-            eq("kol@example.com"),
+            eq(KOL),
             eq("PayoutAccount"),
             eq("Create"),
             any(),
@@ -337,7 +337,7 @@ class PayoutAccountServiceTest {
     service.create(KOL, paypal("alice@example.com"), AUDIT);
     var params = ArgumentCaptor.forClass(String.class);
     verify(audit)
-        .recordKolOperation(anyLong(), any(), any(), any(), any(), any(), params.capture());
+        .recordKolOperation(anyLong(), anyLong(), any(), any(), any(), any(), params.capture());
     assertThat(params.getValue()).contains("al***@example.com").doesNotContain("alice@example.com");
   }
 

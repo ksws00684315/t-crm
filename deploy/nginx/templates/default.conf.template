@@ -12,10 +12,17 @@ server_tokens off;
 # level accumulate rather than replace, so each server below sets its own `access_log` to emit
 # tcrm_timing instead of the combined line (locations with `access_log off;` stay silent).
 # Only TCRM_* is substituted by envsubst; Nginx variables stay as $name.
-log_format tcrm_timing escape=json 'time=$time_iso8601 host=$host client=$remote_addr method=$request_method uri="$request_uri" status=$status rt=$request_time urt=$upstream_response_time uct=$upstream_connect_time bytes=$body_bytes_sent upstream=$upstream_addr trace=$upstream_http_x_trace_id';
+# Preserve the original path across SPA rewrites. Never emit query strings or invitation codes.
+map $request_uri $tcrm_log_path {
+    ~^/kol-api/register/ /kol-api/register/[redacted];
+    ~^([^?]+) $1;
+    default /;
+}
+log_format tcrm_timing escape=json 'time=$time_iso8601 host=$host client=$remote_addr method=$request_method uri="$tcrm_log_path" status=$status rt=$request_time urt=$upstream_response_time uct=$upstream_connect_time bytes=$body_bytes_sent upstream=$upstream_addr trace=$upstream_http_x_trace_id';
 
 # Login endpoint rate limit (Cloudflare rules are the first line; this protects the origin).
 limit_req_zone $binary_remote_addr zone=tcrm_login:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=tcrm_reports:1m rate=30r/m;
 # Login captcha issuing (ADR-017); the backend also limits 120 per IP per minute.
 limit_req_zone $binary_remote_addr zone=tcrm_captcha:10m rate=120r/m;
 # External product-link APIs (task 17b / ADR-019); stacks with app Redis limits.
@@ -130,6 +137,14 @@ server {
     root /usr/share/nginx/sites/current/kol;
     client_max_body_size 20m;
 
+    location = /kol-api/public/client-errors {
+        client_max_body_size 2k;
+        limit_req zone=tcrm_reports burst=10 nodelay;
+        limit_req_status 429;
+        include /etc/nginx/snippets/proxy.conf;
+        proxy_pass $crm_admin_upstream;
+    }
+
     location /kol-api/ {
         include /etc/nginx/snippets/proxy.conf;
         proxy_pass $crm_admin_upstream;
@@ -202,6 +217,14 @@ server {
         include /etc/nginx/snippets/proxy-headers.conf;
         proxy_connect_timeout 5s;
         proxy_read_timeout 150s;
+        proxy_pass $crm_admin_upstream;
+    }
+
+    location = /admin-api/public/client-errors {
+        client_max_body_size 2k;
+        limit_req zone=tcrm_reports burst=10 nodelay;
+        limit_req_status 429;
+        include /etc/nginx/snippets/proxy.conf;
         proxy_pass $crm_admin_upstream;
     }
 

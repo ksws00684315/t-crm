@@ -1,18 +1,47 @@
+import { configurePolling, pollingValue } from "@/utils/polling";
 import { ref } from "vue";
 import { getKolSiteConfig } from "@/api/site-config";
 
 export const siteName = ref("SparkTrack");
+let started = false;
 let refreshTimer: number | undefined;
+let generation = 0;
+let failures = 0;
 
+function schedule() {
+  window.clearTimeout(refreshTimer);
+  if (!started || document.hidden) return;
+  const seconds = pollingValue("poll.site-seconds");
+  refreshTimer = window.setTimeout(
+    () => void loadSiteConfig(),
+    seconds * 1000 * Math.pow(2, Math.min(failures, 3))
+  );
+}
 export async function loadSiteConfig(): Promise<void> {
+  const id = ++generation;
+  window.clearTimeout(refreshTimer);
   try {
-    siteName.value = (await getKolSiteConfig()).siteName || "SparkTrack";
+    const config = await getKolSiteConfig();
+    if (id !== generation) return;
+    siteName.value = config.siteName || "SparkTrack";
+
+    configurePolling(config.polling);
+    failures = 0;
   } catch {
-    siteName.value = "SparkTrack";
+    // Keep the most recent successful response during a transient outage.
+    if (id === generation) failures++;
+  } finally {
+    if (id === generation) {
+      schedule();
+    }
   }
 }
-
 export function startSiteConfigRefresh(): void {
-  if (refreshTimer !== undefined) return;
-  refreshTimer = window.setInterval(() => void loadSiteConfig(), 2_000);
+  if (started) return;
+  started = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) window.clearTimeout(refreshTimer);
+    else void loadSiteConfig();
+  });
+  void loadSiteConfig();
 }

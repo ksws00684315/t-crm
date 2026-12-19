@@ -1,3 +1,6 @@
+logging:
+  pattern:
+    correlation: "[%X{traceId:-}] "
 server:
   port: ${TCRM_REDIRECT_PORT:8081}
 spring:

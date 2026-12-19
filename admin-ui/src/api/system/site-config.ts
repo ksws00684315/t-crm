@@ -1,6 +1,7 @@
 import { http } from "../http";
 
 export interface AdminSiteConfig {
+  polling?: Record<string, number>;
   siteName: string;
   uploadBaseUrl: string;
 }

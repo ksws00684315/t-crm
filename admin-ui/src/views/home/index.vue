@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pollingValue } from "@/utils/polling";
 import {
   ArrowRight,
   Coin,
@@ -126,11 +127,17 @@ watch(
   },
   { immediate: true }
 );
-onMounted(() => {
-  timer = window.setInterval(() => {
-    if (document.visibilityState === "visible") void load();
-  }, 60_000);
-});
+function restartHomeTimer() {
+  window.clearInterval(timer);
+  timer = window.setInterval(
+    () => {
+      if (document.visibilityState === "visible") void load();
+    },
+    pollingValue("poll.home-seconds") * 1000
+  );
+}
+onMounted(restartHomeTimer);
+watch(() => pollingValue("poll.home-seconds"), restartHomeTimer);
 onUnmounted(() => {
   request++;
   resetRanks();

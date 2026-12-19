@@ -13,7 +13,9 @@ public record OperLogVO(
     String summary,
     boolean success,
     Instant operTime,
-    String ip) {
+    String ip,
+    String traceId,
+    Long costMs) {
   static OperLogVO from(OperLogDTO l) {
     return new OperLogVO(
         l.id(),
@@ -25,6 +27,8 @@ public record OperLogVO(
         l.summary(),
         l.success(),
         l.operTime(),
-        l.ip());
+        l.ip(),
+        l.traceId(),
+        l.costMs());
   }
 }

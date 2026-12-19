@@ -573,6 +573,7 @@ class TenantIsolationIT {
         || path.equals("/admin-api/auth/me")
         || path.equals("/admin-api/auth/password")
         || path.equals("/admin-api/public/site-config")
+        || path.equals("/admin-api/public/client-errors")
         || path.equals("/admin-api/system/oper-logs")
         || path.equals("/admin-api/integration/weidian/oauth/callback")
         || path.equals("/admin-api/integration/weidian/push")

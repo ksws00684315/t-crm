@@ -106,7 +106,7 @@ public class KolPortalProfileService {
     }
     audit.recordKolOperation(
         account.tenantId(),
-        account.email(),
+        account.id(),
         "KolProfile",
         "Update profile",
         "/kol-api/me",
@@ -133,7 +133,7 @@ public class KolPortalProfileService {
     }
     audit.recordKolOperation(
         account.tenantId(),
-        account.email(),
+        account.id(),
         "KolProfile",
         "Update contact information",
         "/kol-api/me/contact-info",

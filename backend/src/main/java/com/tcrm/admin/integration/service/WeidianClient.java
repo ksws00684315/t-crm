@@ -17,9 +17,6 @@ public class WeidianClient {
     Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4)
   };
 
-  /** Request params are logged on failure so the call can be replayed; keep them bounded. */
-  private static final int PARAM_LOG_LIMIT = 2000;
-
   private static final int REASON_LIMIT = 200;
 
   private final WeidianTokenCenter tokens;
@@ -57,17 +54,13 @@ public class WeidianClient {
             return WeidianResponseParser.resultOrThrow(envelope);
           }
           String reason = WeidianResponseParser.statusReason(envelope);
-          // The numeric code alone says nothing actionable (task 134); Weidian's reason and the
-          // request that produced it make the failure diagnosable and replayable. Params never
-          // carry the access token (it travels in the public form field).
+          // Vendor messages can echo private payload fields. Keep them out of application logs.
           LOG.warn(
-              "Weidian API failure method={} version={} shopId={} statusCode={} reason={} params={}",
+              "Weidian API failure method={} version={} shopId={} statusCode={}",
               method,
               version,
               shopId,
-              statusCode,
-              abbreviate(reason, REASON_LIMIT),
-              abbreviate(paramJson, PARAM_LOG_LIMIT));
+              statusCode);
           if (statusCode == 10013 || statusCode == 10016) {
             if (passiveRefreshUsed) {
               throw new WeidianApiException(statusCode, "Weidian access token is invalid", false);

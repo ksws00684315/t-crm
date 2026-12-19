@@ -168,13 +168,14 @@ class AuditAspectTest {
   @Test
   void shouldNotSerializeServletObjects_whenControllerReceivesRequest() throws Throwable {
     var response = new org.springframework.mock.web.MockHttpServletResponse();
-    when(point.getArgs()).thenReturn(new Object[] {"body", request, response});
+    when(point.getArgs()).thenReturn(new Object[] {7L, "private body", request, response});
     when(point.proceed()).thenReturn("result");
     new AuditAspect(writer, sanitizer, current, clientIps, accounts).audit(point, annotation);
     var captured = org.mockito.ArgumentCaptor.forClass(Object.class);
     verify(sanitizer).sanitize(captured.capture());
     var arguments = (Object[]) ((java.util.Map<?, ?>) captured.getValue()).get("arguments");
-    assertThat(arguments).containsExactly("body");
+    assertThat(arguments).containsExactly(7L);
+    assertThat((java.util.Map<?, ?>) captured.getValue()).hasSize(1);
   }
 
   @Test

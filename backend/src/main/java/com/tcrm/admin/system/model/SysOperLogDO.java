@@ -9,6 +9,22 @@ import java.time.Instant;
 @TableName("sys_oper_log")
 public class SysOperLogDO {
   @TableId private Long id;
+  private String traceId;
+
+  public String getTraceId() {
+    return traceId;
+  }
+
+  public void setTraceId(String value) {
+    this.traceId = value;
+  }
+
+  public static SysOperLogDO forRequest() {
+    var row = new SysOperLogDO();
+    row.setTraceId(org.slf4j.MDC.get("traceId"));
+    return row;
+  }
+
   private Long userId;
   private String username;
   private String module;

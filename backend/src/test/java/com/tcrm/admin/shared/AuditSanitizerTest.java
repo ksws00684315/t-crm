@@ -34,6 +34,28 @@ class AuditSanitizerTest {
         .doesNotContain("met at expo");
   }
 
+  @Test
+  void hidesContactAndFreeTextInNestedPayloads() {
+    var sanitizer = new AuditSanitizer(JsonMapper.builder().build());
+    String result =
+        sanitizer.sanitize(
+            java.util.List.of(
+                java.util.Map.of(
+                    "email",
+                    "hidden@example.invalid",
+                    "phone",
+                    "hidden-phone",
+                    "bd_whatsapp",
+                    "hidden-bd",
+                    "remark",
+                    "hidden-note",
+                    "sheetUrl",
+                    "hidden-url",
+                    "kolId",
+                    "123")));
+    assertThat(result).contains("123").doesNotContain("hidden");
+  }
+
   private record CredentialRequest(String appKey, String appSecret) {}
 
   private record LibraryProfile(

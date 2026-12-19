@@ -1,5 +1,5 @@
-import { onBeforeUnmount, onMounted } from "vue";
-import { NOTIFICATION_POLL_MS } from "@/utils/notification";
+import { onBeforeUnmount, onMounted, watch } from "vue";
+import { pollingValue } from "@/utils/polling";
 import { createVisibilityPoller } from "@/utils/visibility-polling";
 
 /**
@@ -7,13 +7,15 @@ import { createVisibilityPoller } from "@/utils/visibility-polling";
  * and runs once as soon as the tab is visible again. Component-bound wrapper around
  * {@link createVisibilityPoller}; stores and other non-component callers use that directly.
  */
-export function useVisibilityPolling(
-  load: () => void | Promise<void>,
-  intervalMs = NOTIFICATION_POLL_MS
-): void {
-  const poller = createVisibilityPoller(load, intervalMs);
-
-  onMounted(() => poller.start());
-
-  onBeforeUnmount(() => poller.stop());
+export function useVisibilityPolling(load: () => void | Promise<void>, intervalMs?: number): void {
+  const interval = () => intervalMs ?? pollingValue("poll.notification-seconds") * 1000;
+  let poller: ReturnType<typeof createVisibilityPoller> | undefined;
+  function start() {
+    poller?.stop();
+    poller = createVisibilityPoller(load, interval());
+    poller.start();
+  }
+  onMounted(start);
+  watch(interval, start);
+  onBeforeUnmount(() => poller?.stop());
 }

@@ -31,13 +31,18 @@ public class OrderSyncCoordinator {
   private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
   private final AtomicBoolean scheduled = new AtomicBoolean(true);
 
+  private final com.tcrm.admin.shared.api.SystemConfigApi settings;
+
+  @org.springframework.beans.factory.annotation.Autowired
   public OrderSyncCoordinator(
       OrderSync sync,
       DistributedLocks locks,
       EnabledTenantApi tenants,
       ShopAccessApi shops,
       WeidianAuthorizationApi authorization,
-      CurrentUserContext current) {
+      CurrentUserContext current,
+      com.tcrm.admin.shared.api.SystemConfigApi settings) {
+    this.settings = settings;
     this.sync = sync;
     this.locks = locks;
     this.tenants = tenants;
@@ -67,28 +72,29 @@ public class OrderSyncCoordinator {
     }
     var acquired = new CompletableFuture<Boolean>();
     workers.execute(
-        () -> {
-          try {
-            boolean ran =
-                locks.run(
-                    "order:sync:" + shopId,
-                    0,
-                    -1,
-                    () -> {
-                      acquired.complete(true);
-                      TenantScope.runCompany(tenantId, () -> sync.synchronize(shopId, type));
-                    });
-            if (!ran) {
-              acquired.complete(false);
-            }
-          } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            acquired.complete(false);
-          } catch (RuntimeException error) {
-            acquired.complete(false);
-            LOG.error("Manual order synchronization failed for shop {}", shopId, error);
-          }
-        });
+        com.tcrm.admin.shared.TraceTask.capture(
+            () -> {
+              try {
+                boolean ran =
+                    locks.run(
+                        "order:sync:" + shopId,
+                        0,
+                        -1,
+                        () -> {
+                          acquired.complete(true);
+                          TenantScope.runCompany(tenantId, () -> sync.synchronize(shopId, type));
+                        });
+                if (!ran) {
+                  acquired.complete(false);
+                }
+              } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                acquired.complete(false);
+              } catch (RuntimeException error) {
+                acquired.complete(false);
+                LOG.error("Manual order synchronization failed for shop {}", shopId, error);
+              }
+            }));
     if (!acquired.join()) {
       throw new BusinessException(ErrorCode.ORDER_SYNC_RUNNING);
     }
@@ -98,7 +104,18 @@ public class OrderSyncCoordinator {
     scheduled.set(enabled);
   }
 
-  @Scheduled(cron = "0 */5 * * * *", zone = "UTC")
+  // Align all nodes to the same minute; the per-shop lock remains the final arbiter.
+  @Scheduled(cron = "0 * * * * *", zone = "UTC")
+  public void tick() {
+    tick(java.time.Instant.now().getEpochSecond() / 60);
+  }
+
+  void tick(long minute) {
+    if (scheduled.get() && minute % settings.getInt("order.sync-interval-minutes") == 0) {
+      scheduled();
+    }
+  }
+
   public void scheduled() {
     if (!scheduled.get()) {
       return;
@@ -123,7 +140,11 @@ public class OrderSyncCoordinator {
         continue;
       }
       try {
-        locks.run("order:sync:" + shop.id(), 0, -1, () -> sync.synchronize(shop.id()));
+        locks.run(
+            "order:sync:" + shop.id(),
+            0,
+            -1,
+            com.tcrm.admin.shared.TraceTask.capture(() -> sync.synchronize(shop.id())));
       } catch (InterruptedException error) {
         Thread.currentThread().interrupt();
         return;

@@ -3,8 +3,6 @@ import { i18n, translate } from "@/locales";
 import type { AccessProfile } from "@/utils/permission";
 import { formatInstant, formatInstantToMinute } from "@/utils/format";
 
-export const NOTIFICATION_POLL_MS = 60_000;
-
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

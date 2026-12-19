@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pollingValue } from "@/utils/polling";
 import NameCode from "@/components/NameCode.vue";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -82,9 +83,20 @@ watch(
     Object.assign(form, { amountCny: "" });
     if (!kolId) return;
     void refreshApplication();
-    refreshTimer = setInterval(() => void refreshApplication(true), 10_000);
+    scheduleRefresh();
   }
 );
+function scheduleRefresh() {
+  clearInterval(refreshTimer);
+  if (!props.modelValue || !form.kolId) return;
+  refreshTimer = setInterval(
+    () => {
+      if (!document.hidden && !preparing.value) void refreshApplication(true);
+    },
+    pollingValue("poll.prepay-seconds") * 1000
+  );
+}
+watch(() => pollingValue("poll.prepay-seconds"), scheduleRefresh);
 onBeforeUnmount(() => clearInterval(refreshTimer));
 async function searchKols(keyword: string) {
   if (!keyword.trim()) {

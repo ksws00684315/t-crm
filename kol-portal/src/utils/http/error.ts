@@ -40,8 +40,9 @@ export class ApiError extends Error {
         ? networkErrorMessage()
         : messageForErrorCode(this.errorCode);
     const needsTrace =
-      this.errorCode !== NETWORK_ERROR &&
-      (!isKnownErrorCode(this.errorCode) || this.errorCode === "COMMON_INTERNAL_ERROR");
+      this.errorCode === NETWORK_ERROR ||
+      !isKnownErrorCode(this.errorCode) ||
+      this.errorCode === "COMMON_INTERNAL_ERROR";
     return needsTrace && this.traceId ? `${base} (trace id: ${this.traceId})` : base;
   }
 }

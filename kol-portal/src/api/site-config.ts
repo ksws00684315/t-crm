@@ -2,6 +2,7 @@ import { http } from "./http";
 import { isDemoMode } from "@/utils/demo-mode";
 
 export interface KolSiteConfig {
+  polling?: Record<string, number>;
   siteName: string;
 }
 

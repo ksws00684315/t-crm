@@ -151,6 +151,27 @@ class SystemConfigIT {
   }
 
   @Test
+  void acceptsOnlyBoundedAnonymousBrowserEvents() throws Exception {
+    for (String path :
+        java.util.List.of("/admin-api/public/client-errors", "/kol-api/public/client-errors")) {
+      String body =
+          """
+       {"eventId":"00000000000000000000000000000000","kind":"vue","page":"Login","build":"test","errorType":"Error","browser":"edge","frame":"","status":0}
+       """;
+      mvc.perform(
+              org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+                  .contentType("application/json")
+                  .content(body))
+          .andExpect(status().isOk());
+      mvc.perform(
+              org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+                  .contentType("application/json")
+                  .content(body.replace("Login", "/reset?token=private")))
+          .andExpect(status().isBadRequest());
+    }
+  }
+
+  @Test
   void shouldExposeOnlyThePublicContractWithoutLogin() throws Exception {
     mvc.perform(get("/admin-api/public/site-config"))
         .andExpect(status().isOk())
@@ -169,7 +190,13 @@ class SystemConfigIT {
     String platform = CompanySessions.login(mvc, json, "bootstrap", PASSWORD);
     String companyAdmin = CompanySessions.companyAdmin(mvc, json, PASSWORD);
 
-    putConfig(platform, "site.name", "t34_Audit").andExpect(status().isOk());
+    String trace =
+        putConfig(platform, "site.name", "t34_Audit")
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getHeader("X-Trace-Id");
+    assertThat(trace).matches("[a-f0-9]{32}");
 
     Awaitility.await()
         .atMost(Duration.ofSeconds(5))
@@ -187,6 +214,16 @@ class SystemConfigIT {
                     .andExpect(
                         jsonPath("$.data.items[0].summary")
                             .value(org.hamcrest.Matchers.containsString("t34_Audit"))));
+
+    mvc.perform(get("/admin-api/system/oper-logs").header(TOKEN, platform).param("keyword", trace))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value("1"))
+        .andExpect(jsonPath("$.data.items[0].traceId").value(trace))
+        .andExpect(jsonPath("$.data.items[0].costMs").exists());
+    mvc.perform(
+            get("/admin-api/system/oper-logs").header(TOKEN, companyAdmin).param("keyword", trace))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value("0"));
 
     mvc.perform(
             get("/admin-api/system/oper-logs").header(TOKEN, platform).param("module", "System"))

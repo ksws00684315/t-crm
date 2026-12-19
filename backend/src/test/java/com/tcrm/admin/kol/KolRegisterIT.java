@@ -456,7 +456,8 @@ class KolRegisterIT {
     assertThat(
             jdbc.queryForObject(
                 "SELECT username FROM sys_oper_log WHERE action = 'Self register'", String.class))
-        .isEqualTo(email);
+        .isEqualTo("KOL#" + kolId)
+        .doesNotContain(email);
   }
 
   /**

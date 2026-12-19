@@ -145,13 +145,7 @@ class KolSelfRegisterServiceTest {
     order
         .verify(audit)
         .recordKolOperation(
-            7L,
-            "a@b.co",
-            "KolRegister",
-            "Self register",
-            "/kol-api/register",
-            IP,
-            "{\"kolId\":\"42\"}");
+            7L, 42L, "KolRegister", "Self register", "/kol-api/register", IP, "{\"kolId\":\"42\"}");
     order.verify(auth).loginEstablished(42L);
     verify(writer)
         .insert(

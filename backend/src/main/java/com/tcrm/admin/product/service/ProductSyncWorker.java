@@ -326,13 +326,14 @@ public class ProductSyncWorker implements ApplicationRunner {
     }
     try {
       executor.execute(
-          () -> {
-            try {
-              processTask(taskId, enabled);
-            } finally {
-              inFlight.remove(taskId);
-            }
-          });
+          com.tcrm.admin.shared.TraceTask.capture(
+              () -> {
+                try {
+                  processTask(taskId, enabled);
+                } finally {
+                  inFlight.remove(taskId);
+                }
+              }));
     } catch (RejectedExecutionException e) {
       inFlight.remove(taskId);
     }

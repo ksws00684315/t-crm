@@ -235,7 +235,7 @@ class KolAuthServiceTest {
       verify(audit)
           .recordKolOperation(
               eq(1L),
-              eq("kol@example.com"),
+              eq(7L),
               eq("KolAuth"),
               eq("Change password"),
               eq("/kol-api/me/password"),
@@ -287,7 +287,7 @@ class KolAuthServiceTest {
       verify(audit)
           .recordKolOperation(
               anyLong(),
-              anyString(),
+              anyLong(),
               eq("KolAuth"),
               eq("Activate"),
               anyString(),
@@ -367,7 +367,7 @@ class KolAuthServiceTest {
       verify(audit)
           .recordKolOperation(
               anyLong(),
-              anyString(),
+              anyLong(),
               eq("KolAuth"),
               eq("Reset password"),
               anyString(),

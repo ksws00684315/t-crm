@@ -21,6 +21,7 @@ class CompanyHeaderInterceptor implements HandlerInterceptor {
     "/admin-api/auth/**",
     "/admin-api/platform/**",
     "/admin-api/public/site-config",
+    "/admin-api/public/client-errors",
     "/admin-api/integration/weidian/oauth/callback",
     "/admin-api/integration/weidian/push",
     "/admin-api/external/**"

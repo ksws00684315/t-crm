@@ -139,7 +139,7 @@ class KolPortalProfileServiceTest {
     verify(audit)
         .recordKolOperation(
             eq(77L),
-            eq("creator@example.com"),
+            eq(700L),
             eq("KolProfile"),
             eq("Update profile"),
             eq("/kol-api/me"),
@@ -181,7 +181,7 @@ class KolPortalProfileServiceTest {
     verify(audit)
         .recordKolOperation(
             77L,
-            "creator@example.com",
+            700L,
             "KolProfile",
             "Update contact information",
             "/kol-api/me/contact-info",

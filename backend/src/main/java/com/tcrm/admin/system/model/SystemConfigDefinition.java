@@ -64,6 +64,20 @@ public enum SystemConfigDefinition {
   /** Weidian vdian.item.add calls per company per Beijing day (task 140). */
   COPY_DAILY_LIMIT_PER_COMPANY(
       "copy.daily-limit-per-company", "business", "integer", null, "5000", 1, 1000000),
+  POLL_SITE_SECONDS("poll.site-seconds", "business", "integer", null, "60", 15, 3600),
+  POLL_HOME_SECONDS("poll.home-seconds", "business", "integer", null, "60", 15, 3600),
+  POLL_NOTIFICATION_SECONDS(
+      "poll.notification-seconds", "business", "integer", null, "60", 15, 3600),
+  POLL_ANALYTICS_SECONDS("poll.analytics-seconds", "business", "integer", null, "300", 60, 3600),
+  POLL_PREPAY_SECONDS("poll.prepay-seconds", "business", "integer", null, "10", 5, 300),
+  POLL_IMPORT_SECONDS("poll.import-seconds", "business", "integer", null, "1", 1, 60),
+  POLL_IMPORT_FAILURES("poll.import-failures", "business", "integer", null, "3", 1, 10),
+  ORDER_SYNC_INTERVAL_MINUTES(
+      "order.sync-interval-minutes", "business", "integer", null, "5", 1, 120),
+  ORDER_SYNC_OVERLAP_MINUTES(
+      "order.sync-overlap-minutes", "business", "integer", null, "10", 5, 120),
+  ORDER_RETRY_BATCH("order.retry-batch", "business", "integer", null, "100", 1, 500),
+  ORDER_RETRY_NOTIFY_AT("order.retry-notify-at", "business", "integer", null, "3", 1, 20),
   LOGIN_PAIR_LIMIT("login.fail.pair-limit", "security", "integer", null, "5", 3, 1000),
   LOGIN_IP_LIMIT("login.fail.ip-limit", "security", "integer", null, "20", 3, 10000),
   LOGIN_ACCOUNT_LIMIT("login.fail.account-limit", "security", "integer", null, "50", 3, 10000),
