@@ -228,7 +228,7 @@ class KolServiceTest {
   @Test
   void shouldFilterPendingUpdate_whenDisplayStatusIsPendingUpdate() {
     actAs(1L, Role.SUPER_ADMIN, DataScope.ALL);
-    when(bdUsers.listUsable()).thenReturn(List.of(new BdUserDTO(BD, "bd5", "BD", true)));
+    when(bdUsers.listActiveOwnerIds()).thenReturn(List.of(BD));
     String query =
         pageQuery(
             new KolFilterDTO(
@@ -237,9 +237,9 @@ class KolServiceTest {
   }
 
   @Test
-  void shouldRequireUsableBd_whenFilteringStoredRelationStatus() {
+  void shouldRequireActiveOwner_whenFilteringStoredRelationStatus() {
     actAs(1L, Role.SUPER_ADMIN, DataScope.ALL);
-    when(bdUsers.listUsable()).thenReturn(List.of(new BdUserDTO(BD, "bd5", "BD", true)));
+    when(bdUsers.listActiveOwnerIds()).thenReturn(List.of(BD));
     String query =
         pageQuery(
             new KolFilterDTO(
@@ -252,9 +252,9 @@ class KolServiceTest {
   }
 
   @Test
-  void shouldMatchNothing_whenFilteringPromotingWithoutUsableBd() {
+  void shouldMatchNothing_whenFilteringPromotingWithoutActiveOwner() {
     actAs(1L, Role.SUPER_ADMIN, DataScope.ALL);
-    when(bdUsers.listUsable()).thenReturn(List.of());
+    when(bdUsers.listActiveOwnerIds()).thenReturn(List.of());
     String query =
         pageQuery(
             new KolFilterDTO(

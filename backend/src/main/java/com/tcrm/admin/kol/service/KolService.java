@@ -419,35 +419,29 @@ public class KolService {
     }
   }
 
-  /**
-   * Filters by display relation status (task 29). {@code PENDING_UPDATE} = not INVALID and (no BD
-   * or BD not usable); {@code INVALID} = stored INVALID; other values require stored status and
-   * usable BD.
-   */
+  /** Matches the display status without applying new-assignment requirements to existing BDs. */
   private void applyRelationStatus(LambdaQueryWrapper<KolDO> query, String relationStatus) {
     if (relationStatus == null || relationStatus.isBlank()) {
       return;
     }
     String status = relationStatus.strip();
-    List<Long> usable =
-        bdUsers.listUsable().stream().map(BdUserDTO::id).filter(Objects::nonNull).toList();
-    if (RelationStatus.DISPLAY_PENDING_UPDATE.equals(status)) {
-      query.eq(KolDO::getStatus, 1);
-      if (usable.isEmpty()) {
-        return;
-      }
-      query.and(w -> w.isNull(KolDO::getBdUserId).or().notIn(KolDO::getBdUserId, usable));
-      return;
-    }
     if (RelationStatus.INVALID.name().equals(status)) {
       query.eq(KolDO::getStatus, 0);
       return;
     }
-    query.eq(KolDO::getStatus, 1).eq(KolDO::getRelationStatus, status);
-    if (usable.isEmpty()) {
+    query.eq(KolDO::getStatus, 1);
+    List<Long> owners = bdUsers.listActiveOwnerIds();
+    if (RelationStatus.DISPLAY_PENDING_UPDATE.equals(status)) {
+      if (!owners.isEmpty()) {
+        query.and(w -> w.isNull(KolDO::getBdUserId).or().notIn(KolDO::getBdUserId, owners));
+      }
+      return;
+    }
+    query.eq(KolDO::getRelationStatus, status);
+    if (owners.isEmpty()) {
       query.apply("1 = 0");
     } else {
-      query.in(KolDO::getBdUserId, usable);
+      query.in(KolDO::getBdUserId, owners);
     }
   }
 

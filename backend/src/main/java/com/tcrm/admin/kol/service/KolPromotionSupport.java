@@ -15,14 +15,14 @@ final class KolPromotionSupport {
   private KolPromotionSupport() {}
 
   /**
-   * Display relation status: a frozen KOL is invalid; otherwise an unusable BD is pending update;
-   * otherwise show the stored promotion state.
+   * Display relation status: a frozen KOL is invalid; otherwise a missing or inactive BD is pending
+   * update; otherwise show the stored promotion state.
    */
   static String displayRelationStatus(Integer loginStatus, String relationStatus, BdUserDTO bd) {
     if (Integer.valueOf(0).equals(loginStatus)) {
       return RelationStatus.INVALID.name();
     }
-    if (bd == null || !bd.usable()) {
+    if (bd == null || !bd.activeOwner()) {
       return RelationStatus.DISPLAY_PENDING_UPDATE;
     }
     return relationStatus;
