@@ -20,6 +20,7 @@ import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
 import com.tcrm.admin.shared.TransactionalEvents;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -427,6 +428,8 @@ public class ProductService {
       }
       stock = read.stock();
     }
+    BigDecimal minPrice = summary == null ? null : summary.minPrice();
+    BigDecimal maxPrice = summary == null ? null : summary.maxPrice();
     return new ProductDTO(
         p.getId(),
         p.getProductCode(),
@@ -456,7 +459,9 @@ public class ProductService {
         p.getUpdateTime(),
         salesQuantity,
         count,
-        stock);
+        stock,
+        minPrice,
+        maxPrice);
   }
 
   /** Lookup by code (case-insensitive input, stored upper case). */

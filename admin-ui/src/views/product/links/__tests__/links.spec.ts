@@ -404,6 +404,39 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("shows the model price range in the list price column", async () => {
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [{ ...product, modelCount: 3, minPrice: "0.01", maxPrice: "100.00" }],
+      page: 1,
+      size: 20,
+      total: "1"
+    });
+    const page = await openPage(["product:view"]);
+    const cells = page
+      .findAll(".el-table__body-wrapper tbody tr")[0]
+      .findAll(".el-table__cell")
+      .map(cell => cell.text());
+    expect(cells[1]).toBe("¥0.01~100");
+    page.unmount();
+  });
+
+  it("keeps the single price when models share one price or the product has no models", async () => {
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [
+        { ...product, id: "31", minPrice: "12.00", maxPrice: "12.00" },
+        { ...product, id: "32", minPrice: null, maxPrice: null }
+      ],
+      page: 1,
+      size: 20,
+      total: "2"
+    });
+    const page = await openPage(["product:view"]);
+    const rows = page.findAll(".el-table__body-wrapper tbody tr");
+    expect(rows[0].findAll(".el-table__cell")[1].text()).toBe("¥12.00");
+    expect(rows[1].findAll(".el-table__cell")[1].text()).toBe("¥12.00");
+    page.unmount();
+  });
+
   it("adds a model from existing attribute values and submits attrValues without id", async () => {
     const sku = (id: string, color: string, size: string) => ({
       id,

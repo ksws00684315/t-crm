@@ -87,7 +87,9 @@ class ProductControllerTest {
         Instant.parse("2026-01-01T00:00:00Z"),
         0L,
         1,
-        5L);
+        5L,
+        new BigDecimal("0.01"),
+        new BigDecimal("100.00"));
   }
 
   @ParameterizedTest
@@ -98,7 +100,52 @@ class ProductControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.items[0].price").value("12.50"))
         .andExpect(jsonPath("$.data.items[0].priceCurrency").value("CNY"))
-        .andExpect(jsonPath("$.data.items[0].rate").value("0.1550"));
+        .andExpect(jsonPath("$.data.items[0].rate").value("0.1550"))
+        .andExpect(jsonPath("$.data.items[0].minPrice").value("0.01"))
+        .andExpect(jsonPath("$.data.items[0].maxPrice").value("100.00"));
+  }
+
+  @Test
+  void shouldListWithoutPriceRange_whenProductHasNoModels() throws Exception {
+    ProductDTO single =
+        new ProductDTO(
+            1L,
+            "P000001",
+            2L,
+            "店",
+            "100",
+            "2001",
+            "鞋",
+            "类",
+            "https://a.com/x.png",
+            List.of("https://a.com/x.png"),
+            new BigDecimal("12.50"),
+            "CNY",
+            new BigDecimal("0.1550"),
+            1,
+            5,
+            3L,
+            true,
+            "SYNCED",
+            2,
+            0,
+            null,
+            Instant.parse("2026-01-01T00:00:00Z"),
+            null,
+            List.of(),
+            Instant.parse("2026-01-01T00:00:00Z"),
+            Instant.parse("2026-01-01T00:00:00Z"),
+            0L,
+            0,
+            5L,
+            null,
+            null);
+    when(products.page(any())).thenReturn(new PageResult<>(List.of(single), 1, 1, 20));
+    mvc.perform(get(BASE).header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.items[0].price").value("12.50"))
+        .andExpect(jsonPath("$.data.items[0].minPrice").isEmpty())
+        .andExpect(jsonPath("$.data.items[0].maxPrice").isEmpty());
   }
 
   @Test
@@ -145,7 +192,9 @@ class ProductControllerTest {
             Instant.parse("2026-01-01T00:00:00Z"),
             0L,
             24,
-            120L);
+            120L,
+            null,
+            null);
     when(sync.refresh(1L)).thenReturn(failed);
     mvc.perform(
             post(BASE + "/1/remote-refreshes")
@@ -191,7 +240,9 @@ class ProductControllerTest {
             Instant.parse("2026-01-01T00:00:00Z"),
             0L,
             24,
-            120L);
+            120L,
+            null,
+            null);
     when(products.page(any())).thenReturn(new PageResult<>(List.of(failed), 1, 1, 20));
     mvc.perform(get(BASE).header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL)))
         .andExpect(status().isOk())
