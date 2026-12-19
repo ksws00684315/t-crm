@@ -171,6 +171,9 @@ public class ProductSyncService {
         || products.findDeletedShopItemId(shopId, itemId) != null) {
       throw new BusinessException(ErrorCode.PRODUCT_WEIDIAN_ID_EXISTS);
     }
+    if (products.registryEnabled() && !products.listedMother(shopId, itemId)) {
+      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+    }
     if (kolItems.existsCurrentShopItem(shopId, itemId)) {
       throw new BusinessException(ErrorCode.PRODUCT_IS_EXCLUSIVE_ITEM);
     }
@@ -214,7 +217,7 @@ public class ProductSyncService {
     tx.executeWithoutResult(
         status -> {
           ProductDO product = products.selectById(id);
-          if (product == null) {
+          if (product == null || products.outsideRegistry(product.getId())) {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
           }
           ProductSyncStateDO state = states.lockByProduct(id);
@@ -256,7 +259,7 @@ public class ProductSyncService {
     tx.executeWithoutResult(
         status -> {
           ProductDO product = products.selectById(id);
-          if (product == null) {
+          if (product == null || products.outsideRegistry(product.getId())) {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
           }
           ProductSyncStateDO state = states.lockByProduct(id);
@@ -345,7 +348,7 @@ public class ProductSyncService {
             throw new BusinessException(ErrorCode.COMMON_CONFLICT);
           }
           ProductDO product = products.selectById(task.getProductId());
-          if (product == null) {
+          if (product == null || products.outsideRegistry(product.getId())) {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
           }
           ProductSyncStateDO state = states.lockByProduct(product.getId());
@@ -468,7 +471,7 @@ public class ProductSyncService {
 
   private void refreshInTx(Long id, RemoteItem remote, List<DetailContent> detail) {
     ProductDO product = products.selectById(id);
-    if (product == null) {
+    if (product == null || products.outsideRegistry(product.getId())) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
     ProductSyncStateDO state = states.lockByProduct(id);
@@ -1118,7 +1121,7 @@ public class ProductSyncService {
 
   private ProductDO require(Long id) {
     ProductDO product = products.selectById(id);
-    if (product == null) {
+    if (product == null || products.outsideRegistry(product.getId())) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
     return product;

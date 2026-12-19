@@ -84,6 +84,10 @@ export function getSourceDetailBlocks(
   return http.request({ method: "get", url: `/product/products/${id}/detail-blocks` });
 }
 
+export function listPendingMothers(): Promise<Array<{ shopId: string; itemId: string }>> {
+  return http.request({ method: "get", url: "/product/products/pending-mothers" });
+}
+
 export function parseSourceIds(file: File): Promise<string[]> {
   const data = new FormData();
   data.append("file", file);

@@ -48,6 +48,12 @@ public class ProductController {
     return R.ok(products.page(q.toFilter()).map(ProductVO::from));
   }
 
+  @GetMapping("/pending-mothers")
+  @SaCheckPermission("product:edit")
+  public R<java.util.List<ProductService.PendingMother>> pendingMothers() {
+    return R.ok(products.pendingMothers());
+  }
+
   @GetMapping("/refresh-targets")
   @SaCheckPermission("product:edit")
   public R<java.util.List<Long>> refreshTargets() {
