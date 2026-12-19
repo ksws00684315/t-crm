@@ -2548,7 +2548,7 @@ const enUS: MessageSchema = {
       tagLabel: "Split info",
       childTag: "Split child #{seq}",
       childrenTitle: "Existing child orders",
-      childOrderNo: "Child order ID",
+      childOrderNo: "Child order no.",
       splitSeq: "Split seq",
       childCreator: "Creator",
       resplitHint:

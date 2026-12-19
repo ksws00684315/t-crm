@@ -102,10 +102,10 @@ const columns = computed<DataColumn[]>(() => [
     key: "payAmount",
     align: "center",
     label: t("order.actualPaidAmount"),
-    width: px(145, 160),
+    width: px(160, 212),
     amount: true
   },
-  { key: "actions", label: t("common.actions"), width: px(156, 176) }
+  { key: "actions", label: t("common.actions"), width: px(176, 196) }
 ]);
 
 const statusOptions = computed(() => [
