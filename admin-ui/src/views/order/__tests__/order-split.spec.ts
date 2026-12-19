@@ -139,9 +139,8 @@ describe("order split dialog (task 186)", () => {
     expect(targetSelect("602")?.props("modelValue")).toBe("");
   });
 
-  it("blocks the submission until the reason is filled and every line has a target", async () => {
+  it("blocks the submission until every line has a target and allows an empty reason", async () => {
     wrapper = await open();
-    await field("split-reason").setValue("two creators");
     await field("split-save").trigger("click");
     await flushPromises();
     expect(orderApi.splitOrder).not.toHaveBeenCalled();
@@ -150,7 +149,13 @@ describe("order split dialog (task 186)", () => {
     await flushPromises();
     await field("split-save").trigger("click");
     await flushPromises();
-    expect(orderApi.splitOrder).toHaveBeenCalledTimes(1);
+    expect(orderApi.splitOrder).toHaveBeenCalledWith("501", {
+      reason: "",
+      items: [
+        { orderItemId: "601", kolId: "201" },
+        { orderItemId: "602", nonKol: true }
+      ]
+    });
   });
 
   it("submits exactly one target per line after confirmation (POST split)", async () => {

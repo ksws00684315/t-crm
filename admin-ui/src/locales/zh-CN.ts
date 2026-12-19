@@ -2468,7 +2468,6 @@ const zhCN = {
       targetPlaceholder: "输入编号或姓名搜索达人",
       nonKol: "非达人",
       reason: "拆分原因",
-      reasonRequired: "请填写拆分原因",
       targetRequired: "请为每个商品行选择归属",
       splitTag: "已拆分",
       tagLabel: "拆分信息",

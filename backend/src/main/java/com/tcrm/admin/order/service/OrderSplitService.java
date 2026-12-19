@@ -93,6 +93,7 @@ public class OrderSplitService {
   /** Initial split of an abnormal parent order. */
   @Transactional(rollbackFor = Exception.class)
   public OrderSplitDTO split(Long parentId, List<OrderSplitTarget> targets, String reason) {
+    reason = normalizeReason(reason);
     OrderDO parent = lockParent(parentId);
     requireAccess(parent);
     if (parent.getParentOrderId() != null || family.isSplitParent(parent)) {
@@ -105,7 +106,7 @@ public class OrderSplitService {
       throw new BusinessException(ErrorCode.ORDER_SPLIT_STATE_CONFLICT);
     }
     List<OrderItemDO> lines = family.itemsOf(parent.getId());
-    Map<Long, OrderSplitTarget> targetByItem = validateTargets(lines, targets, reason);
+    Map<Long, OrderSplitTarget> targetByItem = validateTargets(lines, targets);
     List<OrderDO> existingChildren = List.of();
     apply(parent, lines, targetByItem, reason, existingChildren);
     return buildPreview(parent);
@@ -116,6 +117,7 @@ public class OrderSplitService {
    */
   @Transactional(rollbackFor = Exception.class)
   public OrderSplitDTO resplit(Long parentId, List<OrderSplitTarget> targets, String reason) {
+    reason = normalizeReason(reason);
     OrderDO parent = lockParent(parentId);
     requireAccess(parent);
     if (parent.getParentOrderId() != null || !family.isSplitParent(parent)) {
@@ -126,7 +128,7 @@ public class OrderSplitService {
     }
     List<OrderDO> existingChildren = lockChildren(parent.getId());
     List<OrderItemDO> lines = family.allItems(parent);
-    Map<Long, OrderSplitTarget> targetByItem = validateTargets(lines, targets, reason);
+    Map<Long, OrderSplitTarget> targetByItem = validateTargets(lines, targets);
     apply(parent, lines, targetByItem, reason, existingChildren);
     return buildPreview(parent);
   }
@@ -422,11 +424,19 @@ public class OrderSplitService {
     return groups;
   }
 
-  private Map<Long, OrderSplitTarget> validateTargets(
-      List<OrderItemDO> lines, List<OrderSplitTarget> targets, String reason) {
-    if (reason == null || reason.isBlank() || reason.length() > 255) {
+  private static String normalizeReason(String reason) {
+    if (reason == null || reason.isBlank()) {
+      return null;
+    }
+    String trimmed = reason.trim();
+    if (trimmed.length() > 255) {
       throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
     }
+    return trimmed;
+  }
+
+  private Map<Long, OrderSplitTarget> validateTargets(
+      List<OrderItemDO> lines, List<OrderSplitTarget> targets) {
     if (targets == null || targets.isEmpty() || lines.isEmpty()) {
       throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
     }

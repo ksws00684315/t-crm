@@ -2574,7 +2574,6 @@ const enUS: MessageSchema = {
       targetPlaceholder: "Search creators by code or name",
       nonKol: "Non-creator",
       reason: "Split reason",
-      reasonRequired: "Enter a split reason",
       targetRequired: "Assign every item line",
       splitTag: "Split",
       tagLabel: "Split info",
