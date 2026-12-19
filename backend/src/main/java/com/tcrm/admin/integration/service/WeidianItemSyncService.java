@@ -332,7 +332,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
                     Integer.toString(sku.stock()),
                     attributeIds,
                     image,
-                    null))));
+                    sku.merchantCode()))));
   }
 
   @Override
@@ -435,7 +435,13 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
       }
       out.add(
           new RemoteSku(
-              sku.skuId(), sku.attributeIds(), combination, sku.price(), sku.stock(), image));
+              sku.skuId(),
+              sku.attributeIds(),
+              combination,
+              sku.price(),
+              sku.stock(),
+              image,
+              sku.merchantCode()));
     }
     return out;
   }
@@ -476,7 +482,9 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
               sku.attributeIds(),
               sku.image(),
               sku.costPrice(),
-              sku.merchantCode()));
+              value == null || value.merchantCode() == null
+                  ? sku.merchantCode()
+                  : value.merchantCode()));
     }
     for (Long id : desired.keySet()) {
       if (!currentIds.contains(id)) {

@@ -112,7 +112,11 @@ final class ProductSyncSnapshots {
 
   /** One synchronised model inside the baseline; {@code attrKey} is the matching key (§5.2). */
   record SkuSnapshot(
-      String attrKey, List<ProductSkuDTO.AttrValue> attrValues, String price, Integer stock) {}
+      String attrKey,
+      List<ProductSkuDTO.AttrValue> attrValues,
+      String price,
+      Integer stock,
+      String merchantCode) {}
 
   /** Image list of the read item; an unreadable list is empty, the same rule as a refresh. */
   static List<String> images(RemoteItem remote) {
@@ -229,7 +233,8 @@ final class ProductSyncSnapshots {
               key,
               ProductSkuKey.attrValues(sku.attributes()),
               ProductRules.priceText(price),
-              stock));
+              stock,
+              sku.merchantCode()));
     }
     return snapshots;
   }
@@ -568,7 +573,9 @@ final class ProductSyncSnapshots {
       SkuSnapshot snapshot = byKey.remove(row.getAttrKey());
       if (snapshot == null
           || !snapshot.price().equals(ProductRules.priceText(row.getPrice()))
-          || !snapshot.stock().equals(row.getStock())) {
+          || !snapshot.stock().equals(row.getStock())
+          || (snapshot.merchantCode() != null
+              && !snapshot.merchantCode().equals(row.getMerchantCode()))) {
         return true;
       }
     }
@@ -585,7 +592,8 @@ final class ProductSyncSnapshots {
           node.path("attrKey").asText(),
           new String[] {
             node.path("price").isNull() ? null : node.path("price").asText(),
-            node.path("stock").isNull() ? null : node.path("stock").asText()
+            node.path("stock").isNull() ? null : node.path("stock").asText(),
+            node.path("merchantCode").asText(null)
           });
     }
     if (stored.size() != read.size()) {
@@ -594,6 +602,11 @@ final class ProductSyncSnapshots {
     for (SkuSnapshot snapshot : read) {
       String[] values = stored.remove(snapshot.attrKey());
       if (values == null || !java.util.Objects.equals(values[0], snapshot.price())) {
+        return false;
+      }
+      if (snapshot.merchantCode() != null
+          && values[2] != null
+          && !snapshot.merchantCode().equals(values[2])) {
         return false;
       }
       if (!ignoreStock

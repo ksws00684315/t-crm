@@ -743,6 +743,9 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
+        if (sku.merchantCode() != null) {
+          row.setMerchantCode(sku.merchantCode());
+        }
         if (sku.imageUrl() != null) {
           row.setImageUrl(sku.imageUrl());
         }
@@ -753,6 +756,9 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
+        if (sku.merchantCode() != null) {
+          row.setMerchantCode(sku.merchantCode());
+        }
         if (sku.imageUrl() != null) {
           row.setImageUrl(sku.imageUrl());
         }
@@ -830,6 +836,9 @@ public class ProductSyncService {
       }
       row.setPrice(edit.price());
       row.setStock(edit.stock());
+      if (edit.merchantCode() != null) {
+        row.setMerchantCode(edit.merchantCode());
+      }
       row.setUpdateTime(now);
       skus.updateById(row);
     }
@@ -845,6 +854,9 @@ public class ProductSyncService {
       row.setAttrValues(ProductSkuKey.attrValuesJson(attributes));
       row.setPrice(edit.price());
       row.setStock(edit.stock());
+      if (edit.merchantCode() != null) {
+        row.setMerchantCode(edit.merchantCode());
+      }
       row.setSort(nextSort++);
       row.setCreateTime(now);
       row.setUpdateTime(now);
@@ -1023,6 +1035,10 @@ public class ProductSyncService {
           continue;
         }
         priceChanged |= edit.price().compareTo(row.getPrice()) != 0;
+        structureChanged |=
+            edit.merchantCode() != null
+                && !Objects.equals(
+                    edit.merchantCode(), Objects.toString(row.getMerchantCode(), ""));
         stockChanged |= !Objects.equals(edit.stock(), row.getStock());
       }
       if (structureChanged) {
@@ -1058,13 +1074,19 @@ public class ProductSyncService {
                         row.getAttrValues() == null ? null : JSON.readTree(row.getAttrValues()),
                         row.getPrice(),
                         row.getStock(),
-                        row.getImageUrl()))
+                        row.getImageUrl(),
+                        row.getMerchantCode()))
             .toList());
     return values;
   }
 
   private record SkuValue(
-      String key, Object attributes, BigDecimal price, Integer stock, String image) {}
+      String key,
+      Object attributes,
+      BigDecimal price,
+      Integer stock,
+      String image,
+      String merchantCode) {}
 
   private void recordUpdate(
       ProductDO product,

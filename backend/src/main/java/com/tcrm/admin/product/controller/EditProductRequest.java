@@ -45,7 +45,8 @@ public record EditProductRequest(
       Long id,
       @Valid List<AttrValueRequest> attrValues,
       @NotNull @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal price,
-      @NotNull @Min(0) Integer stock) {}
+      @NotNull @Min(0) Integer stock,
+      @Size(max = 64) String merchantCode) {}
 
   /** One attribute name and value of a new model, in the order the page sent it. */
   public record AttrValueRequest(String attrTitle, String attrValue) {}
@@ -79,7 +80,8 @@ public record EditProductRequest(
                                                         attr.attrTitle(), attr.attrValue()))
                                         .toList(),
                                 sku.price(),
-                                sku.stock()))
+                                sku.stock(),
+                                sku.merchantCode() == null ? null : sku.merchantCode().strip()))
                 .toList(),
         expectedRevision);
   }

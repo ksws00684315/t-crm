@@ -20,6 +20,7 @@ import {
   refreshSourceProduct,
   addSourceProduct,
   listPendingMothers,
+  parseSourceIds,
   setSourceProductStatus,
   uploadSourceProductImage
 } from "@/api/product/source-product";
@@ -241,6 +242,7 @@ describe("Link management", () => {
       images: originalImages,
       skus: [
         {
+          merchantCode: "OLD",
           id: "5",
           attrValues: [{ attrTitle: "Color", attrValue: "White" }],
           price: "12.00",
@@ -291,6 +293,11 @@ describe("Link management", () => {
     await flushPromises();
     expect(editSourceProduct).not.toHaveBeenCalled();
     await page.get(".sku-actions button").trigger("click");
+    const code = skuTable.get<HTMLInputElement>(
+      '[data-test="sku-code"] input, input[data-test="sku-code"]'
+    );
+    expect(code.element.value).toBe("OLD");
+    await code.setValue("001-A");
     await skuTable.get('thead input[inputmode="decimal"]').setValue("79.50");
     await skuTable.get('thead input[inputmode="decimal"]').trigger("change");
     await skuTable.get('thead input[role="spinbutton"]').setValue("100");
@@ -310,7 +317,7 @@ describe("Link management", () => {
       ],
       price: "79.50",
       stock: null,
-      skus: [{ id: "5", price: "79.50", stock: 100 }],
+      skus: [{ id: "5", price: "79.50", stock: 100, merchantCode: "001-A" }],
       expectedRevision: "9"
     });
     expect(listSourceProducts).toHaveBeenCalledTimes(2);
@@ -763,6 +770,40 @@ describe("Link management", () => {
     expect(listPendingMothers).toHaveBeenCalledOnce();
     expect(document.querySelector('[data-test="pending-mothers"]')).toBeTruthy();
     expect(addSourceProduct).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
+  it("validates a sheet first and only imports unique IDs after confirmation", async () => {
+    vi.mocked(listShops).mockResolvedValue([
+      { id: "3", shopName: "来源店", shopCode: "A", status: 1, channel: "WEIDIAN" }
+    ]);
+    vi.mocked(parseSourceIds)
+      .mockResolvedValueOnce(["bad"])
+      .mockResolvedValueOnce(["123", "123", "456"]);
+    vi.mocked(addSourceProduct)
+      .mockRejectedValueOnce(new Error("已存在"))
+      .mockResolvedValueOnce("32");
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-add"]').trigger("click");
+    await flushPromises();
+    document.querySelector<HTMLInputElement>('[data-test="batch-mode"] input')!.click();
+    await flushPromises();
+    const file = document.querySelector<HTMLInputElement>('[data-test="batch-file"]')!;
+    Object.defineProperty(file, "files", { value: [new File([""], "items.xlsx")] });
+    file.dispatchEvent(new Event("change"));
+    await flushPromises();
+    const submit = document.querySelector<HTMLButtonElement>('[data-test="source-add-submit"]')!;
+    expect(submit.disabled).toBe(true);
+    file.dispatchEvent(new Event("change"));
+    await flushPromises();
+    expect(addSourceProduct).not.toHaveBeenCalled();
+    submit.click();
+    await flushPromises();
+    expect(vi.mocked(addSourceProduct).mock.calls).toEqual([
+      ["3", "123"],
+      ["3", "456"]
+    ]);
+    expect(document.body.textContent).toContain("123 · 已存在");
     page.unmount();
   });
 

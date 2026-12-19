@@ -276,7 +276,18 @@ public interface WeidianItemSyncApi {
       List<ItemAttribute> attributes,
       BigDecimal price,
       Integer stock,
-      String imageUrl) {
+      String imageUrl,
+      String merchantCode) {
+    public RemoteSku(
+        Long skuId,
+        List<Long> attributeIds,
+        List<ItemAttribute> attributes,
+        BigDecimal price,
+        Integer stock,
+        String imageUrl) {
+      this(skuId, attributeIds, attributes, price, stock, imageUrl, null);
+    }
+
     public RemoteSku(
         Long skuId,
         List<Long> attributeIds,
@@ -316,7 +327,11 @@ public interface WeidianItemSyncApi {
    * @param price new price; null keeps the read price
    * @param stock new stock; null keeps the read stock
    */
-  record SkuValue(Long skuId, BigDecimal price, Integer stock) {}
+  record SkuValue(Long skuId, BigDecimal price, Integer stock, String merchantCode) {
+    public SkuValue(Long skuId, BigDecimal price, Integer stock) {
+      this(skuId, price, stock, null);
+    }
+  }
 
   /**
    * One SKU to add to a target item.
@@ -326,5 +341,10 @@ public interface WeidianItemSyncApi {
    * @param price new SKU price; required by Weidian
    * @param stock new SKU stock; required by Weidian
    */
-  record SkuAddition(List<ItemAttribute> attributes, BigDecimal price, Integer stock) {}
+  record SkuAddition(
+      List<ItemAttribute> attributes, BigDecimal price, Integer stock, String merchantCode) {
+    public SkuAddition(List<ItemAttribute> attributes, BigDecimal price, Integer stock) {
+      this(attributes, price, stock, null);
+    }
+  }
 }
