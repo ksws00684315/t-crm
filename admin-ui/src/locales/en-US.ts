@@ -2616,8 +2616,9 @@ const enUS: MessageSchema = {
     productInfo: "Product information",
     actualPaidAmount: "Paid Amount",
     includedFreight: "(Includes shipping: {amount})",
-    expandProducts: "Expand products",
-    collapseProducts: "Collapse products",
+    totalProducts: "{count} items",
+    expandProducts: "Expand products, {count} items",
+    collapseProducts: "Collapse products, {count} items",
     itemImageMissing: "No image",
     listStatus: {
       UNPAID: "Awaiting payment",

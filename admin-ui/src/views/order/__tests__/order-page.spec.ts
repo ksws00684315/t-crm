@@ -580,7 +580,7 @@ describe("order list page (task 40)", () => {
       skuId: null,
       itemName: `Product ${index + 1}`,
       skuName: null,
-      quantity: 1,
+      quantity: index + 1,
       payAmount: "24.00",
       refundAmount: null,
       kolId: null,
@@ -595,7 +595,7 @@ describe("order list page (task 40)", () => {
     vi.mocked(orderApi.listOrders).mockResolvedValue({
       items: [
         { ...attributed, items },
-        { ...unattributed, freight: "0.00", items },
+        { ...unattributed, freight: "0.00", items: items.slice(0, 4) },
         { ...attributed, id: "103", freight: null, items: items.slice(0, 3) }
       ],
       total: "3",
@@ -606,6 +606,9 @@ describe("order list page (task 40)", () => {
     const productRows = () => wrapper.findAll(".order-group-item");
     const [first, second] = wrapper.findAll("tr [data-test='order-products-toggle']");
     expect(wrapper.findAll("tr [data-test='order-products-toggle']")).toHaveLength(2);
+    expect(first.text()).toBe("共 15 件商品");
+    expect(second.text()).toBe("共 10 件商品");
+    expect(first.element.closest("tr")?.previousElementSibling).toBe(productRows()[2].element);
     expect(productRows()).toHaveLength(9);
     expect(wrapper.text()).not.toContain("Product 4");
     expect(wrapper.findAll("tr [data-test='order-freight']").map(cell => cell.text())).toEqual([
@@ -622,6 +625,8 @@ describe("order list page (task 40)", () => {
     expect(productRows()).toHaveLength(11);
     expect(productRows()[0].find("td[rowspan='5'] .order-money").exists()).toBe(true);
     expect(productRows()[4].text()).toContain("Product 5");
+    expect(first.element.closest("tr")?.previousElementSibling).toBe(productRows()[4].element);
+    expect(first.text()).toBe("共 15 件商品");
 
     await first.trigger("click");
     expect(first.attributes("aria-expanded")).toBe("false");

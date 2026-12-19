@@ -41,7 +41,8 @@ type OrderFilterStatus = OrderStatus | "REFUNDING" | "REFUND_SUCCESS" | "ABNORMA
 
 interface GroupedOrderRow {
   id: string;
-  kind: "header" | "item";
+  kind: "header" | "item" | "footer";
+  totalQuantity?: number;
   order: OrderVO;
   item: OrderItemVO | null;
   itemIndex: number;
@@ -154,7 +155,20 @@ const tableRows = computed<GroupedOrderRow[]>(() =>
               itemIndex: 0,
               itemCount
             }
-          ])
+          ]),
+      ...(items.length > visibleItemLimit
+        ? [
+            {
+              id: `footer:${order.id}`,
+              kind: "footer" as const,
+              order,
+              item: null,
+              itemIndex: -1,
+              itemCount,
+              totalQuantity: items.reduce((sum, item) => sum + (item.quantity ?? 0), 0)
+            }
+          ]
+        : [])
     ];
   })
 );
@@ -179,14 +193,14 @@ function orderSpanMethod({
   visibleColumnCount: number;
 }): number[] | undefined {
   const grouped = row as GroupedOrderRow;
-  if (grouped.kind === "header") return columnIndex === 0 ? [1, visibleColumnCount] : [0, 0];
+  if (grouped.kind !== "item") return columnIndex === 0 ? [1, visibleColumnCount] : [0, 0];
   const key = column.columnKey ?? column.property;
   if (!["orderStatus", "payAmount", "actions"].includes(key ?? "")) return undefined;
   return grouped.itemIndex === 0 ? [grouped.itemCount, 1] : [0, 0];
 }
 
 function tableRowClass({ row }: { row: object }): string {
-  return (row as GroupedOrderRow).kind === "header" ? "order-group-header" : "order-group-item";
+  return `order-group-${(row as GroupedOrderRow).kind}`;
 }
 
 function orderFilterStatusText(status: OrderFilterStatus): string {
@@ -556,22 +570,29 @@ onMounted(() => {
             <span>{{ t("order.shop") }}</span>
             {{ shopText((row as GroupedOrderRow).order) }}
           </span>
+        </div>
+        <div v-else-if="(row as GroupedOrderRow).kind === 'footer'" class="order-products-footer">
           <el-button
-            v-if="((row as GroupedOrderRow).order.items?.length ?? 0) > visibleItemLimit"
-            class="order-products-toggle"
             text
-            :icon="expandedOrders.has((row as GroupedOrderRow).order.id) ? ArrowUp : ArrowDown"
+            type="primary"
             :aria-expanded="expandedOrders.has((row as GroupedOrderRow).order.id)"
             :aria-label="
               t(
                 expandedOrders.has((row as GroupedOrderRow).order.id)
                   ? 'order.collapseProducts'
-                  : 'order.expandProducts'
+                  : 'order.expandProducts',
+                { count: (row as GroupedOrderRow).totalQuantity }
               )
             "
             data-test="order-products-toggle"
             @click="toggleProducts((row as GroupedOrderRow).order.id)"
-          />
+          >
+            {{ t("order.totalProducts", { count: (row as GroupedOrderRow).totalQuantity }) }}
+            <el-icon class="el-icon--right" aria-hidden="true">
+              <ArrowUp v-if="expandedOrders.has((row as GroupedOrderRow).order.id)" />
+              <ArrowDown v-else />
+            </el-icon>
+          </el-button>
         </div>
         <div v-else class="order-product-row">
           <el-image
@@ -758,8 +779,23 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-.order-products-toggle {
-  margin-inline-start: auto;
+:deep(.order-list-table .el-table .order-group-footer > td.el-table__cell) {
+  background: var(--tcrm-color-card) !important;
+  padding-block: var(--tcrm-space-1);
+}
+
+.order-products-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--tcrm-space-3);
+}
+
+.order-products-footer::before,
+.order-products-footer::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--tcrm-color-border);
 }
 
 .order-group-band__field,
