@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import ElementPlus, { ElMessageBox } from "element-plus";
+import ElementPlus, { ElMessage, ElMessageBox } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { KeepAlive, h, type VNode } from "vue";
 import { RouterView, createMemoryHistory, createRouter } from "vue-router";
@@ -19,6 +19,8 @@ import {
   listSourceProducts,
   refreshSourceProduct,
   addSourceProduct,
+  listPendingMothers,
+  parseSourceIds,
   setSourceProductStatus,
   uploadSourceProductImage
 } from "@/api/product/source-product";
@@ -116,6 +118,7 @@ describe("Link management", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     i18n.global.locale.value = "zh-CN";
+    vi.mocked(listPendingMothers).mockResolvedValue([]);
     vi.mocked(listSourceProducts).mockResolvedValue({
       items: [product],
       page: 1,
@@ -239,6 +242,7 @@ describe("Link management", () => {
       images: originalImages,
       skus: [
         {
+          merchantCode: "OLD",
           id: "5",
           attrValues: [{ attrTitle: "Color", attrValue: "White" }],
           price: "12.00",
@@ -289,6 +293,11 @@ describe("Link management", () => {
     await flushPromises();
     expect(editSourceProduct).not.toHaveBeenCalled();
     await page.get(".sku-actions button").trigger("click");
+    const code = skuTable.get<HTMLInputElement>(
+      '[data-test="sku-code"] input, input[data-test="sku-code"]'
+    );
+    expect(code.element.value).toBe("OLD");
+    await code.setValue("001-A");
     await skuTable.get('thead input[inputmode="decimal"]').setValue("79.50");
     await skuTable.get('thead input[inputmode="decimal"]').trigger("change");
     await skuTable.get('thead input[role="spinbutton"]').setValue("100");
@@ -308,7 +317,7 @@ describe("Link management", () => {
       ],
       price: "79.50",
       stock: null,
-      skus: [{ id: "5", price: "79.50", stock: 100 }],
+      skus: [{ id: "5", price: "79.50", stock: 100, merchantCode: "001-A" }],
       expectedRevision: "9"
     });
     expect(listSourceProducts).toHaveBeenCalledTimes(2);
@@ -637,6 +646,167 @@ describe("Link management", () => {
     page.unmount();
   });
 
+  it("shows incomplete model information on the read-only page instead of a single model", async () => {
+    const reason =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」。";
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      revision: "8",
+      remoteLoaded: false,
+      syncStatus: "FAILED",
+      lastError: reason,
+      stock: null,
+      skus: [],
+      modelCount: 24
+    });
+    const page = await openPage(["product:view"]);
+    await page.get('[data-test="source-product-detail"]').trigger("click");
+    await flushPromises();
+    const alert = page.get('[data-test="source-product-model-incomplete"]');
+    expect(alert.text()).toContain("型号信息读取不完整");
+    expect(alert.text()).toContain(reason);
+    expect(page.text()).not.toContain("统一型号");
+    page.unmount();
+  });
+
+  it("shows recovery guidance instead of single-model controls when a baseline is missing", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      revision: "8",
+      remoteLoaded: false,
+      stock: 0,
+      skus: [],
+      modelCount: 24
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const alert = page.get('[data-test="source-product-model-incomplete"]');
+    expect(alert.text()).toContain("型号信息读取不完整");
+    expect(alert.text()).toContain("微店后台");
+    expect(page.text()).not.toContain("统一型号");
+    expect(page.text()).toContain("型号或库存信息不完整");
+    page.unmount();
+  });
+
+  it("treats model rows without readable attributes as incomplete", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      stock: null,
+      skus: [
+        {
+          id: "5",
+          attrValues: [],
+          price: "12.00",
+          stock: 5,
+          imageUrl: null
+        }
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    const alert = page.get('[data-test="source-product-model-incomplete"]');
+    expect(alert.text()).toContain("型号信息读取不完整");
+    expect(page.text()).not.toContain("统一型号");
+    page.unmount();
+  });
+
+  it("keeps the normal single-model display for a complete item without models", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      stock: 5,
+      price: "12.00",
+      images: ["https://example.com/source.png"],
+      skus: []
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.find('[data-test="source-product-model-incomplete"]').exists()).toBe(false);
+    expect(page.get(".el-radio.is-checked").text()).toContain("统一型号");
+    expect(page.text()).toContain("价格与库存");
+    page.unmount();
+  });
+
+  it("keeps the normal model table for a complete item with models", async () => {
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: true,
+      revision: "9",
+      images: ["https://example.com/source.png"],
+      skus: [
+        {
+          id: "5",
+          attrValues: [{ attrTitle: "颜色", attrValue: "红" }],
+          price: "12.00",
+          stock: 5,
+          imageUrl: null
+        }
+      ]
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.find('[data-test="source-product-model-incomplete"]').exists()).toBe(false);
+    expect(page.get(".el-radio.is-checked").text()).toContain("多级型号");
+    expect(page.get(".sku-table").text()).toContain("红");
+    page.unmount();
+  });
+
+  it("loads registered IDs locally without importing details on open", async () => {
+    vi.mocked(listShops).mockResolvedValue([
+      { id: "3", shopName: "来源店", shopCode: "A", status: 1, channel: "WEIDIAN" }
+    ]);
+    vi.mocked(listPendingMothers).mockResolvedValue([{ shopId: "3", itemId: "123456" }]);
+    const page = await openPage(["product:view", "product:edit"]);
+    expect(listPendingMothers).not.toHaveBeenCalled();
+    await page.get('[data-test="source-add"]').trigger("click");
+    await flushPromises();
+    expect(listPendingMothers).toHaveBeenCalledOnce();
+    expect(document.querySelector('[data-test="pending-mothers"]')).toBeTruthy();
+    expect(addSourceProduct).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
+  it("validates a sheet first and only imports unique IDs after confirmation", async () => {
+    vi.mocked(listShops).mockResolvedValue([
+      { id: "3", shopName: "来源店", shopCode: "A", status: 1, channel: "WEIDIAN" }
+    ]);
+    vi.mocked(parseSourceIds)
+      .mockResolvedValueOnce(["bad"])
+      .mockResolvedValueOnce(["123", "123", "456"]);
+    vi.mocked(addSourceProduct)
+      .mockRejectedValueOnce(new Error("已存在"))
+      .mockResolvedValueOnce("32");
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-add"]').trigger("click");
+    await flushPromises();
+    document.querySelector<HTMLInputElement>('[data-test="batch-mode"] input')!.click();
+    await flushPromises();
+    const file = document.querySelector<HTMLInputElement>('[data-test="batch-file"]')!;
+    Object.defineProperty(file, "files", { value: [new File([""], "items.xlsx")] });
+    file.dispatchEvent(new Event("change"));
+    await flushPromises();
+    const submit = document.querySelector<HTMLButtonElement>('[data-test="source-add-submit"]')!;
+    expect(submit.disabled).toBe(true);
+    file.dispatchEvent(new Event("change"));
+    await flushPromises();
+    expect(addSourceProduct).not.toHaveBeenCalled();
+    submit.click();
+    await flushPromises();
+    expect(vi.mocked(addSourceProduct).mock.calls).toEqual([
+      ["3", "123"],
+      ["3", "456"]
+    ]);
+    expect(document.body.textContent).toContain("123 · 已存在");
+    page.unmount();
+  });
+
   it("adds one existing item from an enabled shop", async () => {
     vi.mocked(listShops).mockResolvedValue([
       { id: "3", shopName: "来源店", shopCode: "A", status: 1, channel: "WEIDIAN" }
@@ -673,6 +843,150 @@ describe("Link management", () => {
     await page.get('[data-test="source-product-on-sale"]').trigger("click");
     await flushPromises();
     expect(setSourceProductStatus).toHaveBeenCalledWith("31", 1);
+    page.unmount();
+  });
+
+  it("shows the last sync failure reason on the detail page", async () => {
+    const reason =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」。";
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      revision: "8",
+      remoteLoaded: false,
+      syncStatus: "FAILED",
+      lastError: reason,
+      stock: null
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-edit"]').trigger("click");
+    await flushPromises();
+    expect(page.get('[data-test="source-product-sync-failure"]').text()).toContain(reason);
+    expect(page.text()).not.toContain("型号或库存信息不完整");
+    page.unmount();
+  });
+
+  it("shows the failed sync state with its reason entry in the product list", async () => {
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [
+        {
+          ...product,
+          syncStatus: "FAILED",
+          lastError: "微店当前未返回商品属性定义（attrList）"
+        }
+      ],
+      page: 1,
+      size: 20,
+      total: "1"
+    });
+    vi.mocked(listSyncHistory).mockResolvedValue({
+      items: [],
+      page: 1,
+      size: 10,
+      total: "0"
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    const failed = page.get('[data-test="source-product-sync-failed"]');
+    expect(failed.text()).toContain("同步失败");
+    expect(failed.attributes("aria-label")).toContain("attrList");
+    await failed.trigger("click");
+    await flushPromises();
+    expect(page.text()).toContain("母链接更新与同步日志");
+    page.unmount();
+  });
+
+  it("reports a failed refresh with its real reason instead of success", async () => {
+    const reason =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」。";
+    vi.spyOn(ElMessageBox, "confirm").mockResolvedValue("confirm" as never);
+    const error = vi.spyOn(ElMessage, "error");
+    vi.mocked(refreshSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: false,
+      syncStatus: "FAILED",
+      lastError: reason
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-update"]').trigger("click");
+    await flushPromises();
+    expect(refreshSourceProduct).toHaveBeenCalledWith("31");
+    expect(error).toHaveBeenCalledWith(reason);
+    page.unmount();
+  });
+
+  it("shows the sync failure reason when a refresh produced no task", async () => {
+    const reason =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」。";
+    vi.mocked(getSourceProduct).mockResolvedValue({
+      ...product,
+      remoteLoaded: false,
+      syncStatus: "FAILED",
+      lastError: reason
+    });
+    vi.mocked(listSyncHistory).mockResolvedValue({
+      items: [
+        {
+          productId: "31",
+          itemId: "123456",
+          title: "测试母链接",
+          revision: "5",
+          source: "WEIDIAN",
+          changedFields: "name",
+          updateTime: "2026-12-17T04:36:44Z",
+          taskId: null,
+          taskTime: null,
+          triggerType: null,
+          status: null,
+          failure: null,
+          successCount: 0,
+          failCount: 0,
+          skipCount: 0,
+          totalCount: 0
+        }
+      ],
+      page: 1,
+      size: 10,
+      total: "1"
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-update-log"]').trigger("click");
+    await flushPromises();
+    expect(page.get('[data-test="update-log-sync-failure"]').text()).toContain(reason);
+    expect(page.text()).not.toContain("本次更新未生成同步任务");
+    expect(page.text().split(reason).length - 1).toBe(1);
+    page.unmount();
+  });
+
+  it("keeps the normal no-task hint for a successful refresh without changes", async () => {
+    vi.mocked(listSyncHistory).mockResolvedValue({
+      items: [
+        {
+          productId: "31",
+          itemId: "123456",
+          title: "测试母链接",
+          revision: "5",
+          source: "WEIDIAN",
+          changedFields: "name",
+          updateTime: "2026-12-17T04:36:44Z",
+          taskId: null,
+          taskTime: null,
+          triggerType: null,
+          status: null,
+          failure: null,
+          successCount: 0,
+          failCount: 0,
+          skipCount: 0,
+          totalCount: 0
+        }
+      ],
+      page: 1,
+      size: 10,
+      total: "1"
+    });
+    const page = await openPage(["product:view", "product:edit"]);
+    await page.get('[data-test="source-product-update-log"]').trigger("click");
+    await flushPromises();
+    expect(page.text()).toContain("本次更新未生成同步任务");
+    expect(page.find('[data-test="update-log-sync-failure"]').exists()).toBe(false);
     page.unmount();
   });
 

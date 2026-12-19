@@ -136,13 +136,47 @@ class CreatorFundFlowServiceTest {
     var totals = service.totals(user, query(null, 1, 1));
     assertThat(totals.frozen()).isEqualTo(money("25"));
     assertThat(totals.available()).isEqualTo(money("40"));
+    assertThat(totals.withdrawing()).isEqualTo(money("20"));
     assertThat(totals.withdrawn()).isEqualTo(money("30"));
-    assertThat(totals.commission()).isEqualTo(money("95"));
+    assertThat(totals.commission()).isEqualTo(money("115"));
     assertThat(totals.prepaid()).isEqualTo(money("50"));
     assertThat(service.totals(user, query(1L, 1, 1)).prepaid()).isNull();
     assertThat(service.list(user, query(1L, 2, 3)).items())
         .extracting(FundFlow::status)
         .containsExactly(Status.AVAILABLE, Status.FROZEN);
+  }
+
+  @Test
+  void includesPendingReviewOnlyForVisibleItems() {
+    when(flows.snapshots(TENANT, CREATOR))
+        .thenReturn(
+            List.of(
+                item(1, 1, 1, FROM, "506.13", "506.13"),
+                item(2, 2, 1, FROM, "122.88", "122.88"),
+                item(3, 3, 1, FROM, "65.20", "0")));
+    when(wallet.findBalance(CREATOR)).thenReturn(money("629.01"));
+    when(withdrawals.sumActiveOccupiedByKol(List.of(CREATOR)))
+        .thenReturn(List.of(new KolAmountRow(CREATOR, money("506.13"))));
+    when(withdrawals.listOccupationsByKol(CREATOR))
+        .thenReturn(
+            List.of(
+                new OccupationRow(
+                    1,
+                    1,
+                    "W1",
+                    "PENDING_REVIEW",
+                    money("506.13"),
+                    money("506.13"),
+                    money("0"),
+                    FROM,
+                    null)));
+    when(funding.listReleasedRows(CREATOR))
+        .thenReturn(List.of(new FundingRow(2, 2, money("122.88"))));
+
+    var totals = service.totals(user, query(null, 1, 1));
+    assertThat(totals.withdrawing()).isEqualTo(money("506.13"));
+    assertThat(totals.commission()).isEqualTo(money("694.21"));
+    assertThat(service.totals(user, query(2L, 1, 1)).withdrawing()).isEqualTo(money("0"));
   }
 
   @Test

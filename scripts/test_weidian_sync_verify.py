@@ -34,6 +34,8 @@ def parse(argv):
             "--item-with-sku",
             ITEM,
             *argv,
+            # Non-dry-run runs that select write steps require explicit owner confirmation.
+            *([] if "--dry-run" in argv else ["--confirm-write"]),
         ]
     )
 
@@ -118,12 +120,20 @@ class FakeApi:
     def post(self, path, body=None):
         self.log.append("POST " + path)
         self.world.posts.append(path)
+        if path.endswith("/remote-refreshes"):
+            # A successful refresh updates the baseline and bumps revision.
+            self.world.detail["revision"] = str(int(self.world.detail["revision"]) + 1)
         return None
 
     def put(self, path, body):
         self.log.append("PUT " + path)
         world = self.world
         world.puts.append(copy.deepcopy(body))
+        if str(body.get("expectedRevision")) != str(world.detail["revision"]):
+            raise verify.VerifyError(
+                "HTTP 409 PRODUCT_REVISION_CONFLICT: The product was changed by someone else; "
+                "reload it"
+            )
         new_skus = []
         for row in body.get("skus") or []:
             if row.get("id") is not None:
@@ -247,6 +257,66 @@ def base_detail(skus=None):
         "revision": "1",
         "skus": skus,
     }
+
+
+class ConfirmWriteTest(unittest.TestCase):
+    def test_shouldRefuseWriteStepsWithoutConfirmWrite(self):
+        with self.assertRaises(SystemExit):
+            verify.parse_args(
+                [
+                    "--base-url",
+                    "http://127.0.0.1:8890",
+                    "--dsn",
+                    "postgresql://127.0.0.1:55432/tcrm",
+                    "--shop-id",
+                    SHOP,
+                    "--item-with-sku",
+                    ITEM,
+                    "--steps",
+                    "9,10",
+                    "--token",
+                    "admin",
+                ]
+            )
+
+    def test_shouldAllowReadOnlyStepsWithoutConfirmWrite(self):
+        args = verify.parse_args(
+            [
+                "--base-url",
+                "http://127.0.0.1:8890",
+                "--dsn",
+                "postgresql://127.0.0.1:55432/tcrm",
+                "--shop-id",
+                SHOP,
+                "--item-with-sku",
+                ITEM,
+                "--steps",
+                "1,3,6,7",
+                "--token",
+                "admin",
+            ]
+        )
+        self.assertFalse(args.confirm_write)
+
+    def test_shouldAllowWriteStepsWithConfirmWrite(self):
+        args = verify.parse_args(
+            [
+                "--base-url",
+                "http://127.0.0.1:8890",
+                "--dsn",
+                "postgresql://127.0.0.1:55432/tcrm",
+                "--shop-id",
+                SHOP,
+                "--item-with-sku",
+                ITEM,
+                "--steps",
+                "9,10",
+                "--token",
+                "admin",
+                "--confirm-write",
+            ]
+        )
+        self.assertTrue(args.confirm_write)
 
 
 class StepsNineTenTest(unittest.TestCase):
@@ -424,6 +494,15 @@ class DeleteFirstTest(unittest.TestCase):
         self.assertEqual(
             [row["id"] for row in first_body["skus"]], ["11", "12"]
         )
+        # Delete-first refreshes before editing; the PUT must carry the post-refresh revision.
+        self.assertEqual(first_body["expectedRevision"], "2")
+        refresh_at = next(
+            index for index, entry in enumerate(runner.api.log) if entry.endswith("/remote-refreshes")
+        )
+        put_at = next(index for index, entry in enumerate(runner.api.log) if entry.startswith("PUT "))
+        self.assertTrue(
+            any(entry.startswith("GET ") for entry in runner.api.log[refresh_at + 1 : put_at])
+        )
         self.assertEqual(len(world.system_rows), 2)
 
         runner.step10()
@@ -522,6 +601,45 @@ class DeleteFirstTest(unittest.TestCase):
         self.assertIn("删除型号", text)
         self.assertIn("加回型号", text)
         self.assertIn("没有发送请求、没有连接数据库", text)
+
+
+class WaitTaskConflictTest(unittest.TestCase):
+    class ConflictRunner(SimRunner):
+        def wait_task(self, product_id, since_id, label):
+            return verify.Runner.wait_task(self, product_id, since_id, label)
+
+        def task(self, product_id):
+            return {"id": 77, "status": "conflict", "trigger_type": "SYSTEM_EDIT"}
+
+        def product_row(self, item):
+            return {"sync_status": "CONFLICT", "last_task_id": 77}
+
+    def test_waitTask_shouldRaiseTaskConflict_withTaskId(self):
+        world = World(base_detail())
+        runner = self.ConflictRunner(
+            parse(["--steps", "9,10", "--token", "admin", "--backend-log", "fake.log"]),
+            world,
+        )
+        with self.assertRaises(verify.TaskConflict) as caught:
+            runner.wait_task(1, 77, "改库存 item=7933077648")
+        message = str(caught.exception)
+        self.assertIn("冲突", message)
+        self.assertIn("id=77", message)
+
+    def test_waitTask_shouldRaiseTaskConflict_whenReturnedTaskIsConflict(self):
+        class ReturnedConflictRunner(WaitTaskConflictTest.ConflictRunner):
+            def current_conflict_task(self, product_id):
+                return None
+
+        world = World(base_detail())
+        runner = ReturnedConflictRunner(
+            parse(["--steps", "9,10", "--token", "admin", "--backend-log", "fake.log"]),
+            world,
+        )
+        world.task_id = 77
+        with self.assertRaises(verify.TaskConflict) as caught:
+            runner.wait_task(1, 0, "改库存 item=7933077648")
+        self.assertIn("id=77", str(caught.exception))
 
 
 class TokenImportTest(unittest.TestCase):

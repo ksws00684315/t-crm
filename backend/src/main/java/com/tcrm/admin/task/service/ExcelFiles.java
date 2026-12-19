@@ -12,6 +12,7 @@ import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.task.api.ExcelExportApi;
 import com.tcrm.admin.task.api.ImportFileDTO;
 import com.tcrm.admin.task.api.ImportTaskApi;
+import com.tcrm.admin.task.api.ItemIdSheetApi;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
@@ -30,7 +31,19 @@ import org.springframework.stereotype.Component;
  * trimmed text, and writing workbooks with formula-injection escaping.
  */
 @Component
-public class ExcelFiles implements ExcelExportApi {
+public class ExcelFiles implements ExcelExportApi, ItemIdSheetApi {
+  @Override
+  public List<String> readItemIds(ImportFileDTO file) {
+    check(file, true);
+    boolean csv = file.fileName().toLowerCase(Locale.ROOT).endsWith(".csv");
+    return read(
+            file.content(), List.of(List.of("商品ID"), List.of("Product ID")), DEFAULT_MAX_ROWS, csv)
+        .rows()
+        .stream()
+        .map(row -> row.get(0))
+        .toList();
+  }
+
   /** Upload size limit; Spring multipart is configured with the same value. */
   public static final long MAX_BYTES = 20L * 1024 * 1024;
 

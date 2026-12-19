@@ -11,6 +11,7 @@ import {
   type SyncHistoryRow
 } from "@/api/product/product-update-log";
 import { confirmPull } from "./confirmPull";
+import { refreshFailure } from "./syncFailure";
 import { getSourceProduct, refreshSourceProduct } from "@/api/product/source-product";
 import CopyText from "@/components/CopyText.vue";
 
@@ -27,6 +28,11 @@ const { t } = useI18n();
 const user = useUserStore();
 const canEdit = computed(() => productAbilities(user.user).canEditProduct);
 const product = ref<Awaited<ReturnType<typeof getSourceProduct>>>();
+const syncFailure = computed(() => {
+  const value = product.value;
+  if (value?.syncStatus !== "FAILED") return "";
+  return value.lastError?.trim() || t("productLinks.syncFailedNoReason");
+});
 const action = ref<string | null>(null);
 const selected = ref<SyncHistoryRow>();
 const showDetails = ref(false);
@@ -106,8 +112,10 @@ async function run(kind: "pull" | "sync" | "retry" | "task", taskId?: string) {
     else if (kind === "sync") await manuallySyncProduct(props.productId);
     else if (kind === "task" && taskId) await retrySyncTask(taskId);
     else if (taskId) await retryFailedCopies(taskId);
-    if (kind === "pull" && product.value?.remoteLoaded === false) {
-      ElMessage.warning(t("productLinks.incomplete"));
+    const failure =
+      kind === "pull" ? refreshFailure(product.value) : { failed: false, reason: null };
+    if (failure.failed) {
+      ElMessage.error(failure.reason || t("productLinks.incomplete"));
     } else {
       ElMessage.success(
         t(kind === "pull" ? "productLinks.pullCompleted" : "productLinks.syncQueued")
@@ -159,6 +167,21 @@ function openDetails(row: SyncHistoryRow) {
   selected.value = row;
   showDetails.value = true;
 }
+
+function rowFailure(row: SyncHistoryRow): string {
+  const own = row.failure?.trim() ?? "";
+  if (!own || own === syncFailure.value) return "";
+  return own;
+}
+
+async function refreshPage(): Promise<void> {
+  try {
+    product.value = await getSourceProduct(props.productId);
+  } catch (error) {
+    notifyError(error);
+  }
+  await reload();
+}
 </script>
 <template>
   <div class="product-update-log">
@@ -169,7 +192,7 @@ function openDetails(row: SyncHistoryRow) {
           <span v-if="product">{{ product.name }} · {{ product.weidianItemId }}</span>
         </div>
         <el-space wrap>
-          <el-button @click="reload()">{{ t("productLinks.refreshLog") }}</el-button>
+          <el-button @click="refreshPage">{{ t("productLinks.refreshLog") }}</el-button>
           <template v-if="canEdit && product && applied.parent === product.weidianItemId">
             <el-button :loading="action === 'pull'" :disabled="!!action" @click="run('pull')">{{
               t("productLinks.manualPull")
@@ -212,6 +235,14 @@ function openDetails(row: SyncHistoryRow) {
         </div>
       </el-form>
     </el-card>
+    <el-alert
+      v-if="syncFailure"
+      type="error"
+      :closable="false"
+      :title="t('productLinks.syncFailed')"
+      :description="syncFailure"
+      data-test="update-log-sync-failure"
+    />
     <el-card shadow="never" v-loading="loading">
       <el-result v-if="failed" icon="error" :title="t('productLinks.historyFailed')"
         ><template #extra
@@ -273,14 +304,18 @@ function openDetails(row: SyncHistoryRow) {
                     t("productLinks.syncSkippedCount", { n: row.skipCount })
                   }}</el-tag>
                 </div> </template
-              ><span v-else>{{ t("productLinks.noTask") }}</span>
+              ><span v-else>{{
+                syncFailure ? t("productLinks.syncFailedNoTask") : t("productLinks.noTask")
+              }}</span>
             </template></el-table-column
           >
           <el-table-column :label="t('productLinks.historyReason')" min-width="160"
             ><template #default="{ row }"
-              ><span v-if="row.failure || row.failCount || row.status === 'failed'" class="error">{{
-                row.failure || t("productLinks.noReason")
-              }}</span
+              ><span v-if="rowFailure(row)" class="error">{{ rowFailure(row) }}</span
+              ><span
+                v-else-if="!syncFailure && row.taskId && (row.failCount || row.status === 'failed')"
+                class="error"
+                >{{ t("productLinks.noReason") }}</span
               ><span v-else>—</span></template
             ></el-table-column
           >

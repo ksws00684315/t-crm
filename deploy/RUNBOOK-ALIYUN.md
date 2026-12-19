@@ -200,6 +200,53 @@ nano /opt/tcrm/deploy/.env
 
 确认：`stat -c '%a' /opt/tcrm/deploy/.env` 输出 600。
 
+### 6.3 源商品同步开关（源商品管理交付）
+
+`crm-admin` 从 `deploy/.env` 接收两个开关，默认都 `false`（详见 `deploy/README.md`「源商品同步开关」）：
+
+| 变量 | 本轮生产取值 | 说明 |
+|---|---|---|
+| `TCRM_PRODUCT_SYNC_ENABLED` | 负责人批准后 `true` | 源商品双向同步工人与续排任务；关闭后任务与基线保留 |
+| `TCRM_WEIDIAN_PUSH_ENABLED` | **保持 `false`** | 微店消息订阅/推送待定，本轮不开启、不验收 |
+| `TCRM_WEIDIAN_WRITE_ALLOWLIST` | **留空/不设置** | 只用于预览验证；正式环境配置白名单会限制全部写请求 |
+
+**开启**（只改 `deploy/.env`，不动数据库/Redis/Nginx）：
+
+```bash
+cd /opt/tcrm
+grep -E '^TCRM_(PRODUCT_SYNC_ENABLED|WEIDIAN_PUSH_ENABLED|WEIDIAN_WRITE_ALLOWLIST)=' deploy/.env || true
+# 在 deploy/.env 写入两行；白名单留空或保持未设置
+#   TCRM_PRODUCT_SYNC_ENABLED=true
+#   TCRM_WEIDIAN_PUSH_ENABLED=false
+# 与 release.sh 对齐：调用方导出的 TCRM_COMPOSE_FILE 优先，否则读 .env（去掉可选引号）
+COMPOSE_FILE="${TCRM_COMPOSE_FILE:-$(grep -E '^TCRM_COMPOSE_FILE=' deploy/.env | tail -n 1 | cut -d= -f2- | sed -e "s/^['\"]//" -e "s/['\"]$//")}"
+docker compose -f "${COMPOSE_FILE:-deploy/docker-compose.aliyun.yml}" \
+  --env-file deploy/.env up -d --no-deps crm-admin
+deploy/scripts/release.sh status
+```
+
+`release.sh status` 会打印两个开关的 `.env` 值与 `crm-admin` 容器实际值；也直接核对容器环境：
+
+```bash
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  "$(docker compose -f "${COMPOSE_FILE:-deploy/docker-compose.aliyun.yml}" --env-file deploy/.env ps -q crm-admin)" \
+  | grep -E '^TCRM_(PRODUCT_SYNC_ENABLED|WEIDIAN_PUSH_ENABLED)='
+# 期望 TCRM_PRODUCT_SYNC_ENABLED=true、TCRM_WEIDIAN_PUSH_ENABLED=false
+```
+
+容器健康后开关即生效；后续 `release.sh deploy <版本>` 按 `.env` 传入，不会重置。关闭/回滚：把 `TCRM_PRODUCT_SYNC_ENABLED=false` 写回 `.env`，重复 `up -d --no-deps crm-admin` 并用 `release.sh status` 核对。关闭不删除未结束任务，重新开启后继续处理。
+
+**清理旧覆盖文件**：`release.sh` 只使用 `TCRM_COMPOSE_FILE` 指定的单一 Compose 文件，不加载 `/opt/tcrm/deploy/product-sync.enabled.yml`。该文件已废弃，由负责人只读核对后删除：
+
+```bash
+sed -n '1,80p' /opt/tcrm/deploy/product-sync.enabled.yml
+grep -R "product-sync.enabled.yml" /opt/tcrm/deploy /etc/cron* /etc/systemd 2>/dev/null || true
+rm -f /opt/tcrm/deploy/product-sync.enabled.yml
+deploy/scripts/release.sh status
+```
+
+本仓库不改生产主机；`release.sh status` 检测到旧文件存在时会打印废弃提醒。
+
 ## 7. 证书【主机 root + Cloudflare】
 
 与 AWS 版第 9 章相同：
@@ -365,6 +412,7 @@ TCRM_COMPOSE_FILE=/opt/tcrm/deploy/docker-compose.aliyun.yml deploy/backup/resto
 | 事项 | 入口 |
 |---|---|
 | 发布 / 回滚 / 状态 | README「发布与回滚」（release.sh 自动用 `.env` 的 compose 文件） |
+| 源商品同步开关 | `deploy/.env` 的 `TCRM_PRODUCT_SYNC_ENABLED` / `TCRM_WEIDIAN_PUSH_ENABLED`；核对与回滚见 README「源商品同步开关」、本手册第 6.3 节 |
 | 告警处理 | README「监控告警」→「告警处理指引」 |
 | 时间点恢复 | 本手册第 14 章；README「恢复」 |
 | 证书续期排障 | README「公开证书的申请与续期」 |

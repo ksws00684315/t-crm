@@ -88,7 +88,7 @@ class WeidianWriteAllowlistTest {
   @Test
   void shouldRefuseItemOnSaleWithoutHttpRequest_whenTargetIsOutsideAllowlist() throws Exception {
     assertRefused(
-        "8001", () -> api(ALLOWLIST).itemOnSale(SHOP_ID, new ItemOnSaleRequest("8001", "onsale")));
+        "8001", () -> api(ALLOWLIST).itemOnSale(SHOP_ID, new ItemOnSaleRequest("8001", "1")));
   }
 
   @Test
@@ -226,10 +226,10 @@ class WeidianWriteAllowlistTest {
         assertSent(
             "weidian.item.onSale",
             "1.0",
-            () -> api(ALLOWLIST).itemOnSale(SHOP_ID, new ItemOnSaleRequest(ALLOWED, "onsale")));
+            () -> api(ALLOWLIST).itemOnSale(SHOP_ID, new ItemOnSaleRequest(ALLOWED, "2")));
 
     assertThat(param.path("itemid").asText()).isEqualTo(ALLOWED);
-    assertThat(param.path("opt").asText()).isEqualTo("onsale");
+    assertThat(param.path("opt").asText()).isEqualTo("2");
   }
 
   @Test

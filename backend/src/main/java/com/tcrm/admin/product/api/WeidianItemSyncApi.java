@@ -21,6 +21,21 @@ import java.util.Optional;
  */
 public interface WeidianItemSyncApi {
   /**
+   * Operator-facing reason when a read cannot resolve the model attributes (attrList or the SKU
+   * attribute ids). Covers the first-access case without a stored baseline and every write that
+   * would otherwise carry the model list without usable attribute definitions.
+   */
+  String ATTRIBUTE_READ_ANOMALY =
+      "微店当前未返回商品属性定义（attrList），无法读取型号属性。请先在微店后台新增或重新保存型号使属性定义恢复，再点「从微店刷新」；也可稍后重试。";
+
+  /**
+   * Operator-facing reason when the read omits the {@code skus} field but shows evidence of models
+   * (a non-empty {@code attrList}, a price range or a malformed {@code skus} field), so it cannot
+   * be treated as a model-less item (ADR-041 §6).
+   */
+  String SKUS_READ_ANOMALY = "微店本次未返回商品型号列表（skus），无法确认商品是否带型号。请稍后重试或点「从微店刷新」核对后再操作。";
+
+  /**
    * Calls {@code vdian.item.get} 1.1 once and returns the item's synchronised fields.
    *
    * <p>Empty when Weidian explicitly reports that the item does not exist or does not belong to the
@@ -63,6 +78,15 @@ public interface WeidianItemSyncApi {
    *     does not have, or when {@code current} did not come from {@link #probe}
    */
   void update(RemoteItem current, ItemValues values);
+
+  /**
+   * Calls {@code weidian.item.onSale} 1.0 once to put the item on or take it off sale without
+   * changing any other field (issue #370). It works for items with models even when {@code
+   * attrList} or the SKU list cannot be read, so it is the only write of a status-only sync.
+   *
+   * @throws BusinessException when {@code current} does not belong to the shop
+   */
+  void updateOnSale(RemoteItem current, boolean onSale);
 
   /** Returns the ordered detail, or empty if Weidian did not return a usable list. */
   Optional<List<DetailContent>> readDetail(RemoteItem current);
@@ -130,6 +154,10 @@ public interface WeidianItemSyncApi {
    *     without confirmation must not be updated.
    * @param carryOver opaque data for echoing the item's non-synchronised fields back; pass it to
    *     {@link #update} or {@link #addSku} unchanged and never inspect it
+   * @param modelsIndicated true when the raw read shows evidence of models even though the SKU list
+   *     was not readable: a non-empty {@code attrList}, a price range such as {@code "0.01-1.00"},
+   *     or a {@code skus} field that is not an array. Such a read is never a model-less item
+   *     (ADR-041 §6, issue #370).
    */
   record RemoteItem(
       long shopId,
@@ -143,7 +171,37 @@ public interface WeidianItemSyncApi {
       boolean sellerConfirmed,
       WeidianItemCarryOver carryOver,
       String attrListJson,
-      String categoryPath) {
+      String categoryPath,
+      boolean modelsIndicated) {
+    public RemoteItem(
+        long shopId,
+        String itemId,
+        String name,
+        BigDecimal price,
+        List<String> images,
+        Boolean onSale,
+        Integer stock,
+        List<RemoteSku> skus,
+        boolean sellerConfirmed,
+        WeidianItemCarryOver carryOver,
+        String attrListJson,
+        String categoryPath) {
+      this(
+          shopId,
+          itemId,
+          name,
+          price,
+          images,
+          onSale,
+          stock,
+          skus,
+          sellerConfirmed,
+          carryOver,
+          attrListJson,
+          categoryPath,
+          false);
+    }
+
     public RemoteItem(
         long shopId,
         String itemId,
@@ -168,7 +226,8 @@ public interface WeidianItemSyncApi {
           sellerConfirmed,
           carryOver,
           attrListJson,
-          null);
+          null,
+          false);
     }
 
     /** Compatibility constructor for callers/tests that do not carry an attrList. */
@@ -194,7 +253,9 @@ public interface WeidianItemSyncApi {
           skus,
           sellerConfirmed,
           carryOver,
-          null);
+          null,
+          null,
+          false);
     }
   }
 
@@ -215,7 +276,18 @@ public interface WeidianItemSyncApi {
       List<ItemAttribute> attributes,
       BigDecimal price,
       Integer stock,
-      String imageUrl) {
+      String imageUrl,
+      String merchantCode) {
+    public RemoteSku(
+        Long skuId,
+        List<Long> attributeIds,
+        List<ItemAttribute> attributes,
+        BigDecimal price,
+        Integer stock,
+        String imageUrl) {
+      this(skuId, attributeIds, attributes, price, stock, imageUrl, null);
+    }
+
     public RemoteSku(
         Long skuId,
         List<Long> attributeIds,
@@ -255,7 +327,11 @@ public interface WeidianItemSyncApi {
    * @param price new price; null keeps the read price
    * @param stock new stock; null keeps the read stock
    */
-  record SkuValue(Long skuId, BigDecimal price, Integer stock) {}
+  record SkuValue(Long skuId, BigDecimal price, Integer stock, String merchantCode) {
+    public SkuValue(Long skuId, BigDecimal price, Integer stock) {
+      this(skuId, price, stock, null);
+    }
+  }
 
   /**
    * One SKU to add to a target item.
@@ -265,5 +341,10 @@ public interface WeidianItemSyncApi {
    * @param price new SKU price; required by Weidian
    * @param stock new SKU stock; required by Weidian
    */
-  record SkuAddition(List<ItemAttribute> attributes, BigDecimal price, Integer stock) {}
+  record SkuAddition(
+      List<ItemAttribute> attributes, BigDecimal price, Integer stock, String merchantCode) {
+    public SkuAddition(List<ItemAttribute> attributes, BigDecimal price, Integer stock) {
+      this(attributes, price, stock, null);
+    }
+  }
 }

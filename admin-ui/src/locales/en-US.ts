@@ -88,6 +88,7 @@ const enUS: MessageSchema = {
       statuses: {
         FROZEN: "Frozen",
         AVAILABLE: "Available to withdraw",
+        WITHDRAWING: "Withdrawal in progress",
         WITHDRAWN: "Withdrawn",
         CLAWBACK: "Clawback",
         PREPAID: "Prepaid"
@@ -824,7 +825,20 @@ const enUS: MessageSchema = {
     add: "Add manually",
     addShop: "Source shop",
     addItemId: "Weidian item ID",
+    pendingMothers: "Search {count} registered IDs awaiting details",
     addIdHint: "Enter 1 to 32 digits",
+    skuCode: "SKU code",
+    singleImport: "Single item",
+    batchImport: "Batch import",
+    sheetHint:
+      "Upload XLSX or UTF-8 CSV with a single Product ID header and one ID per row. Use text format. Up to 2,000 rows.",
+    sheetCount: "{count} items, {duplicates} duplicates removed",
+    sheetQuota: "Import uses daily Weidian API quota. Keep this page open until it finishes.",
+    invalidRow: "Invalid product ID at entry {row}. Correct the file and upload again.",
+    confirmBatch: "Confirm import",
+    stopBatch: "Stop import",
+    closeBatch: "Close",
+    importError: "Import failed",
     addHint: "Import an existing Weidian item without changing its sale status.",
     addSubmit: "Read and add",
     added: "Product added",
@@ -861,6 +875,9 @@ const enUS: MessageSchema = {
     productCategory: "Product category",
     modelPricing: "Variants and Price",
     modelType: "Model type",
+    modelInfoIncomplete: "Model information is incomplete",
+    modelInfoIncompleteHint:
+      "Complete the item's models and attributes in Weidian, then refresh from Weidian or load from Weidian before editing again.",
     modelCategory: "Variant categories",
     singleModel: "Single model",
     variantImage: "Image",
@@ -896,6 +913,20 @@ const enUS: MessageSchema = {
       "Check the update log for Weidian sync results. Model images, sale switches and model type changes are preview only.",
     incomplete:
       "Model or stock information is incomplete. Check the Weidian item and refresh before editing.",
+    syncStatus: "Sync status",
+    syncFailed: "Sync failed",
+    syncFailedNoReason:
+      "Sync failed without a specific reason from Weidian. Please try again later.",
+    syncFailedNoTask: "No sync task created (sync failed; see the reason above)",
+    sourceSyncStates: {
+      untracked: "Not synced",
+      synced: "Synced",
+      pending: "Pending",
+      syncing: "Syncing",
+      partialFailed: "Partially failed",
+      failed: "Sync failed",
+      conflict: "Conflict pending"
+    },
     detailFailed: "Could not load source link details",
     retry: "Retry",
     syncBaseline: "Sync baseline",
@@ -1188,7 +1219,8 @@ const enUS: MessageSchema = {
     PRODUCT_CODE_IMMUTABLE: "The product code cannot be changed after it is created.",
     PRODUCT_IS_EXCLUSIVE_ITEM: "This Weidian item ID is an exclusive item and cannot be a product.",
     PRODUCT_REMOTE_NOT_FOUND: "This product was not found in Weidian. Check its Weidian item ID.",
-    PRODUCT_REMOTE_NOT_LOADED: "Refresh this product from Weidian before editing or syncing it.",
+    PRODUCT_REMOTE_NOT_LOADED:
+      "This product has no usable Weidian sync baseline yet. Pull updates from Weidian first; if Weidian does not return the model attribute definitions (attrList), add or re-save a model in Weidian, then pull again.",
     PRODUCT_REVISION_CONFLICT: "This product was changed elsewhere. Reload before saving.",
     PRODUCT_SYNC_RUNNING: "This product is already syncing. Try again later.",
     PRODUCT_SYNC_NOT_IN_CONFLICT: "This product has no sync conflict waiting for a decision.",

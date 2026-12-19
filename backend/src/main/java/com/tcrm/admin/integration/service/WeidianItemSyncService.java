@@ -18,6 +18,7 @@ import com.tcrm.admin.integration.api.WeidianBusinessApi.AttributeValue;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemSkuRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeliveryTime;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemImage;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemOnSaleRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemResponse;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdate;
@@ -89,6 +90,10 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   private static final int STATUS_ON_SALE = 1;
   private static final int STATUS_OFF_SALE = 2;
 
+  /** A price range string such as {@code "0.01-1.00"} returned for items with models. */
+  private static final java.util.regex.Pattern PRICE_RANGE =
+      java.util.regex.Pattern.compile("^\\d+(?:\\.\\d+)?\\s*-\\s*\\d+(?:\\.\\d+)?$");
+
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final WeidianBusinessApi weidian;
@@ -131,7 +136,18 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
             sellerConfirmed,
             new CarryOver(effectiveRaw),
             attrListJson(effectiveRaw),
-            WeidianItemCopyService.categoryPath(effectiveRaw)));
+            WeidianItemCopyService.categoryPath(effectiveRaw),
+            modelsIndicated(raw)));
+  }
+
+  @Override
+  public void updateOnSale(RemoteItem current, boolean onSale) {
+    requireOwned(current);
+    weidian.itemOnSale(
+        current.shopId(),
+        new ItemOnSaleRequest(
+            requireItemId(current.itemId()),
+            onSale ? ItemOnSaleRequest.ON_SALE : ItemOnSaleRequest.OFF_SALE));
   }
 
   @Override
@@ -170,6 +186,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   @Override
   public void updateWithDetail(RemoteItem current, ItemValues values, List<DetailContent> detail) {
     requireOwned(current);
+    requireEchoableSkuList(rawOf(current));
     var blocks =
         detail.stream()
             .map(
@@ -205,6 +222,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     requireOwned(current);
     JsonNode raw = rawOf(current);
     List<UpdateItemSku> skus = updateSkus(raw, values.skus());
+    requireEchoableSkuList(raw);
     weidian.updateItem(
         current.shopId(),
         new UpdateItemRequest(
@@ -314,7 +332,7 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
                     Integer.toString(sku.stock()),
                     attributeIds,
                     image,
-                    null))));
+                    sku.merchantCode()))));
   }
 
   @Override
@@ -417,7 +435,13 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
       }
       out.add(
           new RemoteSku(
-              sku.skuId(), sku.attributeIds(), combination, sku.price(), sku.stock(), image));
+              sku.skuId(),
+              sku.attributeIds(),
+              combination,
+              sku.price(),
+              sku.stock(),
+              image,
+              sku.merchantCode()));
     }
     return out;
   }
@@ -458,7 +482,9 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
               sku.attributeIds(),
               sku.image(),
               sku.costPrice(),
-              sku.merchantCode()));
+              value == null || value.merchantCode() == null
+                  ? sku.merchantCode()
+                  : value.merchantCode()));
     }
     for (Long id : desired.keySet()) {
       if (!currentIds.contains(id)) {
@@ -485,6 +511,23 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
       if (!attrListIds.contains(id)) {
         throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, SKU_ATTRIBUTES_UNKNOWN, null);
       }
+    }
+  }
+
+  /**
+   * The update echoes the full current SKU list, so Weidian needs a usable attrList whenever any
+   * model is echoed. Without one Weidian rejects the update with 200053; refuse before any write
+   * request instead. Individual unmatchable models stay recorded in the detail remark, the same
+   * rule as task 170.
+   */
+  private static void requireEchoableSkuList(JsonNode raw) {
+    List<ParsedSku> current = skuDetails(raw);
+    if (current.isEmpty()) {
+      return;
+    }
+    if (!hasAttrList(raw) || knownAttributeIds(raw).isEmpty()) {
+      throw new BusinessException(
+          ErrorCode.WEIDIAN_API_FAILED, WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY, null);
     }
   }
 
@@ -516,38 +559,11 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   private static List<Integer> deliveryTypes(JsonNode raw) {
-    List<Integer> out = new ArrayList<>();
-    collectDeliveryTypes(raw == null ? null : raw.get("itemDeliveryDTOs"), "deliveryId", out);
-    if (out.isEmpty()) {
-      collectDeliveryTypes(raw == null ? null : raw.get("item_delivery_list"), null, out);
-    }
+    List<Integer> out = WeidianItemFields.deliveryTypes(raw);
     if (out.isEmpty()) {
       throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, DELIVERY_MISSING, null);
     }
     return out;
-  }
-
-  private static void collectDeliveryTypes(JsonNode node, String field, List<Integer> out) {
-    if (node == null || !node.isArray()) {
-      return;
-    }
-    for (JsonNode element : node) {
-      if (field == null) {
-        if (element.isIntegralNumber()) {
-          out.add(element.intValue());
-        } else {
-          Integer parsed = parseInteger(element.asText());
-          if (parsed != null) {
-            out.add(parsed);
-          }
-        }
-        continue;
-      }
-      Integer id = intVal(element, field);
-      if (id != null) {
-        out.add(id);
-      }
-    }
   }
 
   private static DeliveryTime deliveryTime(JsonNode raw) {
@@ -688,17 +704,6 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
     return itemId;
   }
 
-  private static Integer parseInteger(String value) {
-    if (value == null || value.isBlank()) {
-      return null;
-    }
-    try {
-      return Integer.valueOf(value.strip());
-    } catch (NumberFormatException e) {
-      return null;
-    }
-  }
-
   /**
    * Logs the field names (never values) of a successful read, plus each SKU's id and attribute ids,
    * so the production check in task 165 can answer ADR-041 §9 rows 3 and 4.
@@ -766,6 +771,29 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   private static boolean hasModels(JsonNode raw) {
     JsonNode skus = raw == null ? null : raw.get("skus");
     return skus != null && skus.isArray() && skus.size() > 0;
+  }
+
+  /**
+   * Evidence of models in a raw read even when {@code skus} is absent: a non-empty attrList, a
+   * price range string, or a {@code skus} field that is present but not an array. Used to avoid
+   * treating an unreadable model list as a model-less item (ADR-041 §6, issue #370).
+   */
+  private static boolean modelsIndicated(JsonNode raw) {
+    if (raw == null || !raw.isObject()) {
+      return false;
+    }
+    JsonNode attrList = raw.get("attrList");
+    if (attrList != null && attrList.isArray() && attrList.size() > 0) {
+      return true;
+    }
+    JsonNode skus = raw.get("skus");
+    if (skus != null && !skus.isArray()) {
+      return true;
+    }
+    JsonNode price = raw.get("price");
+    return price != null
+        && price.isTextual()
+        && PRICE_RANGE.matcher(price.asText().strip()).matches();
   }
 
   private static boolean hasAttrList(JsonNode raw) {

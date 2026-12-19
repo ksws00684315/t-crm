@@ -19,6 +19,32 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface ProductMapper extends BaseMapper<ProductDO> {
+  @Select(
+      """
+      SELECT m.shop_id, m.item_id AS weidian_item_id FROM crm_mother_item m
+      WHERE NOT EXISTS (SELECT 1 FROM crm_product p WHERE p.tenant_id=m.tenant_id
+        AND p.shop_id=m.shop_id AND p.weidian_item_id=m.item_id)
+      ORDER BY m.shop_id,m.item_id
+      """)
+  List<ProductDO> pendingMothers();
+
+  String MANAGED =
+      "id IN (SELECT mp.id FROM crm_managed_product mp WHERE mp.tenant_id=crm_product.tenant_id)";
+
+  @Select("SELECT count(*) > 0 FROM crm_mother_item")
+  boolean registryEnabled();
+
+  @Select("SELECT count(*) > 0 FROM crm_mother_item WHERE item_id=#{item} AND shop_id=#{shop}")
+  boolean listedMother(@Param("shop") Long shop, @Param("item") String item);
+
+  @Select(
+      "SELECT count(*) > 0 FROM crm_product p WHERE p.id=#{id} AND NOT EXISTS (SELECT 1 FROM crm_managed_product v WHERE v.id=p.id AND v.tenant_id=p.tenant_id)")
+  boolean outsideRegistry(@Param("id") Long id);
+
+  @Select(
+      "SELECT p.* FROM crm_product p JOIN crm_mother_item m ON m.tenant_id=p.tenant_id AND m.shop_id=p.shop_id AND m.item_id=p.weidian_item_id WHERE NOT p.is_deleted AND m.item_id=#{item}")
+  ProductDO registeredSource(@Param("item") String item);
+
   String PAID_SALES_FROM =
       """
       FROM crm_order_item oi

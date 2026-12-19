@@ -195,6 +195,16 @@ public class CopyJobWorker implements ApplicationRunner {
       shopService.requireCopyEligible(job.getTargetShopId(), ProductLinkService.CHANNEL_WEIDIAN);
     }
 
+    if (products.registryEnabled()) {
+      ProductDO source = products.registeredSource(fresh.getSourceProductId());
+      if (source == null || shopUnavailable(source.getShopId())) {
+        markFailed(fresh.getId(), "仅支持复制已登记且店铺启用的母商品", null);
+        return;
+      }
+      copyFor(job, fresh, source.getShopId(), source.getWeidianItemId(), source.getId());
+      return;
+    }
+
     // ADR-019 (2026-11-13 revision, task 152): a source ID registered as another KOL's exclusive
     // item is copied FROM ITSELF (its own shop and item id), whatever state the original's shop
     // is in; the new mapping still registers product_id -> the traced original product. The
@@ -275,6 +285,9 @@ public class CopyJobWorker implements ApplicationRunner {
     // this lock from ensureProduct; taking it again in the same transaction is a no-op.
     products.lockShopItem(ProductRules.shopItemLockKey(sourceShopId, sourceItemId));
     KolItemDO existing = kolItems.findCurrentByKolProduct(job.getKolId(), productId);
+    if (existing == null && products.registryEnabled()) {
+      existing = kolItems.pendingOrVerified(job.getKolId(), sourceItemId);
+    }
     if (existing != null) {
       markSkipped(row.getId(), existing.getWeidianItemId(), sourceShopId);
       return;

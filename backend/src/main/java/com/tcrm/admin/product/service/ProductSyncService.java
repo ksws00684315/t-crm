@@ -171,6 +171,9 @@ public class ProductSyncService {
         || products.findDeletedShopItemId(shopId, itemId) != null) {
       throw new BusinessException(ErrorCode.PRODUCT_WEIDIAN_ID_EXISTS);
     }
+    if (products.registryEnabled() && !products.listedMother(shopId, itemId)) {
+      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+    }
     if (kolItems.existsCurrentShopItem(shopId, itemId)) {
       throw new BusinessException(ErrorCode.PRODUCT_IS_EXCLUSIVE_ITEM);
     }
@@ -214,7 +217,7 @@ public class ProductSyncService {
     tx.executeWithoutResult(
         status -> {
           ProductDO product = products.selectById(id);
-          if (product == null) {
+          if (product == null || products.outsideRegistry(product.getId())) {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
           }
           ProductSyncStateDO state = states.lockByProduct(id);
@@ -256,11 +259,13 @@ public class ProductSyncService {
     tx.executeWithoutResult(
         status -> {
           ProductDO product = products.selectById(id);
-          if (product == null) {
+          if (product == null || products.outsideRegistry(product.getId())) {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
           }
           ProductSyncStateDO state = states.lockByProduct(id);
-          requireBaseline(state);
+          // Status is pushed through weidian.item.onSale, so an incomplete model baseline still
+          // allows it; editing and full pushes stay blocked (ADR-041 §6, issue #370).
+          requireBaselineRow(state);
           // The change decision uses the row read under the state lock.
           ProductDO locked = products.selectById(id);
           if (locked == null) {
@@ -343,7 +348,7 @@ public class ProductSyncService {
             throw new BusinessException(ErrorCode.COMMON_CONFLICT);
           }
           ProductDO product = products.selectById(task.getProductId());
-          if (product == null) {
+          if (product == null || products.outsideRegistry(product.getId())) {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
           }
           ProductSyncStateDO state = states.lockByProduct(product.getId());
@@ -413,6 +418,7 @@ public class ProductSyncService {
       throw new BusinessException(ErrorCode.PRODUCT_SYNC_NOT_IN_CONFLICT);
     }
     if ("SYSTEM".equals(decision)) {
+      requireBaseline(current);
       resolveWithSystem(product, current);
       return;
     }
@@ -465,7 +471,7 @@ public class ProductSyncService {
 
   private void refreshInTx(Long id, RemoteItem remote, List<DetailContent> detail) {
     ProductDO product = products.selectById(id);
-    if (product == null) {
+    if (product == null || products.outsideRegistry(product.getId())) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
     ProductSyncStateDO state = states.lockByProduct(id);
@@ -474,7 +480,7 @@ public class ProductSyncService {
     List<ProductSkuDO> skuRows = skuRows(id);
     boolean changed = ProductSyncSnapshots.differsFromSystem(product, skuRows, remote);
     var before = snapshot(product, skuRows, state == null ? null : state.getDetailSnapshot());
-    write(product, remote, current.id());
+    write(product, remote, skuRows, current.id());
     boolean detailChanged =
         ProductSyncSnapshots.detailChanged(
             state == null ? null : state.getDetailSnapshot(), detail);
@@ -519,21 +525,18 @@ public class ProductSyncService {
             return new ApplyChangeResult(ApplyChangeOutcome.NO_CHANGE, null);
           }
           long revision = state.getRevision() == null ? 0L : state.getRevision();
+          List<ProductSkuDO> rows = skuRows(locked.getId());
           if (state.getSourceSyncedRevision() == null
               || state.getSourceSyncedRevision() < revision) {
             // Trigger 2 of ADR-041 §6: Weidian changed while the system has unpushed edits.
             Long taskId =
                 taskBook.createConflict(
-                    locked,
-                    state,
-                    revision,
-                    ProductSyncSnapshots.of(remote, skuRows(locked.getId())),
-                    CONFLICT_FOUND);
+                    locked, state, revision, ProductSyncSnapshots.of(remote, rows), CONFLICT_FOUND);
             return new ApplyChangeResult(ApplyChangeOutcome.UPDATED, taskId);
           }
-          var before = snapshot(locked, skuRows(locked.getId()), state.getDetailSnapshot());
+          var before = snapshot(locked, rows, state.getDetailSnapshot());
           if (itemChanged) {
-            write(locked, remote, null);
+            write(locked, remote, rows, null);
           }
           Long taskId =
               saveRefreshedState(
@@ -581,13 +584,17 @@ public class ProductSyncService {
       state.setCreateTime(now);
     }
     long revision = created ? 1 : state.getRevision() + 1;
+    List<ProductSkuDO> existingSkus =
+        skus.selectList(
+            new LambdaQueryWrapper<ProductSkuDO>().eq(ProductSkuDO::getProductId, product.getId()));
     if (changed) {
       boolean fromPush =
           ProductSyncTasks.WEIDIAN_CHANGE.equals(trigger)
               || ProductSyncTasks.DETAIL_CHANGE.equals(trigger);
       var fields =
           new java.util.ArrayList<>(
-              ProductSyncSnapshots.changedFields(state.getRemoteSnapshot(), remote, fromPush));
+              ProductSyncSnapshots.changedFields(
+                  state.getRemoteSnapshot(), remote, fromPush, existingSkus));
       if (ProductSyncSnapshots.detailChanged(state.getDetailSnapshot(), detail)) {
         fields.add("detail");
       }
@@ -608,12 +615,7 @@ public class ProductSyncService {
     if (settled) {
       state.setCopySyncedRevision(revision);
     }
-    state.setRemoteSnapshot(
-        ProductSyncSnapshots.of(
-            remote,
-            skus.selectList(
-                new LambdaQueryWrapper<ProductSkuDO>()
-                    .eq(ProductSkuDO::getProductId, product.getId()))));
+    state.setRemoteSnapshot(ProductSyncSnapshots.of(remote, existingSkus));
     if (detail != null) {
       state.setDetailSnapshot(ProductSyncSnapshots.detailSnapshot(detail));
     }
@@ -624,7 +626,8 @@ public class ProductSyncService {
             : settled ? ProductSyncTasks.SYNCED : ProductSyncTasks.PENDING);
     state.setCopyFailed(0);
     state.setCopyTotal(copies);
-    state.setLastError(incomplete ? ProductSyncWorker.ATTRIBUTE_READ_ANOMALY : null);
+    state.setLastError(
+        incomplete ? ProductSyncSnapshots.incompleteReason(state.getRemoteSnapshot()) : null);
     if (settled && !incomplete) {
       state.setLastSyncedAt(now);
     }
@@ -642,23 +645,27 @@ public class ProductSyncService {
 
   /**
    * Writes the read fields that are present. A field Weidian did not return is left unchanged
-   * instead of failing (ADR-041 §9 row 3). A product with SKUs keeps {@code stock} empty because
-   * the stock lives on the SKU rows. {@code actor} is null for a system-side write.
+   * instead of failing (ADR-041 §9 row 3). A product with model rows keeps {@code stock} empty
+   * because the stock lives on the model rows; a product without models takes the top-level stock.
+   * {@code actor} is null for a system-side write.
    */
-  private void write(ProductDO product, RemoteItem remote, Long actor) {
+  private void write(
+      ProductDO product, RemoteItem remote, List<ProductSkuDO> existing, Long actor) {
     Instant now = Instant.now();
     List<String> images = ProductSyncSnapshots.images(remote);
     List<RemoteSku> remoteSkus = remote.skus();
     BigDecimal price = ProductSyncSnapshots.effectivePrice(remote);
-    // A SKU list Weidian did not return is not "no SKUs": neither the stock nor the SKU rows are
-    // touched, so an incomplete read cannot clear a product's models (ADR-041 §9 row 3).
-    Integer stock = ProductSyncSnapshots.effectiveStock(remote);
+    // A SKU list Weidian did not return is not "no SKUs" for a product that already has model
+    // rows: neither the stock nor the SKU rows are touched (ADR-041 §9 row 3). Without model rows
+    // it is a model-less product and its top-level stock is kept.
+    ProductSyncSnapshots.ModelState models = ProductSyncSnapshots.modelState(remote, existing);
+    Integer stock = ProductSyncSnapshots.effectiveStock(remote, existing);
     Integer status = ProductSyncSnapshots.status(remote);
     boolean statusChanged = status != null && !status.equals(product.getStatus());
 
     boolean hasName = remote.name() != null && !remote.name().isBlank();
     boolean hasImages = !images.isEmpty();
-    boolean hasStock = remoteSkus != null && (!remoteSkus.isEmpty() || stock != null);
+    boolean hasStock = models == ProductSyncSnapshots.ModelState.MODELS || stock != null;
     String category = ProductRules.blankToNull(remote.categoryPath());
     if (hasName || hasImages || price != null || hasStock || status != null || category != null) {
       LambdaUpdateWrapper<ProductDO> update =
@@ -679,7 +686,7 @@ public class ProductSyncService {
       if (price != null) {
         update.set(ProductDO::getPrice, price);
       }
-      if (remoteSkus != null && !remoteSkus.isEmpty()) {
+      if (models == ProductSyncSnapshots.ModelState.MODELS) {
         update.set(ProductDO::getStock, null);
       } else if (stock != null) {
         update.set(ProductDO::getStock, stock);
@@ -690,7 +697,9 @@ public class ProductSyncService {
       update.set(ProductDO::getUpdateBy, actor).set(ProductDO::getUpdateTime, now);
       products.update(null, update);
     }
-    replaceSkus(product, remoteSkus, now);
+    // An omitted skus field (incomplete or no models) leaves the model rows untouched; an explicit
+    // empty list replaces them with none (ADR-041 §6).
+    replaceSkus(product, remoteSkus, existing, now);
     if (statusChanged) {
       TransactionalEvents.publish(events, new ProductStatusChangedEvent(product.getId()));
     }
@@ -701,11 +710,11 @@ public class ProductSyncService {
    * whose price or stock was not read keeps its existing row; an incomplete read (a missing
    * attribute name or value, or a combination that cannot be keyed) deletes nothing.
    */
-  private void replaceSkus(ProductDO product, List<RemoteSku> remoteSkus, Instant now) {
+  private void replaceSkus(
+      ProductDO product, List<RemoteSku> remoteSkus, List<ProductSkuDO> existing, Instant now) {
     if (remoteSkus == null) {
       return;
     }
-    List<ProductSkuDO> existing = skuRows(product.getId());
     Map<String, ProductSkuDO> byKey = new HashMap<>();
     for (ProductSkuDO row : existing) {
       byKey.putIfAbsent(row.getAttrKey(), row);
@@ -734,6 +743,9 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
+        if (sku.merchantCode() != null) {
+          row.setMerchantCode(sku.merchantCode());
+        }
         if (sku.imageUrl() != null) {
           row.setImageUrl(sku.imageUrl());
         }
@@ -744,6 +756,9 @@ public class ProductSyncService {
         row.setAttrValues(attrValues);
         row.setPrice(sku.price());
         row.setStock(sku.stock());
+        if (sku.merchantCode() != null) {
+          row.setMerchantCode(sku.merchantCode());
+        }
         if (sku.imageUrl() != null) {
           row.setImageUrl(sku.imageUrl());
         }
@@ -821,6 +836,9 @@ public class ProductSyncService {
       }
       row.setPrice(edit.price());
       row.setStock(edit.stock());
+      if (edit.merchantCode() != null) {
+        row.setMerchantCode(edit.merchantCode());
+      }
       row.setUpdateTime(now);
       skus.updateById(row);
     }
@@ -836,6 +854,9 @@ public class ProductSyncService {
       row.setAttrValues(ProductSkuKey.attrValuesJson(attributes));
       row.setPrice(edit.price());
       row.setStock(edit.stock());
+      if (edit.merchantCode() != null) {
+        row.setMerchantCode(edit.merchantCode());
+      }
       row.setSort(nextSort++);
       row.setCreateTime(now);
       row.setUpdateTime(now);
@@ -1014,6 +1035,10 @@ public class ProductSyncService {
           continue;
         }
         priceChanged |= edit.price().compareTo(row.getPrice()) != 0;
+        structureChanged |=
+            edit.merchantCode() != null
+                && !Objects.equals(
+                    edit.merchantCode(), Objects.toString(row.getMerchantCode(), ""));
         stockChanged |= !Objects.equals(edit.stock(), row.getStock());
       }
       if (structureChanged) {
@@ -1049,13 +1074,19 @@ public class ProductSyncService {
                         row.getAttrValues() == null ? null : JSON.readTree(row.getAttrValues()),
                         row.getPrice(),
                         row.getStock(),
-                        row.getImageUrl()))
+                        row.getImageUrl(),
+                        row.getMerchantCode()))
             .toList());
     return values;
   }
 
   private record SkuValue(
-      String key, Object attributes, BigDecimal price, Integer stock, String image) {}
+      String key,
+      Object attributes,
+      BigDecimal price,
+      Integer stock,
+      String image,
+      String merchantCode) {}
 
   private void recordUpdate(
       ProductDO product,
@@ -1090,17 +1121,25 @@ public class ProductSyncService {
 
   private ProductDO require(Long id) {
     ProductDO product = products.selectById(id);
-    if (product == null) {
+    if (product == null || products.outsideRegistry(product.getId())) {
       throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
     return product;
   }
 
-  private void requireBaseline(ProductSyncStateDO state) {
-    if (state == null
-        || state.getRemoteSnapshot() == null
-        || ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())) {
+  private void requireBaselineRow(ProductSyncStateDO state) {
+    if (state == null || state.getRemoteSnapshot() == null) {
       throw new BusinessException(ErrorCode.PRODUCT_REMOTE_NOT_LOADED);
+    }
+  }
+
+  private void requireBaseline(ProductSyncStateDO state) {
+    requireBaselineRow(state);
+    if (ProductSyncSnapshots.incompleteModels(state.getRemoteSnapshot())) {
+      throw new BusinessException(
+          ErrorCode.PRODUCT_REMOTE_NOT_LOADED,
+          ProductSyncSnapshots.incompleteReason(state.getRemoteSnapshot()),
+          null);
     }
   }
 

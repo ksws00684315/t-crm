@@ -99,6 +99,9 @@ class ProductSyncTasks {
 
   /** Valid copies: mappings of the product without an end time (ADR-041 §1). */
   List<KolItemDO> currentCopies(Long productId) {
+    if (kolItems.registryEnabled()) {
+      return kolItems.verifiedCopies(productId);
+    }
     return kolItems.selectList(
         new LambdaQueryWrapper<KolItemDO>()
             .eq(KolItemDO::getProductId, productId)

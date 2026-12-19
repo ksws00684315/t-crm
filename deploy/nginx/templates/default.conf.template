@@ -7,6 +7,13 @@
 
 server_tokens off;
 
+# Request timing access log (task 185). The image's nginx.conf declares
+# `access_log /var/log/nginx/access.log main;` at http level; access_log directives on the same
+# level accumulate rather than replace, so each server below sets its own `access_log` to emit
+# tcrm_timing instead of the combined line (locations with `access_log off;` stay silent).
+# Only TCRM_* is substituted by envsubst; Nginx variables stay as $name.
+log_format tcrm_timing escape=json 'time=$time_iso8601 host=$host client=$remote_addr method=$request_method uri="$request_uri" status=$status rt=$request_time urt=$upstream_response_time uct=$upstream_connect_time bytes=$body_bytes_sent upstream=$upstream_addr trace=$upstream_http_x_trace_id';
+
 # Login endpoint rate limit (Cloudflare rules are the first line; this protects the origin).
 limit_req_zone $binary_remote_addr zone=tcrm_login:10m rate=10r/m;
 # Login captcha issuing (ADR-017); the backend also limits 120 per IP per minute.
@@ -32,6 +39,7 @@ include /etc/nginx/snippets/cloudflare-real-ip.conf;
 server {
     listen 80 default_server;
     server_name _;
+    access_log /dev/stdout tcrm_timing;
     return 301 https://$host$request_uri;
 }
 
@@ -39,6 +47,7 @@ server {
 server {
     listen 443 ssl default_server;
     server_name _;
+    access_log /dev/stdout tcrm_timing;
     ssl_reject_handshake on;
 }
 
@@ -53,6 +62,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name ${TCRM_DOMAIN};
+    access_log /dev/stdout tcrm_timing;
     include /etc/nginx/snippets/tls.conf;
     include /etc/nginx/snippets/cloudflare-origin-pull.conf;
     include /etc/nginx/snippets/security-headers.conf;
@@ -74,6 +84,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name t.${TCRM_DOMAIN};
+    access_log /dev/stdout tcrm_timing;
     set $crm_redirect_upstream http://crm-redirect:8081;
     include /etc/nginx/snippets/tls.conf;
     include /etc/nginx/snippets/cloudflare-origin-pull.conf;
@@ -110,6 +121,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name kol.${TCRM_DOMAIN};
+    access_log /dev/stdout tcrm_timing;
     set $crm_admin_upstream http://crm-admin:8080;
     include /etc/nginx/snippets/tls.conf;
     include /etc/nginx/snippets/cloudflare-origin-pull.conf;
@@ -143,6 +155,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name admin.${TCRM_DOMAIN};
+    access_log /dev/stdout tcrm_timing;
     set $crm_admin_upstream http://crm-admin:8080;
     include /etc/nginx/snippets/tls-public.conf;
     include /etc/nginx/snippets/cloudflare-origin-pull.conf;
@@ -224,6 +237,7 @@ server {
     listen 443 ssl;
     http2 on;
     server_name upload.${TCRM_DOMAIN};
+    access_log /dev/stdout tcrm_timing;
     set $crm_admin_upstream http://crm-admin:8080;
     include /etc/nginx/snippets/tls-public.conf;
     include /etc/nginx/snippets/security-headers.conf;

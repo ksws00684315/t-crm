@@ -17,6 +17,8 @@ import {
   refreshSourceProduct,
   listSourceProducts,
   addSourceProduct,
+  listPendingMothers,
+  parseSourceIds,
   setSourceProductStatus,
   type SourceProduct,
   type SourceProductQuery
@@ -25,6 +27,7 @@ import { listShops } from "@/api/product/shop";
 import type { ShopOptionVO } from "@/api/types";
 import { ApiError } from "@/utils/http/error";
 import { confirmPull } from "./confirmPull";
+import { refreshFailure } from "./syncFailure";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
@@ -67,7 +70,86 @@ const loadingShops = ref(false);
 const shops = ref<ShopOptionVO[]>([]);
 const shopId = ref("");
 const itemId = ref("");
+const pendingMothers = ref<Array<{ shopId: string; itemId: string }>>([]);
+const pendingOptions = computed(() =>
+  pendingMothers.value
+    .filter(row => row.shopId === shopId.value)
+    .map(row => ({ value: row.itemId, label: row.itemId }))
+);
 const validItemId = computed(() => /^[0-9]{1,32}$/.test(itemId.value));
+
+const batch = ref(false);
+const ids = ref<string[]>([]);
+const duplicates = ref(0);
+const failures = ref<string[]>([]);
+const done = ref(0);
+const importing = ref(false);
+const cancelBatch = ref(false);
+const fileName = ref("");
+let batchTenant: string | null | undefined;
+
+function resetBatch() {
+  ids.value = [];
+  duplicates.value = 0;
+  done.value = 0;
+  failures.value = [];
+  fileName.value = "";
+}
+
+async function parseFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || adding.value) return;
+  resetBatch();
+  adding.value = true;
+  try {
+    const rows = (await parseSourceIds(file)).map(id => id.trim());
+    const bad = rows.findIndex(id => !/^[1-9][0-9]{0,31}$/.test(id));
+    if (bad >= 0) {
+      ElMessage.error(t("productLinks.invalidRow", { row: bad + 1 }));
+      return;
+    }
+    ids.value = [...new Set(rows)];
+    duplicates.value = rows.length - ids.value.length;
+    fileName.value = file.name;
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    adding.value = false;
+  }
+}
+
+async function importBatch() {
+  if (!shopId.value || !ids.value.length || adding.value || done.value) return;
+  const shop = shopId.value;
+  adding.value = importing.value = true;
+  cancelBatch.value = false;
+  try {
+    for (const id of ids.value) {
+      if (
+        disposed ||
+        cancelBatch.value ||
+        batchTenant !== user.user?.tenantId ||
+        !abilities.value.canEditProduct
+      )
+        break;
+      try {
+        await addSourceProduct(shop, id);
+      } catch (error) {
+        failures.value.push(
+          id + " · " + (error instanceof Error ? error.message : t("productLinks.importError"))
+        );
+        if (error instanceof ApiError && [0, 401, 403, 429].includes(error.status))
+          cancelBatch.value = true;
+      }
+      done.value++;
+    }
+    if (!disposed && batchTenant === user.user?.tenantId) await load();
+  } finally {
+    adding.value = importing.value = false;
+  }
+}
 
 async function openAdd(): Promise<void> {
   if (loadingShops.value || adding.value) return;
@@ -80,8 +162,12 @@ async function openAdd(): Promise<void> {
       ElMessage.warning(t("productLinks.noShops"));
       return;
     }
+    pendingMothers.value = await listPendingMothers();
     shopId.value = shops.value.length === 1 ? shops.value[0].id : "";
     itemId.value = "";
+    batchTenant = user.user?.tenantId;
+    batch.value = false;
+    resetBatch();
     addVisible.value = true;
   } catch (error) {
     notifyError(error);
@@ -91,6 +177,7 @@ async function openAdd(): Promise<void> {
 }
 
 async function addProduct(): Promise<void> {
+  if (batch.value) return importBatch();
   if (adding.value || !shopId.value || !validItemId.value) return;
   adding.value = true;
   try {
@@ -123,9 +210,28 @@ const columns = computed<DataColumn[]>(() => [
   { key: "stock", label: t("productLinks.stock"), minWidth: 72 },
   { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
   { key: "status", label: t("common.status"), minWidth: 72 },
+  { key: "syncStatus", label: t("productLinks.syncStatus"), minWidth: 112 },
   { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 138 },
   { key: "actions", label: t("common.actions"), minWidth: 212 }
 ]);
+
+const SOURCE_SYNC_STATE_KEYS: Record<string, string> = {
+  NOT_TRACKED: "productLinks.sourceSyncStates.untracked",
+  SYNCED: "productLinks.sourceSyncStates.synced",
+  PENDING: "productLinks.sourceSyncStates.pending",
+  SYNCING: "productLinks.sourceSyncStates.syncing",
+  PARTIAL_FAILED: "productLinks.sourceSyncStates.partialFailed",
+  FAILED: "productLinks.sourceSyncStates.failed",
+  CONFLICT: "productLinks.sourceSyncStates.conflict"
+};
+
+function sourceSyncText(status: string): string {
+  return SOURCE_SYNC_STATE_KEYS[status] ? t(SOURCE_SYNC_STATE_KEYS[status]) : status;
+}
+
+function openUpdateLog(id: string): void {
+  void router.push({ name: "ProductLinkUpdateLog", params: { id } });
+}
 
 const filterCount = computed(
   () =>
@@ -228,7 +334,8 @@ async function pull(row?: SourceProduct): Promise<void> {
     if (!(await confirmPull(t, !row)) || disposed) return;
     if (row) {
       const updated = await refreshSourceProduct(row.id);
-      if (updated.remoteLoaded === false) ElMessage.warning(t("productLinks.incomplete"));
+      const failure = refreshFailure(updated);
+      if (failure.failed) ElMessage.error(failure.reason || t("productLinks.incomplete"));
       else ElMessage.success(t("productLinks.pullCompleted"));
     } else {
       const ids = [...new Set(await listRefreshTargets())];
@@ -245,7 +352,7 @@ async function pull(row?: SourceProduct): Promise<void> {
           break;
         try {
           const updated = await refreshSourceProduct(id);
-          if (updated.remoteLoaded === false) failed++;
+          if (refreshFailure(updated).failed) failed++;
         } catch (error) {
           failed++;
           const halt = error instanceof ApiError && [0, 401, 403, 429].includes(error.status);
@@ -355,6 +462,7 @@ function onSize(next: number): void {
 
 onMounted(load);
 onDeactivated(() => {
+  cancelBatch.value = true;
   request++;
   refreshOnReturn = true;
 });
@@ -492,8 +600,21 @@ onActivated(() => {
       destroy-on-close
     >
       <el-form label-position="top" :disabled="adding" @submit.prevent="addProduct">
+        <el-radio-group v-model="batch" class="import-mode">
+          <el-radio-button :value="false">{{ t("productLinks.singleImport") }}</el-radio-button>
+          <el-radio-button :value="true" data-test="batch-mode">{{
+            t("productLinks.batchImport")
+          }}</el-radio-button>
+        </el-radio-group>
         <el-form-item :label="t('productLinks.addShop')" required>
-          <el-select v-model="shopId" filterable>
+          <el-select
+            v-model="shopId"
+            filterable
+            @change="
+              itemId = '';
+              resetBatch();
+            "
+          >
             <el-option
               v-for="shop in shops"
               :key="shop.id"
@@ -502,27 +623,68 @@ onActivated(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('productLinks.addItemId')" required>
+        <el-form-item v-if="!batch" :label="t('productLinks.addItemId')" required>
+          <el-select-v2
+            v-if="pendingOptions.length"
+            data-test="pending-mothers"
+            v-model="itemId"
+            filterable
+            :options="pendingOptions"
+            :placeholder="t('productLinks.pendingMothers', { count: pendingOptions.length })"
+          />
           <el-input
+            v-else
             v-model.trim="itemId"
             data-test="source-add-id"
             inputmode="numeric"
             :placeholder="t('productLinks.addIdHint')"
           />
         </el-form-item>
-        <el-alert :title="t('productLinks.addHint')" type="info" :closable="false" />
+        <template v-if="batch">
+          <p>{{ t("productLinks.sheetHint") }}</p>
+          <input
+            type="file"
+            data-test="batch-file"
+            accept=".xlsx,.csv"
+            :disabled="adding"
+            :aria-label="t('productLinks.batchImport')"
+            @change="parseFile"
+          />
+          <p v-if="fileName" class="import-summary">
+            {{ fileName }} · {{ t("productLinks.sheetCount", { count: ids.length, duplicates }) }}
+          </p>
+          <el-alert :title="t('productLinks.sheetQuota')" type="warning" :closable="false" />
+          <p v-if="done || importing" aria-live="polite">
+            {{
+              t("productLinks.pullSummary", {
+                total: ids.length,
+                ok: done - failures.length,
+                failed: failures.length,
+                left: ids.length - done
+              })
+            }}
+          </p>
+          <div v-if="failures.length" class="import-errors">
+            <p v-for="failure in failures" :key="failure">{{ failure }}</p>
+          </div>
+        </template>
+        <el-alert v-else :title="t('productLinks.addHint')" type="info" :closable="false" />
       </el-form>
       <template #footer>
-        <el-button :disabled="adding" @click="addVisible = false">{{
-          t("common.cancel")
+        <el-button v-if="importing" :disabled="cancelBatch" @click="cancelBatch = true">{{
+          t("productLinks.stopBatch")
+        }}</el-button>
+        <el-button v-else :disabled="adding" @click="addVisible = false">{{
+          t(batch && done ? "productLinks.closeBatch" : "common.cancel")
         }}</el-button>
         <el-button
+          v-if="!batch || !done || importing"
           type="primary"
           :loading="adding"
-          :disabled="!shopId || !validItemId"
+          :disabled="!shopId || (batch ? !ids.length : !validItemId)"
           data-test="source-add-submit"
           @click="addProduct"
-          >{{ t("productLinks.addSubmit") }}</el-button
+          >{{ t(batch ? "productLinks.confirmBatch" : "productLinks.addSubmit") }}</el-button
         >
       </template>
     </el-dialog>
@@ -596,6 +758,28 @@ onActivated(() => {
         <el-tag :type="asProduct(row).status === 1 ? 'success' : 'info'" effect="light">
           {{ statusText(asProduct(row).status) }}
         </el-tag>
+      </template>
+      <template #cell-syncStatus="{ row }">
+        <template v-if="asProduct(row).syncStatus">
+          <el-tooltip
+            v-if="asProduct(row).syncStatus === 'FAILED'"
+            :content="asProduct(row).lastError || t('productLinks.syncFailedNoReason')"
+            placement="top"
+          >
+            <el-button
+              link
+              type="danger"
+              data-test="source-product-sync-failed"
+              :aria-label="asProduct(row).lastError || t('productLinks.syncFailed')"
+              @click="openUpdateLog(asProduct(row).id)"
+              >{{ t("productLinks.sourceSyncStates.failed") }}</el-button
+            >
+          </el-tooltip>
+          <el-tag v-else type="info" effect="light">{{
+            sourceSyncText(asProduct(row).syncStatus!)
+          }}</el-tag>
+        </template>
+        <span v-else>—</span>
       </template>
       <template #cell-weidianItemId="{ row }"
         ><CopyText :value="asProduct(row).weidianItemId"
@@ -682,5 +866,17 @@ onActivated(() => {
   .link-filters {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.import-mode {
+  margin-bottom: 16px;
+}
+.import-summary,
+.import-errors {
+  overflow-wrap: anywhere;
+}
+.import-errors {
+  max-height: 180px;
+  overflow: auto;
+  color: var(--el-color-danger);
 }
 </style>

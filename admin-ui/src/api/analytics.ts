@@ -263,7 +263,13 @@ export interface CreatorIncomeOverview {
   cumulativeRefunds: Scalar;
   cumulativeNetSales: Scalar;
   totalCommission: Scalar | null;
-  funds: { frozen: Scalar; available: Scalar; withdrawn: Scalar; prepaid: Scalar | null } | null;
+  funds: {
+    frozen: Scalar;
+    available: Scalar;
+    withdrawing: Scalar;
+    withdrawn: Scalar;
+    prepaid: Scalar | null;
+  } | null;
 }
 interface DetailResult {
   daily: DailyAmount[] | null;

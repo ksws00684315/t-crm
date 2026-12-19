@@ -22,7 +22,16 @@ public record EditProductCommand(
     Long expectedRevision) {
 
   /** One target model of a product with SKUs: exactly one of {@code id} or {@code attrValues}. */
-  public record EditSku(Long id, List<EditAttribute> attrValues, BigDecimal price, Integer stock) {}
+  public record EditSku(
+      Long id,
+      List<EditAttribute> attrValues,
+      BigDecimal price,
+      Integer stock,
+      String merchantCode) {
+    public EditSku(Long id, List<EditAttribute> attrValues, BigDecimal price, Integer stock) {
+      this(id, attrValues, price, stock, null);
+    }
+  }
 
   /** One attribute name and value of a new model. */
   public record EditAttribute(String attrTitle, String attrValue) {}

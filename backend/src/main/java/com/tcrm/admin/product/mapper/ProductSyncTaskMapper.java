@@ -43,6 +43,24 @@ public interface ProductSyncTaskMapper extends BaseMapper<ProductSyncTaskDO> {
       """)
   IPage<ProductUpdate> updates(IPage<ProductUpdate> page, @Param("productId") Long productId);
 
+  /**
+   * Changed-field lists of the revisions in {@code (afterRevision, throughRevision]}. Used by the
+   * worker to recognise a status-only task (only {@code onSale}/{@code offSale} changed) without a
+   * new trigger value or migration (issue #370).
+   */
+  @Select(
+      """
+      SELECT changed_fields FROM crm_product_update_log
+      WHERE product_id = #{productId}
+        AND revision > #{afterRevision}
+        AND revision <= #{throughRevision}
+      ORDER BY revision
+      """)
+  List<String> changedFieldsBetween(
+      @Param("productId") Long productId,
+      @Param("afterRevision") long afterRevision,
+      @Param("throughRevision") long throughRevision);
+
   record ProductUpdate(Long revision, String origin, String changedFields, Instant updateTime) {}
 
   // Keep updates without tasks and manual tasks whose revision predates update logging.

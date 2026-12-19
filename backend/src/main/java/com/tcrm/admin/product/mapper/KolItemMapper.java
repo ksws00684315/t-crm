@@ -23,6 +23,22 @@ public interface KolItemMapper extends BaseMapper<KolItemDO> {
   String SELECT_FROM =
       "SELECT id, kol_id, product_id, shop_id, weidian_item_id, item_name, source, link_code, valid_from, valid_to, create_by, create_time, update_by, update_time, tenant_id FROM crm_kol_item ";
 
+  @Select("SELECT count(*) > 0 FROM crm_mother_item")
+  boolean registryEnabled();
+
+  @Select(
+      SELECT_FROM
+          + "WHERE id IN (SELECT v.link_id FROM crm_verified_target v WHERE v.product_id=#{id}) AND valid_to IS NULL ORDER BY id")
+  List<KolItemDO> verifiedCopies(@Param("id") Long id);
+
+  @Select("SELECT count(*) > 0 FROM crm_verified_target WHERE product_id=#{id} AND link_id=#{link}")
+  boolean verified(@Param("id") Long id, @Param("link") Long link);
+
+  @Select(
+      SELECT_FROM
+          + "WHERE kol_id=#{kol} AND valid_to IS NULL AND id IN (SELECT t.link_id FROM crm_mother_target t WHERE t.item_id=#{item}) LIMIT 1")
+  KolItemDO pendingOrVerified(@Param("kol") Long kol, @Param("item") String item);
+
   /** Current mapping that occupies this exclusive item, or null. */
   @Select(
       SELECT_FROM
@@ -53,7 +69,7 @@ public interface KolItemMapper extends BaseMapper<KolItemDO> {
    * Valid copies of one original product: mappings that have no end time (ADR-041 §1). Used by the
    * product detail and by the refresh baseline.
    */
-  @Select("SELECT COUNT(*) FROM crm_kol_item WHERE product_id = #{productId} AND valid_to IS NULL")
+  @Select("SELECT COUNT(*) FROM crm_sync_link WHERE product_id = #{productId}")
   int countCurrentByProduct(@Param("productId") Long productId);
 
   /**
@@ -64,8 +80,8 @@ public interface KolItemMapper extends BaseMapper<KolItemDO> {
       """
       <script>
       SELECT product_id, COUNT(*) AS total
-      FROM crm_kol_item
-      WHERE valid_to IS NULL AND product_id IN
+      FROM crm_sync_link
+      WHERE product_id IN
       <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
       GROUP BY product_id
       </script>

@@ -50,7 +50,10 @@ class WeidianBusinessApiClientTest {
     api.categoryList(1, new WeidianBusinessApi.CategoryListRequest(1));
     api.addItem(1, null);
     api.saveItemDetail(1, null);
-    api.itemOnSale(1, new WeidianBusinessApi.ItemOnSaleRequest("3", "onsale"));
+    api.itemOnSale(
+        1,
+        new WeidianBusinessApi.ItemOnSaleRequest(
+            "3", WeidianBusinessApi.ItemOnSaleRequest.ON_SALE));
     api.deleteItem(1, new WeidianBusinessApi.DeleteItemRequest("3"));
     api.updateItem(
         1,
@@ -116,6 +119,50 @@ class WeidianBusinessApiClientTest {
   }
 
   @Test
+  void shouldAcceptEmptyStringResultAndSendOnSaleOffSaleOptValues() {
+    when(client.call(anyLong(), anyString(), anyString(), nullable(Object.class)))
+        .thenReturn(JsonMapper.builder().build().readTree("\"\""));
+
+    var onSale = api.itemOnSale(1, new WeidianBusinessApi.ItemOnSaleRequest("3", "1"));
+    var offSale = api.itemOnSale(1, new WeidianBusinessApi.ItemOnSaleRequest("3", "2"));
+
+    assertThat(onSale.result().isTextual()).isTrue();
+    assertThat(onSale.result().asString()).isEmpty();
+    assertThat(offSale.result().asString()).isEmpty();
+    verify(client)
+        .call(1, "weidian.item.onSale", "1.0", new WeidianBusinessApi.ItemOnSaleRequest("3", "1"));
+    verify(client)
+        .call(1, "weidian.item.onSale", "1.0", new WeidianBusinessApi.ItemOnSaleRequest("3", "2"));
+  }
+
+  @Test
+  void shouldRejectUndocumentedOnSaleOptValueAndBlankItemId() {
+    assertThatThrownBy(() -> new WeidianBusinessApi.ItemOnSaleRequest("3", "onsale"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("opt");
+    assertThatThrownBy(() -> new WeidianBusinessApi.ItemOnSaleRequest("3", "offsale"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new WeidianBusinessApi.ItemOnSaleRequest(" ", "1"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("itemid");
+  }
+
+  @Test
+  void shouldMarkFrequencyLimitRetryable_forOnSaleWrite() {
+    doThrow(new WeidianApiException(10004, "Weidian API error 10004", false))
+        .when(client)
+        .call(anyLong(), anyString(), anyString(), nullable(Object.class));
+
+    assertThatThrownBy(() -> api.itemOnSale(1, new WeidianBusinessApi.ItemOnSaleRequest("3", "1")))
+        .isInstanceOfSatisfying(
+            WeidianApiException.class,
+            error -> {
+              assertThat(error.statusCode()).isEqualTo(10004);
+              assertThat(error.retryable()).isTrue();
+            });
+  }
+
+  @Test
   void shouldReadItemForSyncWithSameMethodAndVersion() {
     when(client.call(anyLong(), anyString(), anyString(), nullable(Object.class)))
         .thenReturn(
@@ -149,7 +196,7 @@ class WeidianBusinessApiClientTest {
   }
 
   @Test
-  void shouldTolerateMissingResultOnlyForStockUpdate() {
+  void shouldTolerateMissingResultOnlyForStockUpdateAndOnSale() {
     doThrow(
             new WeidianApiException(
                 WeidianApiException.MISSING_RESULT,
@@ -164,6 +211,8 @@ class WeidianBusinessApiClientTest {
             new WeidianBusinessApi.ItemStockUpdateRequest(
                 "set", List.of(new WeidianBusinessApi.ItemStockUpdate("3", null, 1))));
     assertThat(stock.result()).isNull();
+    var onSale = api.itemOnSale(1, new WeidianBusinessApi.ItemOnSaleRequest("3", "1"));
+    assertThat(onSale.result()).isNull();
 
     assertThatThrownBy(() -> api.updateItem(1, updateRequest()))
         .isInstanceOfSatisfying(

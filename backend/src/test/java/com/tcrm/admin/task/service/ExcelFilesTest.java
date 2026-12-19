@@ -34,6 +34,19 @@ class ExcelFilesTest {
 
   private final ExcelFiles excel = new ExcelFiles();
 
+  @Test
+  void readsOnlySingleColumnItemSheets() {
+    byte[] data = workbook(List.of("商品ID"), List.of(List.of("9000000001"), List.of("9000000002")));
+    assertThat(excel.readItemIds(file("ids.xlsx", ImportTaskApi.XLSX_CONTENT_TYPE, data)))
+        .containsExactly("9000000001", "9000000002");
+    byte[] csv = "商品ID\n123\n456\n".getBytes(StandardCharsets.UTF_8);
+    assertThat(excel.readItemIds(file("ids.csv", "text/csv", csv))).containsExactly("123", "456");
+    byte[] invalid = workbook(HEADERS, List.of(List.of("1", "2", "3")));
+    assertError(
+        () -> excel.readItemIds(file("ids.xlsx", ImportTaskApi.XLSX_CONTENT_TYPE, invalid)),
+        ErrorCode.TASK_FILE_HEADER_MISMATCH);
+  }
+
   private List<List<String>> read(byte[] content, int maxRows) {
     return excel.read(content, VARIANTS, maxRows).rows();
   }

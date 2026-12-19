@@ -17,10 +17,11 @@ import {
 import CopyText from "@/components/CopyText.vue";
 import { useUserStore } from "@/stores/user";
 import { useTabsStore } from "@/stores/tabs";
-import { formatAmountWithCurrency, formatNameWithCode } from "@/utils/format";
+import { formatNameWithCode } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 import { productAbilities } from "@/utils/permission";
 import { serverFieldErrors } from "@/utils/validation";
+import { refreshFailure } from "./syncFailure";
 
 defineOptions({ name: "SourceProductPage" });
 const props = defineProps<{ productId: string; startInEdit: boolean }>();
@@ -34,45 +35,40 @@ const detail = ref<SourceProductDetail | null>(null);
 const inventory = computed(() => {
   const item = detail.value;
   if (!item) return null;
-  const skus = item.skus ?? [];
-  const categories = skus[0]?.attrValues.map(attr => attr.attrTitle) ?? [];
   return {
-    categories,
-    stock: item.stock,
     images: item.images?.length ? item.images : item.imageUrl ? [item.imageUrl] : [],
-    categoryPath: item.category,
-    variants: skus.map(sku => {
-      const options = categories.map(
-        title => sku.attrValues.find(attr => attr.attrTitle === title)?.attrValue ?? ""
-      );
-      return { ...sku, name: options.join(" / "), options };
-    })
+    categoryPath: item.category
   };
 });
-const modelType = computed(() => {
-  if (!inventory.value) return undefined;
-  return inventory.value.variants.length || inventory.value.categories?.length
-    ? "multiple"
-    : "single";
-});
-const hasVariantOptions = computed(() => {
-  const variants = inventory.value?.variants;
-  const categories = inventory.value?.categories;
-  return Boolean(
-    categories?.length &&
-    variants?.length &&
-    variants.every(row => row.options?.length === categories.length && row.options.every(Boolean))
+const modelInfoIncomplete = computed(() => {
+  const item = detail.value;
+  if (!item) return false;
+  if (item.remoteLoaded === false) return true;
+  const skus = item.skus ?? [];
+  return skus.some(
+    sku => !sku.attrValues?.some(attr => attr.attrTitle?.trim() && attr.attrValue?.trim())
   );
 });
+const modelInfoIncompleteHint = computed(
+  () => detail.value?.lastError?.trim() || t("productLinks.modelInfoIncompleteHint")
+);
 const gallery = computed(() => (ready.value ? form.images : (inventory.value?.images ?? [])));
 const incomplete = computed(() => {
   const item = detail.value;
   if (!item?.revision) return false;
-  if (!item.remoteLoaded) return true;
-  return !item.skus?.length && item.stock == null;
+  return item.remoteLoaded === false;
+});
+const syncFailure = computed(() => {
+  const item = detail.value;
+  if (item?.syncStatus !== "FAILED") return "";
+  return item.lastError?.trim() || t("productLinks.syncFailedNoReason");
 });
 const ready = computed(
-  () => detail.value?.remoteLoaded === true && detail.value.revision != null && !incomplete.value
+  () =>
+    detail.value?.remoteLoaded === true &&
+    detail.value.revision != null &&
+    !incomplete.value &&
+    !modelInfoIncomplete.value
 );
 const imageInput = ref<HTMLInputElement>();
 const uploadingImages = ref(false);
@@ -258,7 +254,12 @@ function beginEdit(): void {
 }
 
 function restoreSkuStructure() {
-  const prices = new Map(form.skus.map(sku => [sku.id, { price: sku.price, stock: sku.stock }]));
+  const prices = new Map(
+    form.skus.map(sku => [
+      sku.id,
+      { price: sku.price, stock: sku.stock, merchantCode: sku.merchantCode }
+    ])
+  );
   const single = singleSku.value;
   resetSkuDraft();
   for (const sku of form.skus) Object.assign(sku, prices.get(sku.id));
@@ -374,8 +375,14 @@ async function refreshBaseline(): Promise<void> {
   refreshing.value = true;
   try {
     if (!(await confirmPull(t))) return;
-    detail.value = await refreshSourceProduct(props.productId);
-    beginEdit();
+    const updated = await refreshSourceProduct(props.productId);
+    detail.value = updated;
+    const failure = refreshFailure(updated);
+    if (failure.failed) {
+      ElMessage.error(failure.reason || t("productLinks.incomplete"));
+    } else {
+      beginEdit();
+    }
     void loadBlocks();
   } catch (error) {
     notifyError(error);
@@ -560,14 +567,17 @@ async function save(): Promise<void> {
           ? skus.map((sku): SourceProductSkuEdit => {
               const price = sku.price.trim();
               const stock = sku.stock!;
+              const code =
+                sku.merchantCode == null ? {} : { merchantCode: sku.merchantCode.trim() };
               return savedIds.has(sku.id)
-                ? { id: sku.id, price, stock }
+                ? { id: sku.id, price, stock, ...code }
                 : {
                     attrValues: sku.attrValues.map(attr => ({
                       attrTitle: attr.attrTitle,
                       attrValue: attr.attrValue
                     })),
                     price,
+                    ...code,
                     stock
                   };
             })
@@ -623,10 +633,20 @@ onMounted(loadDetail);
             ><h2>{{ t("productLinks.basicInfo") }}</h2></template
           >
           <el-alert
-            v-if="incomplete"
+            v-if="syncFailure || incomplete"
+            :type="syncFailure ? 'error' : 'warning'"
+            :closable="false"
+            :title="syncFailure || t('productLinks.incomplete')"
+            data-test="source-product-sync-failure"
+          />
+          <el-alert
+            v-if="!editing && modelInfoIncomplete"
             type="warning"
             :closable="false"
-            :title="t('productLinks.incomplete')"
+            :title="t('productLinks.modelInfoIncomplete')"
+            :description="modelInfoIncompleteHint"
+            show-icon
+            data-test="source-product-model-incomplete"
           />
           <el-form
             v-if="editing"
@@ -721,10 +741,19 @@ onMounted(loadDetail);
           <template #header
             ><h2>{{ t("productLinks.modelPricing") }}</h2></template
           >
-          <el-form label-position="left" label-width="112px">
+          <el-alert
+            v-if="!ready"
+            type="warning"
+            :closable="false"
+            :title="t('productLinks.modelInfoIncomplete')"
+            :description="modelInfoIncompleteHint"
+            show-icon
+            data-test="source-product-model-incomplete"
+          />
+          <el-form v-if="ready" label-position="left" label-width="112px">
             <el-form-item :label="t('productLinks.modelType')">
               <el-radio-group
-                :model-value="ready ? modelMode : modelType"
+                :model-value="modelMode"
                 :disabled="!editable"
                 @update:model-value="changeModel"
               >
@@ -733,7 +762,7 @@ onMounted(loadDetail);
               </el-radio-group>
             </el-form-item>
           </el-form>
-          <h3>{{ t("productLinks.priceAndStock") }}</h3>
+          <h3 v-if="ready">{{ t("productLinks.priceAndStock") }}</h3>
           <el-alert
             v-if="ready && editing && structureChanged"
             :closable="false"
@@ -776,6 +805,21 @@ onMounted(loadDetail);
                 row.attrValues.find((attr: { attrTitle: string }) => attr.attrTitle === category)
                   ?.attrValue ?? "—"
               }}</template>
+            </el-table-column>
+            <el-table-column
+              v-if="modelMode === 'multiple'"
+              :label="t('productLinks.skuCode')"
+              min-width="170"
+            >
+              <template #default="{ row }">
+                <el-input
+                  v-model="row.merchantCode"
+                  maxlength="64"
+                  :disabled="!editable"
+                  :aria-label="t('productLinks.skuCode')"
+                  data-test="sku-code"
+                />
+              </template>
             </el-table-column>
             <el-table-column :label="t('productLinks.variantImage')" width="100">
               <template #default="{ row }">
@@ -906,53 +950,6 @@ onMounted(loadDetail);
                 :disabled="!editable"
             /></el-form-item>
           </el-form>
-          <el-table v-else-if="inventory?.variants.length" :data="inventory.variants" stripe>
-            <template v-if="hasVariantOptions">
-              <el-table-column
-                v-for="(category, index) in inventory.categories"
-                :key="index"
-                :label="category"
-                min-width="104"
-              >
-                <template #default="{ row }">{{ row.options[index] }}</template>
-              </el-table-column>
-            </template>
-            <el-table-column
-              v-else
-              prop="name"
-              :label="t('productLinks.variantName')"
-              min-width="158"
-            />
-            <el-table-column :label="t('productLinks.variantImage')" width="100">
-              <template #default="{ row }">
-                <el-image
-                  v-if="row.imageUrl"
-                  :src="row.imageUrl"
-                  :preview-src-list="[row.imageUrl]"
-                  preview-teleported
-                  fit="cover"
-                  class="variant-image"
-                />
-                <span v-else>—</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('productLinks.price')" min-width="120" align="right">
-              <template #default="{ row }">{{
-                formatAmountWithCurrency(row.price, detail?.priceCurrency)
-              }}</template>
-            </el-table-column>
-            <el-table-column :label="t('productLinks.stock')" min-width="92" align="right">
-              <template #default="{ row }">{{ row.stock ?? "—" }}</template>
-            </el-table-column>
-          </el-table>
-          <el-descriptions v-else :column="2">
-            <el-descriptions-item :label="t('productLinks.price')">{{
-              formatAmountWithCurrency(detail?.price, detail?.priceCurrency)
-            }}</el-descriptions-item>
-            <el-descriptions-item :label="t('productLinks.stock')">{{
-              inventory?.stock ?? "—"
-            }}</el-descriptions-item>
-          </el-descriptions>
         </el-card>
 
         <el-dialog

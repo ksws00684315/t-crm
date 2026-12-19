@@ -16,10 +16,12 @@ import ch.qos.logback.core.read.ListAppender;
 import com.tcrm.admin.integration.api.WeidianBusinessApi;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.AddItemSkuRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.DeleteItemSkuRequest;
+import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemOnSaleRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.ItemStockUpdateRequest;
 import com.tcrm.admin.integration.api.WeidianBusinessApi.UpdateItemRequest;
 import com.tcrm.admin.product.api.ShopAccessApi;
 import com.tcrm.admin.product.api.ShopAccessDTO;
+import com.tcrm.admin.product.api.WeidianItemSyncApi;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.DetailContent;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemAttribute;
 import com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues;
@@ -123,12 +125,13 @@ class WeidianItemSyncServiceTest {
          "deliveryTime":{"deliveryTimeType":0,"payBefore":18,"afterPayDeliveryAt":86400000},
          "tempAttr":true,
          "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
-         "skus":[{"id":"9001","attr_ids":"101","price":"99.00","stock":2,"costPrice":"10.00"}],
+         "skus":[{"id":"9001","sku_merchant_code":"000-OLD","attr_ids":"101","price":"99.00","stock":2,"costPrice":"10.00"}],
          "shopPropertyDOS":[{"propertyId":7,"propertyValues":[{"propertyValueId":70,"selected":1}]}]}
         """;
     when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
 
     RemoteItem current = service.probe(1L, "7001").orElseThrow();
+    assertThat(current.skus().getFirst().merchantCode()).isEqualTo("000-OLD");
     service.update(
         current,
         new ItemValues(
@@ -136,7 +139,7 @@ class WeidianItemSyncServiceTest {
             List.of("https://img.example/c.jpg"),
             new BigDecimal("88.00"),
             false,
-            List.of(new SkuValue(9001L, new BigDecimal("77.00"), 9))));
+            List.of(new SkuValue(9001L, new BigDecimal("77.00"), 9, "001-A"))));
 
     ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
     verify(weidian).updateItem(eq(1L), captor.capture());
@@ -178,6 +181,7 @@ class WeidianItemSyncServiceTest {
               assertThat(sku.skuId()).isEqualTo(9001L);
               assertThat(sku.price()).isEqualByComparingTo("77.00");
               assertThat(sku.stock()).isEqualTo(9);
+              assertThat(sku.merchantCode()).isEqualTo("001-A");
               assertThat(sku.attributeIds()).containsExactly(101L);
               assertThat(sku.costPrice()).isEqualByComparingTo("10.00");
             });
@@ -892,6 +896,61 @@ class WeidianItemSyncServiceTest {
   }
 
   @Test
+  void shouldRefuseATitleOnlyUpdate_whenTheReadSkusHaveNoAttrList() throws Exception {
+    String raw =
+        """
+        {"itemid":"7002","item_name":"缺属性定义","seller_id":"shop-1","price":"20.00",
+         "stock":3,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.update(
+                    current,
+                    new ItemValues(
+                        "新标题", List.of("https://img.example/a.jpg"), null, true, List.of())))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage())
+                    .isEqualTo(WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY));
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldRefuseDetailUpdate_beforeSavingDetail_whenTheReadSkusHaveNoAttrList()
+      throws Exception {
+    String raw =
+        """
+        {"itemid":"7002","item_name":"缺属性定义","seller_id":"shop-1","price":"20.00",
+         "stock":3,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "itemDeliveryDTOs":[{"deliveryId":4}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"20.00","stock":3}]}
+        """;
+    when(weidian.itemForSync(eq(1L), any())).thenReturn(parser.item(json.readTree(raw)));
+    RemoteItem current = service.probe(1L, "7002").orElseThrow();
+
+    assertThatThrownBy(
+            () ->
+                service.updateWithDetail(
+                    current,
+                    new ItemValues(
+                        "新标题", List.of("https://img.example/a.jpg"), null, true, List.of()),
+                    List.of(new DetailContent(1, null, null, "new detail", null, 1))))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error ->
+                assertThat(error.getMessage())
+                    .isEqualTo(WeidianItemSyncApi.ATTRIBUTE_READ_ANOMALY));
+    verify(weidian, never()).saveItemDetail(anyLong(), any());
+    verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
   void readsSkuImageFromSelectedAttribute() throws Exception {
     String raw =
         """
@@ -964,6 +1023,64 @@ class WeidianItemSyncServiceTest {
             error ->
                 assertThat(error.getMessage()).isEqualTo(WeidianItemSyncService.ATTR_LIST_MISSING));
     verify(weidian, never()).updateItem(anyLong(), any());
+  }
+
+  @Test
+  void shouldSendItemOnSaleWithDocumentedOptValues() throws Exception {
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+
+    service.updateOnSale(current, false);
+    service.updateOnSale(current, true);
+
+    verify(weidian).itemOnSale(1L, new ItemOnSaleRequest("7003", "2"));
+    verify(weidian).itemOnSale(1L, new ItemOnSaleRequest("7003", "1"));
+  }
+
+  @Test
+  void shouldRefuseItemOnSale_whenSellerIsNotConfirmed() throws Exception {
+    when(shops.findShop(1L)).thenReturn(new ShopAccessDTO(1L, "A", "other-shop", 1, "S1"));
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
+    RemoteItem current = service.probe(1L, "7003").orElseThrow();
+
+    assertThatThrownBy(() -> service.updateOnSale(current, true))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.WEIDIAN_API_FAILED));
+    verify(weidian, never()).itemOnSale(anyLong(), any());
+  }
+
+  @Test
+  void shouldFlagModelsIndicated_whenSkusIsMissingButAttrListOrPriceRangeIsPresent()
+      throws Exception {
+    String attrListRaw =
+        """
+        {"itemid":"7010","item_name":"缺型号列表带属性","seller_id":"shop-1","price":"0.01-1.00",
+         "stock":96,"status":"onsale","imgs":["https://img.example/a.jpg"],
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}]}
+        """;
+    String rangeRaw =
+        """
+        {"itemid":"7011","item_name":"缺型号列表带区间价","seller_id":"shop-1","price":"0.01-1.00",
+         "stock":9,"status":"onsale","imgs":["https://img.example/a.jpg"]}
+        """;
+    when(weidian.itemForSync(eq(1L), any()))
+        .thenReturn(parser.item(json.readTree(attrListRaw)))
+        .thenReturn(parser.item(json.readTree(rangeRaw)))
+        .thenReturn(parser.item(json.readTree(minimalItemJson())));
+
+    RemoteItem withAttrList = service.probe(1L, "7010").orElseThrow();
+    RemoteItem withRange = service.probe(1L, "7011").orElseThrow();
+    RemoteItem plain = service.probe(1L, "7003").orElseThrow();
+
+    assertThat(withAttrList.skus()).isNull();
+    assertThat(withAttrList.modelsIndicated()).isTrue();
+    assertThat(withAttrList.price()).isNull();
+    assertThat(withRange.skus()).isNull();
+    assertThat(withRange.modelsIndicated()).isTrue();
+    assertThat(plain.modelsIndicated()).isFalse();
   }
 
   private static String minimalItemJson() {

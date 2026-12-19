@@ -230,7 +230,7 @@ deploy/scripts/local-infra.sh psql
    7. 把 `TCRM_VERSION` 写回 `.env`，在 `deploy/releases.log`（已被 Git 忽略）追加记录，只保留最近 5 个静态版本（正在使用的和上一个版本不会被删）。
 
    任一步失败，脚本停止并打印当前状态和下一步建议，**不自动回滚数据库**。`crm-admin` 被替换后失败时，线上管理端接口不可用，按建议重新执行 `release.sh deploy <上一个版本>` 恢复。发布和回滚都不碰 PostgreSQL、Redis、Nginx 容器。
-3. `deploy/scripts/release.sh status` 随时查看：当前版本、各容器的镜像与摘要、`current` 指向、最近的发布记录。
+3. `deploy/scripts/release.sh status` 随时查看：当前版本、各容器的镜像与摘要、`current` 指向、最近的发布记录，以及源商品同步两个开关的 `.env` 值 / `crm-admin` 容器实际值（见「源商品同步开关」）。
 
 **目录布局**：`TCRM_STATIC_DIR` 下是 `releases/<版本>/admin`、`releases/<版本>/kol` 和相对软链接 `current -> releases/<版本>`。生产 Compose 挂载的是 `TCRM_STATIC_DIR` 这个**父目录**（Docker 绑定挂载在挂载时解析软链接，直接挂载 `current` 会永远停在第一个版本），Nginx 的 `root` 是 `/usr/share/nginx/sites/current/{admin,kol}`。切换时会把上一版本 `admin/assets`、`kol/assets` 里新版本没有的文件补进新版本（不覆盖同名文件），已打开页面懒加载旧 chunk 时一般不再 404；若仍异常再刷新。
 
@@ -240,6 +240,60 @@ deploy/scripts/local-infra.sh psql
 - 当前数据库已经执行了目标版本不认识的迁移时，Flyway 严格模式（第 9 项）让旧镜像**启动即失败**。脚本检测到后打印原因和下面的应急方法，管理端接口保持不可用，**脚本不会修改 `TCRM_FLYWAY_IGNORE_MIGRATION_PATTERNS`，也不改数据库**。两条出路：`release.sh deploy <较新的版本>` 立刻恢复服务；或确实要用旧镜像时，按第 9 项在 `.env` 临时加 `TCRM_FLYWAY_IGNORE_MIGRATION_PATTERNS='*:future'`，重新执行 `release.sh rollback <版本>`，事后删除该行并发布不低于库版本的镜像。
 
 **发布之后的 Compose 命令**：`crm-admin` / `crm-redirect` / `crm-static` 用 `${TCRM_VERSION}`；`crm-postgres` 用独立的 `${TCRM_POSTGRES_VERSION}`（未设置时回退到 `TCRM_VERSION`，兼容旧主机）。日常 `release.sh deploy` 只改应用版本，不拉、不改数据库镜像；只有显式 `deploy --postgres <版本>` 才写入并拉取新的 postgres 标签，且仍不自动重启数据库。要在发布之外重建某个服务，一律用 `up -d --no-deps <服务>`。需要升级 pgBackRest 或 PostgreSQL 补丁版本时：`release.sh deploy <当前应用版本> --postgres <新库版本>`，再在低峰期手动 `up -d --no-deps postgres`（数据库约中断十几秒）。
+
+### 源商品同步开关（源商品管理交付）
+
+源商品双向同步由 `crm-admin` 的两个环境变量控制（Compose 从 `deploy/.env` 传入，默认均为 `false`，见 `.env.example`）：
+
+| 变量 | 生效配置 | 生产取值 | 说明 |
+|---|---|---|---|
+| `TCRM_PRODUCT_SYNC_ENABLED` | `crm.product-sync.enabled` | 负责人批准后设为 `true` | 源商品同步工人与保留任务；关闭后不再执行待处理同步任务，任务和表数据保留 |
+| `TCRM_WEIDIAN_PUSH_ENABLED` | `crm.weidian-push.enabled` | **保持 `false`** | 微店消息订阅/推送本轮待定，本轮不开启、不验收推送 |
+| `TCRM_WEIDIAN_WRITE_ALLOWLIST` | `crm.weidian.write-allowlist` | **保持空/未设置** | 仅预览验证用白名单（空=允许全部写）；**不要**把预览白名单带到生产 |
+
+`ops-check.sh` 不检查这两个开关（开关是人工启停配置，不是故障告警项）；核对统一用 `release.sh status` 与容器环境。
+
+**开启（由负责人在生产主机执行）**：
+
+1. 确认源商品所在店铺处于启用并已完成微店授权；确认 `deploy/.env` 中 `TCRM_WEIDIAN_WRITE_ALLOWLIST` 为空或未设置。
+2. 在 `/opt/tcrm/deploy/.env` 设置（保留其它行不动）：
+   ```dotenv
+   TCRM_PRODUCT_SYNC_ENABLED=true
+   TCRM_WEIDIAN_PUSH_ENABLED=false
+   ```
+3. 只重建 `crm-admin`，不重启数据库/Redis/Nginx：
+   ```bash
+   cd /opt/tcrm
+   # Compose 文件用 deploy/.env 里的 TCRM_COMPOSE_FILE（阿里云为 deploy/docker-compose.aliyun.yml）
+   # 与 release.sh 对齐：调用方导出的 TCRM_COMPOSE_FILE 优先，否则读 .env（去掉可选引号）
+   COMPOSE_FILE="${TCRM_COMPOSE_FILE:-$(grep -E '^TCRM_COMPOSE_FILE=' deploy/.env | tail -n 1 | cut -d= -f2- | sed -e "s/^['\"]//" -e "s/['\"]$//")}"
+   docker compose -f "${COMPOSE_FILE:-deploy/docker-compose.prod.yml}" \
+     --env-file deploy/.env up -d --no-deps crm-admin
+   deploy/scripts/release.sh status
+   ```
+   `release.sh status` 会分别显示 `.env` 中的值与 `crm-admin` 容器实际环境值（也检查 `deploy/product-sync.enabled.yml` 是否仍存在）。也直接核对容器环境：
+   ```bash
+   docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
+     "$(docker compose -f "${COMPOSE_FILE:-deploy/docker-compose.prod.yml}" --env-file deploy/.env ps -q crm-admin)" \
+     | grep -E '^TCRM_(PRODUCT_SYNC_ENABLED|WEIDIAN_PUSH_ENABLED)='
+   # 期望 TCRM_PRODUCT_SYNC_ENABLED=true、TCRM_WEIDIAN_PUSH_ENABLED=false
+   ```
+4. 确认容器健康；开关是否真正驱动同步只能在下一次有同步任务时由任务/明细观察，验收按 `scripts/verify/weidian_delivery_acceptance.md` 执行。`deploy/scripts/release.sh deploy <版本>` 后续发布同样按 `.env` 传变量，不会把开关改回 false。
+
+**回滚**：在 `deploy/.env` 把 `TCRM_PRODUCT_SYNC_ENABLED=false`（`TCRM_WEIDIAN_PUSH_ENABLED` 始终 false），重复上面的 `up -d --no-deps crm-admin` 与 `release.sh status` 核对。关闭只停止工人，不删除任务、同步状态或基线；再次开启后会继续处理未结束任务。开关变更不涉及数据库回滚。
+
+**遗留覆盖文件 `deploy/product-sync.enabled.yml`（已废弃）**：`release.sh` 只使用 `TCRM_COMPOSE_FILE` 指定的单一 Compose 文件，从不加载 `product-sync.enabled.yml` 之类的额外 override。2026-12-16 在生产主机 `/opt/tcrm/deploy/` 曾临时放置的 `product-sync.enabled.yml` 在 0.1.39 发布重建容器后已不生效，容器实际值回到 `false`。清理由负责人在确认后执行：
+
+```bash
+# 只读核对文件内容与是否有 cron/systemd/脚本引用
+sed -n '1,80p' /opt/tcrm/deploy/product-sync.enabled.yml
+grep -R "product-sync.enabled.yml" /opt/tcrm/deploy /etc/cron* /etc/systemd 2>/dev/null || true
+# 确认无引用后删除（本仓库不改生产主机）
+rm -f /opt/tcrm/deploy/product-sync.enabled.yml
+deploy/scripts/release.sh status
+```
+
+`release.sh status` 若发现 `${DEPLOY_DIR}/product-sync.enabled.yml` 存在会打印废弃提醒，提醒清理；不要通过恢复该文件来开开关，统一走 `deploy/.env`。
 
 ### 公开证书的申请与续期
 
@@ -457,6 +511,18 @@ host cron 每 5 分钟运行一次，与备份脚本装在同一个 root crontab
 - 响应头（规范 06）：`X-Content-Type-Options`、`Referrer-Policy`、HSTS（一年）、`X-Frame-Options`，两个前端另加 `Content-Security-Policy`。
 - 客户端 IP：本模板用 `proxy.conf` 把转发给应用的 `X-Forwarded-For`、`CF-Connecting-IP`、`X-Real-IP` **一律重写为 `$remote_addr`**，客户端自带的转发头到不了应用（这是防伪造的实际手段）。`cloudflare-real-ip.conf` 的 `set_real_ip_from` 只决定对哪些对端采用 `CF-Connecting-IP` 来解析 `$remote_addr`，**并不限制谁可以连上 Nginx**。compose 网络固定 `172.30.0.0/24`，生产中 `crm-admin` / `crm-redirect` 的 `TCRM_TRUSTED_PROXIES` 已写死为该网段。
 - `${TCRM_DOMAIN}` 由 nginx 镜像在启动时替换（`NGINX_ENVSUBST_FILTER=^TCRM_`）。
+- **请求耗时访问日志（任务 185）**：访问日志格式为 `tcrm_timing`（在 `deploy/nginx/templates/default.conf.template` 与预览配置顶层用 `log_format ... escape=json` 定义，在模板和预览的每个 server 块内用 `access_log /dev/stdout tcrm_timing;` 启用，输出到容器 stdout；镜像默认的 combined 行不再输出，`/healthz` 等已写 `access_log off;` 的 location 保持静默）。字段：`time` 请求开始时间（ISO 8601）、`host` 主机名、`client` 客户端 IP（经 Cloudflare 时为真实 IP）、`method` 请求方法、`uri` 路径及查询串、`status` 状态码、`rt`=`$request_time` 请求总耗时（秒）、`urt`=`$upstream_response_time` 上游响应耗时（秒，多个上游时逗号分隔）、`uct`=`$upstream_connect_time` 上游建连耗时（秒）、`bytes` 响应体字节数、`upstream` 上游地址、`trace`=`$upstream_http_x_trace_id`（后端响应头 `X-Trace-Id`，与 crm-admin 日志里的 `[traceId]` 对应；静态请求为空）。在生产主机按接口查近 30 分钟耗时：
+
+  ```bash
+  # 链接管理 / 源商品列表相关接口
+  docker compose -f deploy/docker-compose.aliyun.yml --env-file deploy/.env logs --no-color --since 30m nginx \
+    | grep 'uri="/admin-api/product/products'
+  # 近 30 分钟最慢的请求（rt 单位为秒）
+  docker compose -f deploy/docker-compose.aliyun.yml --env-file deploy/.env logs --no-color --since 30m nginx \
+    | grep 'rt=' | sed 's/.*rt=\([0-9.]*\).*/\1 &/' | sort -rn | head -20
+  ```
+
+  `urt` 接近 `rt` 说明耗时在 crm-admin（用 `trace` 再查后端日志）；`rt` 明显大于 `urt` 或 `urt` 为 `-` 时，耗时在 Nginx 之外或静态文件侧。该日志格式属于 `deploy/nginx/` 配置变更，发布后不会自动生效，必须按上文「发布与回滚 → 前提与限制」手动执行 `nginx -t` 与 `nginx -s reload`。
 
 ## Cloudflare 频率限制规则（需人工在 Cloudflare 控制台配置）
 
