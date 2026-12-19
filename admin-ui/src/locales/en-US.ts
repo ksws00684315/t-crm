@@ -88,6 +88,7 @@ const enUS: MessageSchema = {
       statuses: {
         FROZEN: "Frozen",
         AVAILABLE: "Available to withdraw",
+        WITHDRAWING: "Withdrawal in progress",
         WITHDRAWN: "Withdrawn",
         CLAWBACK: "Clawback",
         PREPAID: "Prepaid"
