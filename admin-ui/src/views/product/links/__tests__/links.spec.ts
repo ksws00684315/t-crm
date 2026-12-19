@@ -19,6 +19,7 @@ import {
   listSourceProducts,
   refreshSourceProduct,
   addSourceProduct,
+  listPendingMothers,
   setSourceProductStatus,
   uploadSourceProductImage
 } from "@/api/product/source-product";
@@ -116,6 +117,7 @@ describe("Link management", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     i18n.global.locale.value = "zh-CN";
+    vi.mocked(listPendingMothers).mockResolvedValue([]);
     vi.mocked(listSourceProducts).mockResolvedValue({
       items: [product],
       page: 1,
@@ -746,6 +748,21 @@ describe("Link management", () => {
     expect(page.find('[data-test="source-product-model-incomplete"]').exists()).toBe(false);
     expect(page.get(".el-radio.is-checked").text()).toContain("多级型号");
     expect(page.get(".sku-table").text()).toContain("红");
+    page.unmount();
+  });
+
+  it("loads registered IDs locally without importing details on open", async () => {
+    vi.mocked(listShops).mockResolvedValue([
+      { id: "3", shopName: "来源店", shopCode: "A", status: 1, channel: "WEIDIAN" }
+    ]);
+    vi.mocked(listPendingMothers).mockResolvedValue([{ shopId: "3", itemId: "123456" }]);
+    const page = await openPage(["product:view", "product:edit"]);
+    expect(listPendingMothers).not.toHaveBeenCalled();
+    await page.get('[data-test="source-add"]').trigger("click");
+    await flushPromises();
+    expect(listPendingMothers).toHaveBeenCalledOnce();
+    expect(document.querySelector('[data-test="pending-mothers"]')).toBeTruthy();
+    expect(addSourceProduct).not.toHaveBeenCalled();
     page.unmount();
   });
 

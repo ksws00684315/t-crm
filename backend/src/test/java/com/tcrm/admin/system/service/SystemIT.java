@@ -211,6 +211,8 @@ class SystemIT {
             "crm_kol_register_code:NO",
             "crm_link_template:NO",
             "crm_notification:NO",
+            "crm_mother_item:NO",
+            "crm_mother_target:NO",
             "crm_order:NO",
             "crm_order_item:NO",
             "crm_order_receivable_event:NO",

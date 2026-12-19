@@ -824,6 +824,7 @@ const enUS: MessageSchema = {
     add: "Add manually",
     addShop: "Source shop",
     addItemId: "Weidian item ID",
+    pendingMothers: "Search {count} registered IDs awaiting details",
     addIdHint: "Enter 1 to 32 digits",
     addHint: "Import an existing Weidian item without changing its sale status.",
     addSubmit: "Read and add",

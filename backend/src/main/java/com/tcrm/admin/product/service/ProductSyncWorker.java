@@ -366,7 +366,7 @@ public class ProductSyncWorker implements ApplicationRunner {
     }
     List<ProductSyncTaskItemDO> details = items.listByTask(task.getId());
     ProductDO product = products.selectById(task.getProductId());
-    if (product == null) {
+    if (product == null || products.outsideRegistry(product.getId())) {
       failWholeTask(task, details, PRODUCT_MISSING);
       return;
     }
@@ -457,7 +457,9 @@ public class ProductSyncWorker implements ApplicationRunner {
     }
     try {
       KolItemDO mapping = kolItems.selectById(copy.getKolItemId());
-      if (mapping == null || mapping.getValidTo() != null) {
+      if (mapping == null
+          || mapping.getValidTo() != null
+          || (kolItems.registryEnabled() && !kolItems.verified(product.getId(), mapping.getId()))) {
         skip(copy, COPY_GONE);
         touchTask(task.getId(), Instant.now());
         return Outcome.OK;
@@ -815,6 +817,13 @@ public class ProductSyncWorker implements ApplicationRunner {
     requireWritableModels(remote);
     // A read without a model list is not "the copy has no models": reconcile nothing (task 168).
     SkuPlan plan = skuPlan(rows, remote.skus());
+    if (kolItems.registryEnabled()
+        && (!plan.additions().isEmpty()
+            || !plan.deletions().isEmpty()
+            || plan.remark() != null
+            || plan.values().size() != rows.size())) {
+      throw new IllegalStateException("子商品规格已变化，请重新核验后同步");
+    }
     ItemValues values = values(product, rows, plan.values());
     if (detailNeedsWrite(remote, detail)) {
       weidian.updateWithDetail(remote, values, detail);
