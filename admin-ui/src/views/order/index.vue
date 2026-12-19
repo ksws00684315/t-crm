@@ -571,7 +571,12 @@ onMounted(() => {
             {{ shopText((row as GroupedOrderRow).order) }}
           </span>
         </div>
-        <div v-else-if="(row as GroupedOrderRow).kind === 'footer'" class="order-products-footer">
+        <!-- The button describes itself. Keep the table's focus tooltip off the product rows. -->
+        <div
+          v-else-if="(row as GroupedOrderRow).kind === 'footer'"
+          class="order-products-footer"
+          @focusin.stop
+        >
           <el-button
             text
             type="primary"

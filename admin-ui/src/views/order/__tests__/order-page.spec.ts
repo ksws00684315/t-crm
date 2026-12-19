@@ -618,6 +618,11 @@ describe("order list page (task 40)", () => {
     ]);
     expect(productRows()[0].get("td[rowspan='3'] .order-money").text()).toContain("¥120.00");
     expect(first.attributes("aria-expanded")).toBe("false");
+    const focusIn = new FocusEvent("focusin", { bubbles: true });
+    const cellFocus = vi.fn();
+    first.element.closest("td")?.addEventListener("focusin", cellFocus);
+    first.element.dispatchEvent(focusIn);
+    expect(cellFocus).not.toHaveBeenCalled();
 
     await first.trigger("click");
     expect(first.attributes("aria-expanded")).toBe("true");
