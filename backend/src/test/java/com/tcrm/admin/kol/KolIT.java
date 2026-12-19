@@ -767,6 +767,59 @@ class KolIT {
                 .header(TOKEN, admin))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.total").value("0"));
+    String token = login("bd-filter", PASSWORD);
+    assertOwnerAndScope(token, withBd, bd1, "1");
+    List<String> edits = List.of("kol:view", "kol:edit");
+    replacePermissions(admin, bd1, "ALL", edits);
+    assertOwnerAndScope(token, withBd, bd1, "2");
+    replacePermissions(admin, bd1, "OWN", edits);
+    assertOwnerAndScope(token, withBd, bd1, "1");
+    replacePermissions(admin, bd1, "OWN", List.of("kol:view"));
+    assertOwnerAndScope(token, withBd, bd1, "1");
+    mvc.perform(
+            get("/admin-api/kol/kols")
+                .param("relationStatus", "PENDING_UPDATE")
+                .header(TOKEN, admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value("1"))
+        .andExpect(jsonPath("$.data.items[0].id").value(unbound));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM crm_kol_bd_history WHERE kol_id = ?",
+                Integer.class,
+                Long.valueOf(withBd)))
+        .isEqualTo(1);
+  }
+
+  private void replacePermissions(String admin, String id, String scope, List<String> codes)
+      throws Exception {
+    mvc.perform(
+            put("/admin-api/system/users/{id}/permissions", id)
+                .header(TOKEN, admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("dataScope", scope, "permissions", codes))))
+        .andExpect(status().isOk());
+  }
+
+  private void assertOwnerAndScope(String token, String kolId, String owner, String total)
+      throws Exception {
+    mvc.perform(get("/admin-api/kol/kols").header(TOKEN, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value(total));
+    mvc.perform(get("/admin-api/kol/kols/{id}", kolId).header(TOKEN, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.bdUserId").value(owner))
+        .andExpect(jsonPath("$.data.displayRelationStatus").value("PENDING_PROMOTION"));
+    mvc.perform(
+            get("/admin-api/kol/kols")
+                .param("relationStatus", "PENDING_PROMOTION")
+                .header(TOKEN, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value("1"))
+        .andExpect(jsonPath("$.data.items[0].id").value(kolId))
+        .andExpect(jsonPath("$.data.items[0].bdUserId").value(owner))
+        .andExpect(jsonPath("$.data.items[0].relationStatus").value("PENDING_PROMOTION"))
+        .andExpect(jsonPath("$.data.items[0].displayRelationStatus").value("PENDING_PROMOTION"));
   }
 
   @Test

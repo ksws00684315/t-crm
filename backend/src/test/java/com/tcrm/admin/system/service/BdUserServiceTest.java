@@ -16,6 +16,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.tcrm.admin.security.api.AccountDTO;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.security.api.DataScope;
+import com.tcrm.admin.security.api.PostTemplate;
 import com.tcrm.admin.security.api.Role;
 import com.tcrm.admin.shared.TenantScope;
 import com.tcrm.admin.system.api.BdUserDTO;
@@ -187,11 +188,24 @@ class BdUserServiceTest {
   }
 
   @Test
+  void bdPostKeepsExistingRelationsButDoesNotGrantAssignmentRights() {
+    var bd = member(5L, Role.STAFF, DataScope.ALL, 1, 1);
+    bd.setPostTemplate(PostTemplate.BD);
+    when(members.listMembers(3L, List.of(5L))).thenReturn(List.of(bd));
+    when(members.listBds(3L, "kol:edit", true)).thenReturn(List.of(bd));
+    var owner = service.listByIds(List.of(5L)).getFirst();
+    assertThat(owner.activeOwner()).isTrue();
+    assertThat(owner.usable()).isFalse();
+    assertThat(service.listActiveOwnerIds()).containsExactly(5L);
+    assertThat(service.listSelectable()).isEmpty();
+  }
+
+  @Test
   void shouldListUsableBdsOfThisCompany_withoutCheckingTheCallersRole() {
-    when(members.listUsableBds(3L, "kol:edit"))
+    when(members.listBds(3L, "kol:edit", false))
         .thenReturn(List.of(member(5L, Role.STAFF, DataScope.OWN, 1, 1)));
     assertThat(service.listSelectable()).hasSize(1);
     assertThat(service.listSelectable()).extracting(BdUserDTO::usable).containsExactly(true);
-    verify(members, never()).listUsableBds(anyLong(), eq("kol:view"));
+    verify(members, never()).listBds(anyLong(), eq("kol:view"), eq(false));
   }
 }

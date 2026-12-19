@@ -94,8 +94,15 @@ public class BdUserService implements BdUserApi {
   }
 
   @Override
+  public List<Long> listActiveOwnerIds() {
+    return members.listBds(tenantId(), Permission.KOL_EDIT.code(), true).stream()
+        .map(MemberRow::getUserId)
+        .toList();
+  }
+
+  @Override
   public List<BdUserDTO> listUsable() {
-    return members.listUsableBds(tenantId(), Permission.KOL_EDIT.code()).stream()
+    return members.listBds(tenantId(), Permission.KOL_EDIT.code(), false).stream()
         .map(m -> toDto(m, true))
         .toList();
   }
@@ -129,7 +136,8 @@ public class BdUserService implements BdUserApi {
         member.getRole(),
         member.getDataScope(),
         Integer.valueOf(1).equals(member.getStatus())
-            && Integer.valueOf(1).equals(member.getAccountStatus()));
+            && Integer.valueOf(1).equals(member.getAccountStatus()),
+        member.getPostTemplate());
   }
 
   private Set<Long> editorsAmong(Collection<Long> ids, long tenantId) {

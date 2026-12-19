@@ -40,6 +40,9 @@ public interface BdUserApi {
    */
   List<BdUserDTO> listByIds(Collection<Long> ids);
 
+  /** IDs for existing KOL relations, including BDs no longer eligible for new assignments. */
+  List<Long> listActiveOwnerIds();
+
   /** Returns every usable BD ordered by username. */
   List<BdUserDTO> listUsable();
 }

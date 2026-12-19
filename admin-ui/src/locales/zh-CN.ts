@@ -2510,8 +2510,9 @@ const zhCN = {
     productInfo: "商品信息",
     actualPaidAmount: "支付金额",
     includedFreight: "（含运费：{amount}）",
-    expandProducts: "展开商品",
-    collapseProducts: "收起商品",
+    totalProducts: "共 {count} 件商品",
+    expandProducts: "展开商品，共 {count} 件商品",
+    collapseProducts: "收起商品，共 {count} 件商品",
     itemImageMissing: "暂无图片",
     listStatus: {
       UNPAID: "待付款",

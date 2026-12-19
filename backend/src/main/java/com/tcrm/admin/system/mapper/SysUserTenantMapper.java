@@ -108,22 +108,25 @@ public interface SysUserTenantMapper extends BaseMapper<SysUserTenantDO> {
   List<Long> listEnabledPrepayReviewerIds(@Param("tenantId") Long tenantId);
 
   /**
-   * Usable BDs of this company ordered by username: enabled account and membership, STAFF with OWN
-   * scope, holding {@code kolEditCode} in this company.
+   * New assignments require OWN and kol:edit. For relation filters also include active BD posts,
+   * matching BdUserDTO.activeOwner().
    */
   @Select(
       MEMBER_COLUMNS
           + """
            WHERE m.tenant_id = #{tenantId} AND m.is_deleted = FALSE AND m.status = 1
-             AND u.status = 1 AND m.role = 'STAFF' AND m.data_scope = 'OWN'
-             AND EXISTS (
-               SELECT 1 FROM sys_user_permission p
-               WHERE p.user_id = m.user_id AND p.tenant_id = m.tenant_id
-                 AND p.permission_code = #{kolEditCode})
+             AND u.status = 1 AND m.role = 'STAFF'
+             AND ((#{existingOwners} AND m.post_template = 'BD')
+               OR (m.data_scope = 'OWN' AND EXISTS (
+                 SELECT 1 FROM sys_user_permission p
+                 WHERE p.user_id = m.user_id AND p.tenant_id = m.tenant_id
+                   AND p.permission_code = #{kolEditCode})))
            ORDER BY u.username, m.user_id
           """)
-  List<MemberRow> listUsableBds(
-      @Param("tenantId") Long tenantId, @Param("kolEditCode") String kolEditCode);
+  List<MemberRow> listBds(
+      @Param("tenantId") Long tenantId,
+      @Param("kolEditCode") String kolEditCode,
+      @Param("existingOwners") boolean existingOwners);
 
   /**
    * Locks this account's live membership of this company until the surrounding transaction ends;
