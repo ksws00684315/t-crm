@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
+import { ElMessage, ElMessageBox, type FormInstance } from "element-plus";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { listKols } from "@/api/kol/kol";
@@ -48,12 +48,6 @@ const isResplit = computed(() => preview.value?.attributionStatus === "SPLIT");
 const unassignedCount = computed(
   () => (preview.value?.lines ?? []).filter(line => !assignments[line.id]).length
 );
-const rules = computed<FormRules>(() => ({
-  reason: [
-    { required: true, whitespace: true, message: t("order.split.reasonRequired"), trigger: "blur" }
-  ]
-}));
-
 watch(
   () => props.modelValue,
   open => {
@@ -345,13 +339,7 @@ async function save() {
           </DataTable>
         </template>
 
-        <el-form
-          ref="formRef"
-          class="split-reason-form"
-          :model="{ reason }"
-          :rules="rules"
-          label-position="top"
-        >
+        <el-form ref="formRef" class="split-reason-form" :model="{ reason }" label-position="top">
           <el-form-item :label="t('order.split.reason')" prop="reason">
             <el-input
               v-model="reason"

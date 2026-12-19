@@ -312,8 +312,7 @@ class OrderControllerTest {
     for (String body :
         List.of(
             "{\"reason\":\"valid\",\"items\":[{\"orderItemId\":20,\"kolId\":100,\"nonKol\":true}]}",
-            "{\"reason\":\"valid\",\"items\":[{\"orderItemId\":20}]}",
-            "{\"reason\":\" \",\"items\":[{\"orderItemId\":20,\"nonKol\":true}]}")) {
+            "{\"reason\":\"valid\",\"items\":[{\"orderItemId\":20}]}")) {
       mvc.perform(
               post("/admin-api/order/orders/10/split")
                   .header(AdminMvcSupport.TOKEN_HEADER, admin())
@@ -322,6 +321,17 @@ class OrderControllerTest {
           .andExpect(status().isBadRequest());
     }
     verifyNoInteractions(splits);
+  }
+
+  @Test
+  void shouldAcceptSplitWithoutReason() throws Exception {
+    mvc.perform(
+            post("/admin-api/order/orders/10/split")
+                .header(AdminMvcSupport.TOKEN_HEADER, admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"items\":[{\"orderItemId\":20,\"nonKol\":true}]}"))
+        .andExpect(status().isOk());
+    verify(splits).split(10L, List.of(new OrderSplitTarget(20L, null, true)), null);
   }
 
   @ParameterizedTest

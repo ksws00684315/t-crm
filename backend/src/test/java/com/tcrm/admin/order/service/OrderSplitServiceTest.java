@@ -123,10 +123,6 @@ class OrderSplitServiceTest {
         .isInstanceOf(BusinessException.class)
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.COMMON_VALIDATION_FAILED);
-    assertThatThrownBy(() -> service.split(10L, List.of(target(20L, 100L)), " "))
-        .isInstanceOf(BusinessException.class)
-        .extracting(e -> ((BusinessException) e).getErrorCode())
-        .isEqualTo(ErrorCode.COMMON_VALIDATION_FAILED);
   }
 
   @Test
@@ -141,9 +137,7 @@ class OrderSplitServiceTest {
     assertThatThrownBy(
             () ->
                 service.split(
-                    10L,
-                    List.of(target(20L, 100L), new OrderSplitTarget(21L, null, true)),
-                    "reason"))
+                    10L, List.of(target(20L, 100L), new OrderSplitTarget(21L, null, true)), null))
         .isInstanceOf(BusinessException.class)
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.ORDER_SPLIT_ALLOCATION_FAILED);
@@ -224,8 +218,7 @@ class OrderSplitServiceTest {
     when(family.displayOrderNo(parent)).thenReturn("WD-1");
 
     TestTransactions.template()
-        .executeWithoutResult(
-            tx -> service.split(10L, List.of(target(20L, 100L)), "single creator"));
+        .executeWithoutResult(tx -> service.split(10L, List.of(target(20L, 100L)), "   "));
 
     assertThat(parent.getAttributionStatus()).isEqualTo("ATTRIBUTED");
     assertThat(parent.getKolId()).isEqualTo(100L);
@@ -234,6 +227,7 @@ class OrderSplitServiceTest {
     assertThat(line.getKolId()).isEqualTo(100L);
     assertThat(line.getKolItemId()).isEqualTo(999L);
     assertThat(line.getOrderId()).isEqualTo(10L);
+    assertThat(line.getManualReason()).isNull();
     verify(commissionSync).sync(parent, List.of(line));
     verify(events).publishEvent(new OrderStatsDateChangedEvent(1L, 10L, null));
   }
