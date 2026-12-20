@@ -425,13 +425,22 @@ class PayoutAccountIT {
     List<String> kolAudit =
         jdbc.queryForList(
             "SELECT action || '|' || request_params FROM sys_oper_log"
-                + " WHERE module = 'PayoutAccount' AND username = 'alice@example.com'"
+                + " WHERE module = 'PayoutAccount' AND username = ? AND tenant_id = ?"
                 + " ORDER BY oper_time, id",
-            String.class);
+            String.class,
+            "KOL#" + kol.id(),
+            tenantOf(kol.id()));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sys_oper_log WHERE module = 'PayoutAccount' AND username = ?",
+                Long.class,
+                "alice@example.com"))
+        .isZero();
     assertThat(kolAudit.stream().map(a -> a.substring(0, a.indexOf('|'))))
         .contains("Create", "Edit", "Set default", "Disable");
     for (String row : kolAudit) {
-      assertThat(row).doesNotContain("alice.pay@example.com").doesNotContain("TQ5xnPW9tZ3kA7qL9aZ");
+      assertThat(row)
+          .doesNotContain("alice@example.com", "alice.pay@example.com", "TQ5xnPW9tZ3kA7qL9aZ");
     }
   }
 
