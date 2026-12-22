@@ -11,6 +11,7 @@ import {
   Wallet
 } from "@element-plus/icons-vue";
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { listOrders } from "@/api/order/order";
 import { RouterLink } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
@@ -91,12 +92,24 @@ function resetRanks() {
   }
 }
 
+const abnormalCount = ref(0);
+async function refreshAbnormal(id: number) {
+  if (!user.can("order:view")) return;
+  try {
+    const page = await listOrders({ page: 1, size: 1, abnormal: true });
+    if (id === request) abnormalCount.value = Number(page.total);
+  } catch {
+    // Preserve the last count on transient failures without blocking the workbench.
+  }
+}
+
 async function load() {
   if (loading.value || !user.user || user.isPlatformAdmin) return;
   const id = ++request;
   loading.value = true;
   failed.value = false;
   try {
+    void refreshAbnormal(id);
     const result = await getWorkbench();
     if (id === request) {
       data.value = result;
@@ -118,6 +131,7 @@ watch(
   () => user.user,
   () => {
     request++;
+    abnormalCount.value = 0;
     data.value = undefined;
     resetRanks();
     loading.value = false;
@@ -412,6 +426,19 @@ const hasContent = computed(
           }}</el-button>
         </div>
       </header>
+      <el-alert
+        v-if="abnormalCount > 0 && user.can('order:view')"
+        data-test="abnormal-alert"
+        type="warning"
+        show-icon
+        :closable="false"
+      >
+        <template #title>
+          <RouterLink :to="{ name: 'OrderQuery', query: { abnormal: 'true' } }">{{
+            t("workbench.abnormalAlert", { count: abnormalCount })
+          }}</RouterLink>
+        </template>
+      </el-alert>
 
       <el-alert v-if="failed" :title="label('loadFailed')" type="error" :closable="false" />
       <el-skeleton v-if="loading && !data" :rows="4" animated />

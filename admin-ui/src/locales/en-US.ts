@@ -7,6 +7,7 @@ const enUS: MessageSchema = {
   prepay,
   finance,
   workbench: {
+    abnormalAlert: "{count} abnormal orders · Review orders",
     timezone: "China Standard Time",
     updated: "Updated {time}",
     refresh: "Refresh",
@@ -785,6 +786,13 @@ const enUS: MessageSchema = {
     ownShort: "Own only"
   },
   productLinks: {
+    templateDownload: "Download product ID template",
+    batchOn: "Publish selected",
+    batchOff: "Unpublish selected",
+    batchConfirm:
+      "{action} ({count} products)? Skip {skip} already in the target state. This syncs to the Weidian originals and their active linked copies.",
+    batchResult: "{action} · {ok} submitted, {failed} failed, {left} not submitted.",
+    failedIds: " Failed product IDs {ids}",
     product: "Source product",
     productName: "Product name",
     catalogueItemId: "Product ID",

@@ -821,6 +821,9 @@ describe("Link management", () => {
     await flushPromises();
     document.querySelector<HTMLInputElement>('[data-test="batch-mode"] input')!.click();
     await flushPromises();
+    expect(document.querySelector('[data-test="download-ids"]')?.getAttribute("href")).toBe(
+      "/product-ids.xlsx"
+    );
     const file = document.querySelector<HTMLInputElement>('[data-test="batch-file"]')!;
     Object.defineProperty(file, "files", { value: [new File([""], "items.xlsx")] });
     file.dispatchEvent(new Event("change"));
@@ -860,6 +863,31 @@ describe("Link management", () => {
     expect(listSourceProducts).toHaveBeenLastCalledWith(
       expect.objectContaining({ itemId: "123456" })
     );
+    page.unmount();
+  });
+
+  it("submits only selected products needing a status change after confirmation", async () => {
+    vi.mocked(listSourceProducts).mockResolvedValue({
+      items: [product, { ...product, id: "32", status: 0 }],
+      total: "2",
+      page: 1,
+      size: 20
+    });
+    const confirm = vi
+      .spyOn(ElMessageBox, "confirm")
+      .mockRejectedValueOnce("cancel")
+      .mockResolvedValue("confirm" as never);
+    const page = await openPage(["product:view", "product:status"]);
+    page.get<HTMLInputElement>('thead input[type="checkbox"]').element.click();
+    await flushPromises();
+    const off = page.get('[data-test="batch-status-0"]');
+    await off.trigger("click");
+    await flushPromises();
+    expect(setSourceProductStatus).not.toHaveBeenCalled();
+    await off.trigger("click");
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(setSourceProductStatus).toHaveBeenCalledExactlyOnceWith("31", 0);
     page.unmount();
   });
 

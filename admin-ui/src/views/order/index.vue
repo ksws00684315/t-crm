@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ElMessage } from "element-plus";
 import { ArrowDown, ArrowUp, Picture } from "@element-plus/icons-vue";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { listOrders, listSyncStates, type OrderQuery } from "@/api/order/order";
@@ -441,8 +441,27 @@ function rowActions(order: OrderVO): RowAction[] {
   return actions;
 }
 
+const fromAlert = computed(
+  () =>
+    router.currentRoute?.value?.name === "OrderQuery" &&
+    router.currentRoute.value.query.abnormal === "true"
+);
+watch(
+  fromAlert,
+  active => {
+    if (active) {
+      query.orderNo = "";
+      query.shopId = undefined;
+      query.kolKeyword = "";
+      query.orderTimeRange = null;
+      query.status = "ABNORMAL";
+      search();
+    }
+  },
+  { immediate: true }
+);
 onMounted(() => {
-  void load();
+  if (!fromAlert.value) void load();
   void loadShops();
 });
 </script>
