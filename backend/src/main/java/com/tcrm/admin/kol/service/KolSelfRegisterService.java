@@ -79,7 +79,7 @@ public class KolSelfRegisterService {
     KolDO kol = TenantScope.callCompany(link.tenantId(), () -> insert(link, request, address));
     audit.recordKolOperation(
         link.tenantId(),
-        address,
+        kol.getId(),
         "KolRegister",
         "Self register",
         "/kol-api/register",

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pollingValue } from "@/utils/polling";
 import {
   computed,
   defineAsyncComponent,
@@ -913,9 +914,18 @@ function start(): void {
   applyShopShortcut();
   void load();
   if (!options.value) void loadOptions();
-  timer = setInterval(() => {
-    if (!document.hidden && !loading.value) void load();
-  }, 300_000);
+  restartAnalyticsTimer();
+}
+watch(() => pollingValue("poll.analytics-seconds"), restartAnalyticsTimer);
+function restartAnalyticsTimer() {
+  clearInterval(timer);
+  if (!active) return;
+  timer = setInterval(
+    () => {
+      if (!document.hidden && !loading.value) void load();
+    },
+    pollingValue("poll.analytics-seconds") * 1000
+  );
 }
 function stop(): void {
   active = false;

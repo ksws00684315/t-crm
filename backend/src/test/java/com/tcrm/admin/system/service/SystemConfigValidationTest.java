@@ -12,8 +12,8 @@ class SystemConfigValidationTest {
   @Test
   void shouldRegisterEveryTask34Setting_andKeepInvitationMaximumAt72Hours() {
     // 33 task-34 settings, the two task-76 settlement pull settings, the task-138 convert limit and
-    // the task-140 daily copy limit.
-    assertThat(SystemConfigDefinition.values()).hasSize(37);
+    // the task-140 daily copy limit, seven polling and four order sync settings.
+    assertThat(SystemConfigDefinition.values()).hasSize(48);
     assertThat(SystemConfigDefinition.find("link.short-url.allowed-hosts"))
         .isEqualTo(SystemConfigDefinition.SHORT_URL_ALLOWED_HOSTS);
     assertThat(SystemConfigDefinition.find("commission.minimum-withdrawal-cny"))
@@ -30,7 +30,26 @@ class SystemConfigValidationTest {
             java.util.Arrays.stream(SystemConfigDefinition.values())
                 .map(SystemConfigDefinition::key)
                 .collect(Collectors.toSet()))
-        .hasSize(37);
+        .hasSize(48);
+  }
+
+  @Test
+  void pollingAndOrderSettingsAreBounded() {
+    var fields =
+        SystemConfigDefinition.list().stream()
+            .filter(
+                d ->
+                    d.key().startsWith("poll.")
+                        || (d.key().startsWith("order.") && !d.key().contains("retention")))
+            .toList();
+    assertThat(fields).hasSize(11);
+    for (var field : fields) {
+      SystemConfigService.validate(field, field.fallback());
+      assertThatThrownBy(() -> SystemConfigService.validate(field, String.valueOf(field.min() - 1)))
+          .isInstanceOf(BusinessException.class);
+      assertThatThrownBy(() -> SystemConfigService.validate(field, String.valueOf(field.max() + 1)))
+          .isInstanceOf(BusinessException.class);
+    }
   }
 
   @Test

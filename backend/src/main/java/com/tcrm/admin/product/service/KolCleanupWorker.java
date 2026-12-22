@@ -78,7 +78,7 @@ public class KolCleanupWorker implements ApplicationRunner {
   }
 
   public void submit(long kolId) {
-    executor.execute(() -> processKol(kolId));
+    executor.execute(com.tcrm.admin.shared.TraceTask.capture(() -> processKol(kolId)));
   }
 
   @Override

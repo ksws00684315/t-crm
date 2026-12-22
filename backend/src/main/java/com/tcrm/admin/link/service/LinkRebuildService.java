@@ -68,7 +68,7 @@ public class LinkRebuildService {
       return false;
     }
     try {
-      executor.execute(this::runLocked);
+      executor.execute(com.tcrm.admin.shared.TraceTask.capture(this::runLocked));
     } catch (RuntimeException e) {
       running.set(false);
       throw e;

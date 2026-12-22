@@ -7,6 +7,7 @@ import com.tcrm.admin.security.api.AccountDTO;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TenantScope;
+import com.tcrm.admin.shared.api.SystemConfigApi;
 import com.tcrm.admin.system.api.ExternalAuditApi;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -19,13 +20,13 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Company settlement config (task 62, requirement 11.03, ADR-032 §4): append-only versions of the
  * settlement currency, minimum withdrawal amount and per-channel freeze rules. Version 0 means "no
- * version saved yet" and the defaults apply (CNY, 200.00 minimum, Weidian SETTLE_TIME 7 days).
+ * version saved yet" and the defaults apply (CNY, platform minimum, Weidian SETTLE_TIME 7 days).
  */
 @Service
 public class CommissionRuleConfigService {
   private static final org.slf4j.Logger LOG =
       org.slf4j.LoggerFactory.getLogger(CommissionRuleConfigService.class);
-  static final BigDecimal DEFAULT_MINIMUM = new BigDecimal("200.00");
+  private final SystemConfigApi settings;
   static final int DEFAULT_DAYS = 7;
   static final int MIN_VERSION_WHEN_EMPTY = 0;
 
@@ -34,12 +35,17 @@ public class CommissionRuleConfigService {
   private final Clock clock;
 
   @Autowired
-  public CommissionRuleConfigService(CommissionRuleVersionMapper versions, ExternalAuditApi audit) {
-    this(versions, audit, Clock.systemUTC());
+  public CommissionRuleConfigService(
+      CommissionRuleVersionMapper versions, ExternalAuditApi audit, SystemConfigApi settings) {
+    this(versions, audit, Clock.systemUTC(), settings);
   }
 
   CommissionRuleConfigService(
-      CommissionRuleVersionMapper versions, ExternalAuditApi audit, Clock clock) {
+      CommissionRuleVersionMapper versions,
+      ExternalAuditApi audit,
+      Clock clock,
+      SystemConfigApi settings) {
+    this.settings = settings;
     this.versions = versions;
     this.audit = audit;
     this.clock = clock;
@@ -116,9 +122,13 @@ public class CommissionRuleConfigService {
         });
   }
 
-  private static CurrentConfig defaults() {
+  private CurrentConfig defaults() {
     return new CurrentConfig(
-        MIN_VERSION_WHEN_EMPTY, DEFAULT_MINIMUM, "SETTLE_TIME", DEFAULT_DAYS, null);
+        MIN_VERSION_WHEN_EMPTY,
+        BigDecimal.valueOf(settings.getInt("commission.minimum-withdrawal-cny")).setScale(2),
+        "SETTLE_TIME",
+        DEFAULT_DAYS,
+        null);
   }
 
   static ChannelRule parseChannel(String channelRules) {
@@ -144,7 +154,7 @@ public class CommissionRuleConfigService {
       }
     } catch (RuntimeException e) {
       // Keep defaults for unreadable rules; the JSONB CHECK keeps rows objects at least.
-      LOG.warn("unreadable channel rules {}: {}", channelRules, e.getMessage());
+      LOG.warn("Unreadable channel rules: {}", e.getClass().getSimpleName());
     }
     return new ChannelRule(basis, days);
   }

@@ -28,7 +28,7 @@ public class AuditSanitizer {
     if (node.isObject()) {
       ObjectNode obj = (ObjectNode) node;
       for (String key : java.util.List.copyOf(obj.propertyNames())) {
-        String lower = key.toLowerCase(Locale.ROOT);
+        String lower = key.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
         if (lower.contains("password")
             || lower.contains("token")
             || lower.contains("secret")
@@ -37,8 +37,28 @@ public class AuditSanitizer {
             // The creator library keeps the creator's WhatsApp/telephone in "contact": personal
             // data, so it must not reach the operation log either (standard 06 §4, task 143); its
             // follow-up remark (task 146) is free text about the creator and is kept out as well.
-            || lower.equals("contact")
-            || lower.equals("followupremark")) {
+            || lower.contains("email")
+            || lower.contains("phone")
+            || lower.contains("whatsapp")
+            || lower.contains("discord")
+            || lower.contains("address")
+            || lower.contains("contact")
+            || lower.contains("remark")
+            || lower.contains("captcha")
+            || lower.contains("url")
+            || lower.contains("invitecode")
+            || lower.contains("socialaccounts")
+            || lower.contains("accountnumber")
+            || lower.contains("bankcard")
+            || lower.contains("privatekey")
+            || lower.contains("qrcode")
+            || lower.equals("code")
+            || lower.equals("state")
+            || lower.equals("mobile")
+            || lower.equals("note")
+            || lower.equals("realname")
+            || lower.equals("name")
+            || lower.equals("nickname")) {
           obj.put(key, "[REDACTED]");
         } else {
           redact(obj.get(key));

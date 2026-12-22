@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { listOperLogs, type OperLogQuery, type OperLogVO } from "@/api/system/oper-log";
+import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch, { type SearchChip } from "@/components/ListSearch.vue";
 import { formatInstant } from "@/utils/format";
@@ -110,6 +111,8 @@ const columns = computed<DataColumn[]>(() => [
   },
   { key: "result", label: t("audit.result"), width: 90 },
   { key: "path", align: "left" as const, label: t("audit.uri"), minWidth: 200, tooltip: true },
+  { key: "traceId", align: "left" as const, label: t("audit.traceId"), minWidth: 245 },
+  { key: "costMs", label: t("audit.costMs"), width: 120 },
   { key: "ip", align: "left" as const, label: t("audit.ip"), width: 140 }
 ]);
 
@@ -280,6 +283,12 @@ onMounted(() => {
       @retry="load"
       @clear-filters="reset"
     >
+      <template #cell-traceId="{ row }"
+        ><CopyText v-if="asLog(row).traceId" :value="asLog(row).traceId" /><span v-else
+          >—</span
+        ></template
+      >
+      <template #cell-costMs="{ row }">{{ asLog(row).costMs ?? "—" }}</template>
       <template #cell-time="{ row }">{{ formatInstant(asLog(row).operTime) }}</template>
       <template #cell-operator="{ row }">{{ asLog(row).operatorName ?? "-" }}</template>
       <template #cell-summary="{ row }">{{ formatSummary(asLog(row)) }}</template>

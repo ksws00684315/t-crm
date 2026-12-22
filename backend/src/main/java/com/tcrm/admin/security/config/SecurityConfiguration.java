@@ -125,6 +125,7 @@ public class SecurityConfiguration implements WebMvcConfigurer {
             "/admin-api/auth/login",
             "/admin-api/auth/captchas",
             "/admin-api/public/site-config",
+            "/admin-api/public/client-errors",
             "/admin-api/integration/weidian/oauth/callback",
             "/admin-api/integration/weidian/push",
             "/admin-api/external/**");
@@ -166,6 +167,7 @@ public class SecurityConfiguration implements WebMvcConfigurer {
             "/admin-api/auth/login",
             "/admin-api/auth/captchas",
             "/admin-api/public/site-config",
+            "/admin-api/public/client-errors",
             "/admin-api/integration/weidian/oauth/callback",
             "/admin-api/integration/weidian/push",
             "/admin-api/external/**");

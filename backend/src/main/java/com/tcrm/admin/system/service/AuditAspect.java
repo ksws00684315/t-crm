@@ -50,7 +50,7 @@ public class AuditAspect {
   @Around("@annotation(annotation)")
   public Object audit(ProceedingJoinPoint point, AuditLog annotation) throws Throwable {
     long start = System.nanoTime();
-    SysOperLogDO event = new SysOperLogDO();
+    SysOperLogDO event = SysOperLogDO.forRequest();
     event.setModule(annotation.module());
     event.setAction(annotation.action());
     event.setOperTime(Instant.now());
@@ -59,9 +59,7 @@ public class AuditAspect {
     event.setMethod(request.getMethod());
     event.setRequestUri(AuditSanitizer.truncate(request.getRequestURI(), 512));
     event.setIp(AuditSanitizer.truncate(clientIps.resolve(request), 45));
-    event.setRequestParams(
-        sanitizer.sanitize(
-            Map.of("arguments", loggableArguments(point), "query", request.getParameterMap())));
+    event.setRequestParams(sanitizer.sanitize(Map.of("arguments", loggableArguments(point))));
     captureActor(event);
     for (Object arg : point.getArgs()) {
       if (arg instanceof LoginSubject login) {
@@ -76,8 +74,8 @@ public class AuditAspect {
     } catch (Throwable e) {
       event.setResult("FAILURE");
       event.setErrorMsg(
-          e instanceof BusinessException
-              ? AuditSanitizer.truncate(e.getMessage(), 1000)
+          e instanceof BusinessException failure
+              ? failure.getErrorCode().message()
               : e.getClass().getSimpleName());
       throw e;
     } finally {
@@ -86,7 +84,7 @@ public class AuditAspect {
       try {
         writer.write(event);
       } catch (RuntimeException e) {
-        LOG.error("Audit submission failed", e);
+        LOG.error("Audit submission failed type={}", e.getClass().getSimpleName());
       }
     }
   }
@@ -101,7 +99,8 @@ public class AuditAspect {
             arg ->
                 !(arg instanceof ServletRequest)
                     && !(arg instanceof ServletResponse)
-                    && !(arg instanceof MultipartFile))
+                    && !(arg instanceof MultipartFile)
+                    && !(arg instanceof String))
         .toArray();
   }
 

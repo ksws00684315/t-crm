@@ -33,8 +33,20 @@ class OrderSyncCoordinatorTest {
   private final ShopAccessApi shops = mock(ShopAccessApi.class);
   private final WeidianAuthorizationApi auth = mock(WeidianAuthorizationApi.class);
   private final CurrentUserContext current = mock(CurrentUserContext.class);
+  private final com.tcrm.admin.shared.api.SystemConfigApi settings =
+      mock(com.tcrm.admin.shared.api.SystemConfigApi.class);
+
+  @Test
+  void refreshesIntervalOnEachTick() {
+    when(settings.getInt("order.sync-interval-minutes")).thenReturn(5, 2);
+    service.tick(11);
+    verify(tenants, never()).enabledTenantIds();
+    service.tick(12);
+    verify(tenants).enabledTenantIds();
+  }
+
   private final OrderSyncCoordinator service =
-      new OrderSyncCoordinator(sync, locks, tenants, shops, auth, current);
+      new OrderSyncCoordinator(sync, locks, tenants, shops, auth, current, settings);
 
   @AfterEach
   void close() {

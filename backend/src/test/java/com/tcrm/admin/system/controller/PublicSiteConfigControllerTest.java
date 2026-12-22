@@ -25,9 +25,13 @@ class PublicSiteConfigControllerTest {
   @Test
   void shouldExposeSiteNameToKolPortal() {
     when(configs.getValue("site.name")).thenReturn("Creator CRM");
+    when(configs.getInt("poll.site-seconds")).thenReturn(90);
 
     var response = controller.kol();
 
     assertThat(response.data().siteName()).isEqualTo("Creator CRM");
+    assertThat(response.data().polling())
+        .containsOnlyKeys("poll.site-seconds")
+        .containsEntry("poll.site-seconds", 90);
   }
 }

@@ -43,7 +43,7 @@ public class TaskQueue {
   /** Queues the work; throws TASK_QUEUE_FULL (429) when all threads are busy and the queue full. */
   public void submit(Runnable work) {
     try {
-      executor.execute(work);
+      executor.execute(com.tcrm.admin.shared.TraceTask.capture(work));
     } catch (RejectedExecutionException e) {
       throw new BusinessException(ErrorCode.TASK_QUEUE_FULL);
     }

@@ -237,7 +237,24 @@ class OrderSyncNotificationTest {
     return retry;
   }
 
+  @Test
+  void customBatchAndFirstFailureNotificationAreApplied() {
+    var settings = mock(com.tcrm.admin.shared.api.SystemConfigApi.class);
+    when(settings.getInt("order.sync-overlap-minutes")).thenReturn(15);
+    when(settings.getInt("order.retry-batch")).thenReturn(22);
+    when(settings.getInt("order.retry-notify-at")).thenReturn(1);
+    Harness h = harness(settings);
+    stubOneFailingOrder(h);
+    TenantScope.runCompany(7L, () -> assertThat(h.sync.synchronize(3L)).isTrue());
+    verify(h.retries).listPending(3L, 22);
+    verify(h.events).publishEvent(new OrderSyncFailedEvent(7L, 3L, "Shop A"));
+  }
+
   private static Harness harness() {
+    return harness(null);
+  }
+
+  private static Harness harness(com.tcrm.admin.shared.api.SystemConfigApi settings) {
     var api = mock(WeidianBusinessApi.class);
     var states = mock(OrderSyncStateMapper.class);
     var shops = mock(ShopAccessApi.class);
@@ -259,7 +276,8 @@ class OrderSyncNotificationTest {
             events,
             TestTransactions.template(),
             failures,
-            retries);
+            retries,
+            settings);
     return new Harness(api, states, events, failures, retries, state, sync);
   }
 

@@ -2029,8 +2029,7 @@ public class WithdrawalService {
   }
 
   private BigDecimal minimum() {
-    // The settlement config version wins once saved; the sys-config fallback keeps the original
-    // default (200) before task 62's rule versions exist (ADR-032 §4).
+    // current() resolves the platform minimum for version zero and any saved company override.
     BigDecimal saved = ruleConfig.current().minimumCny();
     return saved == null
         ? BigDecimal.valueOf(configs.getInt(MINIMUM_KEY)).setScale(2, RoundingMode.UNNECESSARY)

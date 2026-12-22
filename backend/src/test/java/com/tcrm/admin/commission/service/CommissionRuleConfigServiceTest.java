@@ -32,11 +32,25 @@ class CommissionRuleConfigServiceTest {
   private final CommissionRuleVersionMapper versions = mock(CommissionRuleVersionMapper.class);
   private final ExternalAuditApi audit = mock(ExternalAuditApi.class);
   private final AccountDTO superAdmin = superAdmin();
+  private final com.tcrm.admin.shared.api.SystemConfigApi platform =
+      mock(com.tcrm.admin.shared.api.SystemConfigApi.class);
   private final CommissionRuleConfigService service =
-      new CommissionRuleConfigService(versions, audit, Clock.fixed(NOW, ZoneOffset.UTC));
+      new CommissionRuleConfigService(versions, audit, Clock.fixed(NOW, ZoneOffset.UTC), platform);
+
+  @Test
+  void platformMinimumIsLiveUntilCompanySavesItsOwnVersion() {
+    var settings = mock(com.tcrm.admin.shared.api.SystemConfigApi.class);
+    when(settings.getInt("commission.minimum-withdrawal-cny")).thenReturn(300, 0);
+    var configured = new CommissionRuleConfigService(versions, audit, settings);
+    assertThat(configured.current().minimumCny()).isEqualByComparingTo("300.00");
+    assertThat(configured.current().minimumCny()).isZero();
+    when(versions.findLatest()).thenReturn(version(1, "150.00", "{}"));
+    assertThat(configured.current().minimumCny()).isEqualByComparingTo("150.00");
+  }
 
   @BeforeEach
   void prepare() {
+    when(platform.getInt("commission.minimum-withdrawal-cny")).thenReturn(200);
     when(versions.insert(any(CommissionRuleVersionDO.class))).thenReturn(1);
   }
 

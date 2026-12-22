@@ -131,7 +131,7 @@ public class CopyJobWorker implements ApplicationRunner {
   }
 
   public void submit(long jobId) {
-    executor.execute(() -> processJob(jobId));
+    executor.execute(com.tcrm.admin.shared.TraceTask.capture(() -> processJob(jobId)));
   }
 
   @Override

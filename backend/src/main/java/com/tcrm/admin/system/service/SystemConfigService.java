@@ -137,7 +137,7 @@ public class SystemConfigService implements SystemConfigApi {
           }
         });
     refreshAfterCommit(key, normalizedValue);
-    writeAudit(definition, oldValue, normalizedValue);
+    writeAudit(definition, oldValue, normalizedValue, "PUT");
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -155,7 +155,7 @@ public class SystemConfigService implements SystemConfigApi {
             configs.delete(
                 new LambdaQueryWrapper<SysConfigDO>().eq(SysConfigDO::getConfigKey, key)));
     refreshAfterCommit(key, value);
-    writeAudit(definition, oldValue, value);
+    writeAudit(definition, oldValue, value, "DELETE");
   }
 
   private void refreshAfterCommit(String key, String value) {
@@ -173,20 +173,25 @@ public class SystemConfigService implements SystemConfigApi {
     afterCommit(refresh);
   }
 
-  private void writeAudit(SystemConfigDefinition definition, String oldValue, String newValue) {
-    SysOperLogDO event = new SysOperLogDO();
+  private void writeAudit(
+      SystemConfigDefinition definition, String oldValue, String newValue, String method) {
+    SysOperLogDO event = SysOperLogDO.forRequest();
     event.setUserId(current.id());
     event.setUsername(current.user().username());
     event.setModule("Platform");
     event.setAction("更新系统配置 " + definition.key());
-    event.setMethod("PUT");
+    event.setMethod(method);
     event.setRequestUri("/admin-api/platform/system-configs/" + definition.key());
+    if (definition == SystemConfigDefinition.MAIL_FROM) {
+      oldValue = "[REDACTED]";
+      newValue = "[REDACTED]";
+    }
     event.setRequestParams(
         "{\"summary\":\""
             + jsonEscape("系统配置 " + definition.key() + "：" + oldValue + " → " + newValue)
             + "\"}");
     event.setResult("SUCCESS");
-    event.setCostMs(0L);
+    event.setCostMs(com.tcrm.admin.shared.RequestTraceFilter.elapsedMillis());
     event.setOperTime(Instant.now());
     event.setTenantId(null);
     afterCommit(() -> audit.write(event));

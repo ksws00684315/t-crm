@@ -1,3 +1,4 @@
+import { reportClientError } from "../client-errors";
 import axios, { type AxiosAdapter, type AxiosInstance, type AxiosRequestConfig } from "axios";
 import type { Envelope, FieldErrorVO } from "@/api/types";
 import { ApiError, NETWORK_ERROR } from "./error";
@@ -82,18 +83,18 @@ function fieldNames(data: unknown): string[] {
     .filter((field): field is string => typeof field === "string" && field.length > 0);
 }
 
-function toApiError(status: number, body: unknown): ApiError {
+function toApiError(status: number, body: unknown, responseTrace: string | null): ApiError {
   if (isEnvelope(body)) {
     return new ApiError({
       status,
       errorCode: body.errorCode,
-      traceId: body.traceId,
+      traceId: body.traceId ?? responseTrace,
       fields: body.errorCode === "COMMON_VALIDATION_FAILED" ? fieldNames(body.data) : [],
       payload: body.data
     });
   }
   // Not an envelope (proxy error page, gateway timeout, ...).
-  return new ApiError({ status, errorCode: null, traceId: null });
+  return new ApiError({ status, errorCode: null, traceId: responseTrace });
 }
 
 export function createHttp(options: HttpOptions): Http {
@@ -126,17 +127,26 @@ export function createHttp(options: HttpOptions): Http {
   async function request<T>(config: AxiosRequestConfig): Promise<T> {
     let status: number;
     let body: unknown;
+    let responseTrace: string | null = null;
     try {
       const response = await instance.request(config);
       status = response.status;
+      responseTrace = response.headers?.["x-trace-id"] ?? null;
       body = response.data;
-    } catch {
-      throw new ApiError({ status: 0, errorCode: NETWORK_ERROR, traceId: null });
+    } catch (cause) {
+      const timeout =
+        axios.isAxiosError(cause) && ["ECONNABORTED", "ETIMEDOUT"].includes(cause.code ?? "");
+      const eventId = axios.isCancel(cause)
+        ? null
+        : reportClientError(timeout ? "timeout" : "network", cause);
+      throw new ApiError({ status: 0, errorCode: NETWORK_ERROR, traceId: eventId });
     }
     if (status >= 200 && status < 300 && isEnvelope(body) && body.code === 0) {
       return body.data as T;
     }
-    const error = toApiError(status, body);
+    const error = toApiError(status, body, responseTrace);
+    if (status >= 500 || (status >= 200 && status < 300 && !error.errorCode))
+      reportClientError("http", error, status, error.traceId);
     notify(status, error);
     throw error;
   }
@@ -144,20 +154,29 @@ export function createHttp(options: HttpOptions): Http {
   async function download(config: AxiosRequestConfig): Promise<DownloadedFile> {
     let status: number;
     let body: unknown;
+    let responseTrace: string | null = null;
     let disposition: string | null = null;
     try {
       const response = await instance.request({ ...config, responseType: "blob" });
       status = response.status;
+      responseTrace = response.headers?.["x-trace-id"] ?? null;
       body = response.data;
       const header: unknown = response.headers?.["content-disposition"];
       disposition = typeof header === "string" ? header : null;
-    } catch {
-      throw new ApiError({ status: 0, errorCode: NETWORK_ERROR, traceId: null });
+    } catch (cause) {
+      const timeout =
+        axios.isAxiosError(cause) && ["ECONNABORTED", "ETIMEDOUT"].includes(cause.code ?? "");
+      const eventId = axios.isCancel(cause)
+        ? null
+        : reportClientError(timeout ? "timeout" : "network", cause);
+      throw new ApiError({ status: 0, errorCode: NETWORK_ERROR, traceId: eventId });
     }
     if (status >= 200 && status < 300 && body instanceof Blob) {
       return { blob: body, fileName: fileNameFromDisposition(disposition) };
     }
-    const error = toApiError(status, await blobBody(body));
+    const error = toApiError(status, await blobBody(body), responseTrace);
+    if (status >= 500 || (status >= 200 && status < 300 && !error.errorCode))
+      reportClientError("http", error, status, error.traceId);
     notify(status, error);
     throw error;
   }

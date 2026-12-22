@@ -149,8 +149,7 @@ class WeidianClientTest {
                   .contains("version=1.5")
                   .contains("shopId=3")
                   .contains("statusCode=200056")
-                  .contains("reason=商品数量已达上限")
-                  .contains("params={}");
+                  .doesNotContain("reason=", "商品数量已达上限", "params=");
             });
     assertThat(logs.list)
         .allSatisfy(event -> assertThat(event.getFormattedMessage()).doesNotContain("access-one"));

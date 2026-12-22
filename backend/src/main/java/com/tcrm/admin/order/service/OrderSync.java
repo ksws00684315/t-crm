@@ -43,11 +43,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class OrderSync {
   private static final Logger LOG = LoggerFactory.getLogger(OrderSync.class);
-  private static final Duration OVERLAP = Duration.ofMinutes(10);
+  private final com.tcrm.admin.shared.api.SystemConfigApi settings;
   private static final int REFUND_PAGE_SIZE = 50;
   private static final int MAX_REFUND_PAGES = 200;
-  private static final int RETRY_BATCH = 100;
-  private static final int RETRY_NOTIFY_AT = 3;
+
   private static final Set<ErrorCode> SHOP_WIDE_ERRORS =
       Set.of(
           ErrorCode.WEIDIAN_APP_NOT_CONFIGURED,
@@ -78,8 +77,20 @@ public class OrderSync {
       ApplicationEventPublisher events,
       TransactionTemplate tx,
       OrderSyncFailureWriter failures,
-      OrderSyncRetryMapper retries) {
-    this(api, states, writer, normalizer, Clock.systemUTC(), shops, events, tx, failures, retries);
+      OrderSyncRetryMapper retries,
+      com.tcrm.admin.shared.api.SystemConfigApi settings) {
+    this(
+        api,
+        states,
+        writer,
+        normalizer,
+        Clock.systemUTC(),
+        shops,
+        events,
+        tx,
+        failures,
+        retries,
+        settings);
   }
 
   public OrderSync(
@@ -122,6 +133,22 @@ public class OrderSync {
       TransactionTemplate tx,
       OrderSyncFailureWriter failures,
       OrderSyncRetryMapper retries) {
+    this(api, states, writer, normalizer, clock, shops, events, tx, failures, retries, null);
+  }
+
+  OrderSync(
+      WeidianBusinessApi api,
+      OrderSyncStateMapper states,
+      OrderWriter writer,
+      OrderNormalizer normalizer,
+      Clock clock,
+      ShopAccessApi shops,
+      ApplicationEventPublisher events,
+      TransactionTemplate tx,
+      OrderSyncFailureWriter failures,
+      OrderSyncRetryMapper retries,
+      com.tcrm.admin.shared.api.SystemConfigApi settings) {
+    this.settings = settings;
     this.api = api;
     this.states = states;
     this.writer = writer;
@@ -139,6 +166,8 @@ public class OrderSync {
   }
 
   public boolean synchronize(long shopId, String type) {
+    Duration overlap =
+        Duration.ofMinutes(settings == null ? 10 : settings.getInt("order.sync-overlap-minutes"));
     boolean syncOrders = type == null || "ORDER".equals(type);
     boolean syncRefunds = type == null || "REFUND".equals(type);
     var state =
@@ -157,11 +186,11 @@ public class OrderSync {
     String phase = OrderSyncFailureKind.ORDER_SYNC.name();
     try {
       if (syncOrders) {
-        orders(shopId, start(state.getOrderCursor(), end), end);
+        orders(shopId, start(state.getOrderCursor(), end, overlap), end);
       }
       if (syncRefunds) {
         phase = OrderSyncFailureKind.REFUND_SYNC.name();
-        refunds(shopId, start(state.getRefundCursor(), end), end);
+        refunds(shopId, start(state.getRefundCursor(), end, overlap), end);
       }
       if (syncOrders) {
         state.setOrderCursor(end);
@@ -172,6 +201,11 @@ public class OrderSync {
       state.setLastSuccessAt(clock.instant());
       state.setLastError(null);
       states.updateById(state);
+      LOG.info(
+          "Order synchronization completed shop={} orders={} refunds={}",
+          shopId,
+          syncOrders,
+          syncRefunds);
       return true;
     } catch (RuntimeException error) {
       state.setOrderCursor(previousOrderCursor);
@@ -245,8 +279,8 @@ public class OrderSync {
     }
   }
 
-  static Instant start(Instant cursor, Instant end) {
-    return cursor == null ? end.minus(Duration.ofHours(24)) : cursor.minus(OVERLAP);
+  static Instant start(Instant cursor, Instant end, Duration overlap) {
+    return cursor == null ? end.minus(Duration.ofHours(24)) : cursor.minus(overlap);
   }
 
   private void orders(long shopId, Instant from, Instant end) {
@@ -308,7 +342,9 @@ public class OrderSync {
     if (retries == null) {
       return pending;
     }
-    for (var retry : retries.listPending(shopId, RETRY_BATCH)) {
+    for (var retry :
+        retries.listPending(
+            shopId, settings == null ? 100 : settings.getInt("order.retry-batch"))) {
       pending.put(retry.getOrderId(), retry);
     }
     return pending;
@@ -370,9 +406,9 @@ public class OrderSync {
       retry.setLastError(error);
       retries.updateById(retry);
     }
-    // The failure feed gets the first failure and the one that notifies, not every 5-minute retry.
-    if (count == 1 || count == RETRY_NOTIFY_AT) {
-      recordSkip(shopId, error, count == RETRY_NOTIFY_AT);
+    int notifyAt = settings == null ? 3 : settings.getInt("order.retry-notify-at");
+    if (count == 1 || count == notifyAt) {
+      recordSkip(shopId, error, count == notifyAt);
     }
   }
 

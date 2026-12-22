@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pollingValue } from "@/utils/polling";
 import { ElMessage } from "element-plus";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -13,8 +14,6 @@ defineOptions({ name: "ImportDialog" });
 
 const { t } = useI18n();
 
-const POLL_INTERVAL_MS = 1000;
-const POLL_MAX_FAILURES = 3;
 const IMPORT_MAX_BYTES = 20 * 1024 * 1024;
 
 const props = withDefaults(
@@ -128,7 +127,7 @@ async function poll(id: string, failures = 0) {
       finishedAny = true;
       return;
     }
-    timer = setTimeout(() => void poll(id, 0), POLL_INTERVAL_MS);
+    timer = setTimeout(() => void poll(id, 0), pollingValue("poll.import-seconds") * 1000);
   } catch (error) {
     if (!props.modelValue) return;
     if (error instanceof ApiError && error.status === 401) {
@@ -136,12 +135,15 @@ async function poll(id: string, failures = 0) {
       return;
     }
     const nextFailures = failures + 1;
-    if (nextFailures >= POLL_MAX_FAILURES) {
+    if (nextFailures >= pollingValue("poll.import-failures")) {
       notifyError(error);
       ElMessage.error(t("import.pollFailed"));
       return;
     }
-    timer = setTimeout(() => void poll(id, nextFailures), POLL_INTERVAL_MS);
+    timer = setTimeout(
+      () => void poll(id, nextFailures),
+      pollingValue("poll.import-seconds") * 1000
+    );
   }
 }
 
@@ -190,7 +192,7 @@ async function submitUpload() {
       startedAt: null,
       finishedAt: null
     };
-    timer = setTimeout(() => void poll(taskId), POLL_INTERVAL_MS);
+    timer = setTimeout(() => void poll(taskId), pollingValue("poll.import-seconds") * 1000);
   } catch (error) {
     notifyError(error);
   } finally {

@@ -178,13 +178,14 @@ public class WeidianPushWorker implements ApplicationRunner {
     }
     try {
       executor.execute(
-          () -> {
-            try {
-              processRow(inboxId);
-            } finally {
-              inFlight.remove(inboxId);
-            }
-          });
+          com.tcrm.admin.shared.TraceTask.capture(
+              () -> {
+                try {
+                  processRow(inboxId);
+                } finally {
+                  inFlight.remove(inboxId);
+                }
+              }));
     } catch (RejectedExecutionException e) {
       inFlight.remove(inboxId);
     }

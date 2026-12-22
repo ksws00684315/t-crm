@@ -18,16 +18,38 @@ public class PublicSiteConfigController {
   @GetMapping("/admin-api/public/site-config")
   @PublicEndpoint
   public R<AdminSiteConfig> admin() {
-    return R.ok(new AdminSiteConfig(configs.getValue("site.name"), configs.getValue("url.upload")));
+    return R.ok(
+        new AdminSiteConfig(
+            configs.getValue("site.name"),
+            configs.getValue("url.upload"),
+            java.util.Map.of(
+                "poll.site-seconds",
+                configs.getInt("poll.site-seconds"),
+                "poll.home-seconds",
+                configs.getInt("poll.home-seconds"),
+                "poll.notification-seconds",
+                configs.getInt("poll.notification-seconds"),
+                "poll.analytics-seconds",
+                configs.getInt("poll.analytics-seconds"),
+                "poll.prepay-seconds",
+                configs.getInt("poll.prepay-seconds"),
+                "poll.import-seconds",
+                configs.getInt("poll.import-seconds"),
+                "poll.import-failures",
+                configs.getInt("poll.import-failures"))));
   }
 
   @GetMapping("/kol-api/public/site-config")
   @PublicEndpoint
   public R<KolSiteConfig> kol() {
-    return R.ok(new KolSiteConfig(configs.getValue("site.name")));
+    return R.ok(
+        new KolSiteConfig(
+            configs.getValue("site.name"),
+            java.util.Map.of("poll.site-seconds", configs.getInt("poll.site-seconds"))));
   }
 
-  public record AdminSiteConfig(String siteName, String uploadBaseUrl) {}
+  public record AdminSiteConfig(
+      String siteName, String uploadBaseUrl, java.util.Map<String, Integer> polling) {}
 
-  public record KolSiteConfig(String siteName) {}
+  public record KolSiteConfig(String siteName, java.util.Map<String, Integer> polling) {}
 }

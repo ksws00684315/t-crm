@@ -23,7 +23,10 @@ public class AuditWriter {
       // The async thread has no login. tenant_id was chosen on the request thread.
       TenantScope.runSystem("persist audit log", () -> logs.insert(event));
     } catch (RuntimeException e) {
-      LOG.error("Audit persistence failed", e);
+      LOG.error(
+          "Audit persistence failed trace={} type={}",
+          event.getTraceId(),
+          e.getClass().getSimpleName());
     }
   }
 }

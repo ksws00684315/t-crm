@@ -40,7 +40,7 @@ public class ExternalAuditService implements ExternalAuditApi {
       String requestUri,
       String safeParams) {
     var actor = current.account(userId);
-    SysOperLogDO row = new SysOperLogDO();
+    SysOperLogDO row = SysOperLogDO.forRequest();
     row.setUserId(userId);
     row.setUsername(actor == null ? null : actor.username());
     row.setTenantId(tenantId);
@@ -50,7 +50,7 @@ public class ExternalAuditService implements ExternalAuditApi {
     row.setRequestUri(requestUri);
     row.setRequestParams(safeParams);
     row.setResult("SUCCESS");
-    row.setCostMs(0L);
+    row.setCostMs(com.tcrm.admin.shared.RequestTraceFilter.elapsedMillis());
     row.setOperTime(Instant.now());
     TenantScope.runSystem("append company audit with explicit tenant", () -> logs.insert(row));
   }
@@ -58,24 +58,29 @@ public class ExternalAuditService implements ExternalAuditApi {
   @Override
   public void recordKolOperation(
       long tenantId,
-      String email,
+      long kolId,
       String module,
       String action,
       String requestUri,
       String ip,
       String safeParams) {
-    SysOperLogDO row = new SysOperLogDO();
-    // No sys_user is involved: the KOL email identifies the actor, the user id stays unset.
-    row.setUsername(email);
+    SysOperLogDO row = SysOperLogDO.forRequest();
+    row.setUsername("KOL#" + kolId);
     row.setTenantId(tenantId);
     row.setModule(module);
     row.setAction(action);
-    row.setMethod("POST");
+    var attributes =
+        org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+    row.setMethod(
+        attributes
+                instanceof org.springframework.web.context.request.ServletRequestAttributes servlet
+            ? servlet.getRequest().getMethod()
+            : "SYSTEM");
     row.setRequestUri(requestUri);
     row.setRequestParams(safeParams);
     row.setIp(AuditSanitizer.truncate(ip, 45));
     row.setResult("SUCCESS");
-    row.setCostMs(0L);
+    row.setCostMs(com.tcrm.admin.shared.RequestTraceFilter.elapsedMillis());
     row.setOperTime(Instant.now());
     TenantScope.runSystem(
         "append KOL self-service audit with explicit tenant", () -> logs.insert(row));

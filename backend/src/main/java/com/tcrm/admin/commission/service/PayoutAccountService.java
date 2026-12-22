@@ -539,7 +539,7 @@ public class PayoutAccountService {
     // Only the masked account ever reaches the audit trail (task 15a §4.2.7).
     audit.recordKolOperation(
         context.tenantId(),
-        context.email(),
+        kolId,
         "PayoutAccount",
         action,
         context.requestUri(),

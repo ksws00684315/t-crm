@@ -13,4 +13,6 @@ public record OperLogDTO(
     boolean success,
     Instant operTime,
     String ip,
-    Long userId) {}
+    Long userId,
+    String traceId,
+    Long costMs) {}
