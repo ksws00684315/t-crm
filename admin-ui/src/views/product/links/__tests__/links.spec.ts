@@ -880,7 +880,7 @@ describe("Link management", () => {
     const page = await openPage(["product:view", "product:status"]);
     page.get<HTMLInputElement>('thead input[type="checkbox"]').element.click();
     await flushPromises();
-    const off = page.get('[data-test="batch-status-0"]');
+    const off = await vi.waitFor(() => page.get('[data-test="batch-status-0"]'));
     await off.trigger("click");
     await flushPromises();
     expect(setSourceProductStatus).not.toHaveBeenCalled();
