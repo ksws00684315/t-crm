@@ -104,6 +104,22 @@ class CopyJobWorkerTest {
   }
 
   @Test
+  void registryRejectsMotherProductThatIsNotOnASourceShop() {
+    stubJob(job(1L, 10L, 20L, 5L), pending(100L, "10001"));
+    when(products.registryEnabled()).thenReturn(true);
+    when(products.registeredSource("10001")).thenReturn(product(50L, 5L, "10001"));
+    ShopDO ordinary = shop(5L);
+    ordinary.setSource(false);
+    when(shops.selectById(5L)).thenReturn(ordinary);
+
+    worker.processJob(1L);
+
+    verifyFailedMessage(ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP);
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
+    verify(tokens, never()).consume(anyLong(), anyInt());
+  }
+
+  @Test
   void registryReusesPendingHistoricalLinkWithoutCopyingAgain() {
     stubJob(job(1L, 10L, 20L, 5L), pending(100L, "10001"));
     when(products.registryEnabled()).thenReturn(true);
@@ -435,7 +451,7 @@ class CopyJobWorkerTest {
   }
 
   @Test
-  void shouldFailConflict_whenSeveralShopsProbeWithoutSellerConfirmation() {
+  void shouldFail_whenProbeDoesNotConfirmTheSourceShop() {
     CopyJobDO job = job(1L, 10L, 20L, 5L);
     CopyJobItemDO row = pending(100L, "10001");
     stubJob(job, row);
@@ -447,8 +463,50 @@ class CopyJobWorkerTest {
 
     worker.processJob(1L);
 
-    verifyFailedMessage(ProductLinkMessages.SOURCE_CONFLICT);
+    verifyFailedMessage(ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP);
     verify(copies, never()).copy(anyLong(), any(), anyLong());
+    verify(products, never()).insert(org.mockito.ArgumentMatchers.<ProductDO>any());
+  }
+
+  @Test
+  void shouldFail_whenItemIsRegisteredOnlyOnANonSourceShop() {
+    CopyJobDO job = job(1L, 10L, 20L, 5L);
+    CopyJobItemDO row = pending(100L, "10001");
+    stubJob(job, row);
+    when(kolItems.findCurrentByWeidianItem("10001")).thenReturn(null);
+    ShopDO ordinary = shop(5L);
+    ordinary.setSource(false);
+    when(shops.selectList(any())).thenReturn(List.of(ordinary));
+
+    worker.processJob(1L);
+
+    verifyFailedMessage(ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP);
+    verify(products, never()).selectList(any());
+    verify(copies, never()).probe(anyLong(), any());
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
+  }
+
+  @Test
+  void shouldFail_whenExclusiveItemIsNotOnASourceShop() {
+    CopyJobDO job = job(1L, 10L, 20L, 5L);
+    CopyJobItemDO row = pending(100L, "90002");
+    stubJob(job, row);
+    KolItemDO exclusive = new KolItemDO();
+    exclusive.setKolId(99L);
+    exclusive.setProductId(50L);
+    exclusive.setShopId(6L);
+    exclusive.setWeidianItemId("90002");
+    when(kolItems.findCurrentByWeidianItem("90002")).thenReturn(exclusive);
+    when(products.selectById(50L)).thenReturn(product(50L, 5L, "10001"));
+    ShopDO ordinary = shop(6L);
+    ordinary.setSource(false);
+    when(shops.selectById(6L)).thenReturn(ordinary);
+
+    worker.processJob(1L);
+
+    verifyFailedMessage(ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP);
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
+    verify(tokens, never()).consume(anyLong(), anyInt());
   }
 
   @Test
@@ -463,7 +521,7 @@ class CopyJobWorkerTest {
 
     worker.processJob(1L);
 
-    verifyFailedMessage(ProductLinkMessages.SOURCE_NOT_IN_SHOPS);
+    verifyFailedMessage(ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP);
     ArgumentCaptor<Wrapper<CopyJobItemDO>> cap = ArgumentCaptor.forClass(Wrapper.class);
     verify(items).update(eq(null), cap.capture());
     assertThat(((Update<?, ?>) cap.getValue()).getSqlSet()).doesNotContain("source_shop_id");
@@ -478,7 +536,7 @@ class CopyJobWorkerTest {
     when(shops.selectList(any())).thenReturn(List.of(shop(5L)));
     when(products.selectList(any())).thenReturn(List.of());
     when(copies.probe(5L, "10001"))
-        .thenReturn(Optional.of(new ProbedItem("10001", "Name", null, null, false)));
+        .thenReturn(Optional.of(new ProbedItem("10001", "Name", null, null, true)));
 
     worker.processJob(1L);
 
@@ -601,7 +659,7 @@ class CopyJobWorkerTest {
                     "Src",
                     new BigDecimal("9.9"),
                     "https://wd.geilicdn.com/a.jpg",
-                    false)));
+                    true)));
     when(products.selectOne(any())).thenReturn(null);
     when(products.findDeletedShopItemId(anyLong(), any())).thenReturn(null);
     when(codes.next()).thenReturn("P000001");
@@ -644,7 +702,7 @@ class CopyJobWorkerTest {
     when(products.selectList(any())).thenReturn(List.of());
     when(copies.probe(5L, "10001"))
         .thenReturn(
-            Optional.of(new ProbedItem("10001", "Src", new BigDecimal("9.9"), null, false)));
+            Optional.of(new ProbedItem("10001", "Src", new BigDecimal("9.9"), null, true)));
     when(products.selectOne(any())).thenReturn(null);
     when(products.findDeletedShopItemId(anyLong(), any())).thenReturn(null);
     when(codes.next()).thenReturn("P000001");
@@ -753,6 +811,7 @@ class CopyJobWorkerTest {
     ShopDO shop = new ShopDO();
     shop.setId(id);
     shop.setStatus(1);
+    shop.setSource(true);
     return shop;
   }
 

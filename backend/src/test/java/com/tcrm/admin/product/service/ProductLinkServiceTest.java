@@ -476,6 +476,10 @@ class ProductLinkServiceTest {
     product.setShopId(8L);
     product.setWeidianItemId("111");
     when(products.selectList(any())).thenReturn(List.of(product));
+    ShopDO source = new ShopDO();
+    source.setId(8L);
+    source.setSource(true);
+    when(shops.selectList(any())).thenReturn(List.of(source));
 
     service.convert(
         new ConvertCommand(
@@ -500,6 +504,32 @@ class ProductLinkServiceTest {
     ProductDO second = new ProductDO();
     second.setShopId(9L);
     when(products.selectList(any())).thenReturn(List.of(first, second));
+
+    service.convert(
+        new ConvertCommand(
+            "tok", "google_sheet_plugin", List.of(new ConvertItem("WEIDIAN", "111", null))));
+
+    ArgumentCaptor<CopyJobItemDO> itemCap = ArgumentCaptor.forClass(CopyJobItemDO.class);
+    verify(items).insert(itemCap.capture());
+    assertThat(itemCap.getValue().getSourceShopId()).isNull();
+  }
+
+  @Test
+  void shouldLeaveSourceShopEmpty_whenTheOnlyShopIsNotSource() {
+    when(tokens.authenticate("tok"))
+        .thenReturn(new CopyTokenGrantDTO(1L, 10L, 20L, "WEIDIAN", 5L, 5));
+    ShopDO target = new ShopDO();
+    target.setId(5L);
+    target.setStatus(1);
+    when(shops.selectById(5L)).thenReturn(target);
+    when(copies.isShopAuthorized(5L)).thenReturn(true);
+    ProductDO product = new ProductDO();
+    product.setShopId(8L);
+    when(products.selectList(any())).thenReturn(List.of(product));
+    ShopDO ordinary = new ShopDO();
+    ordinary.setId(8L);
+    ordinary.setSource(false);
+    when(shops.selectList(any())).thenReturn(List.of(ordinary));
 
     service.convert(
         new ConvertCommand(
