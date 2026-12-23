@@ -54,8 +54,14 @@ class OrderSettlementSyncCoordinatorTest {
   @Test
   void shouldRunLockedPullForEveryAuthorizedEnabledShopAcrossCompanies() throws Exception {
     when(tenants.enabledTenantIds()).thenReturn(List.of(1L, 2L));
-    when(shops.listShops()).thenReturn(List.of(enabled(10L), enabled(20L), disabled(30L)));
-    when(authorization.authorizedShopIds()).thenReturn(List.of(10L, 20L, 30L));
+    when(shops.listShops())
+        .thenReturn(
+            List.of(
+                enabled(10L),
+                enabled(20L),
+                disabled(30L),
+                new ShopAccessDTO(40L, "catalog", "1633428415", 1, null)));
+    when(authorization.authorizedShopIds()).thenReturn(List.of(10L, 20L, 30L, 40L));
     when(states.selectOne(any())).thenReturn(null);
     when(config.getInt("weidian.settlement.sync-interval-minutes")).thenReturn(60);
     when(config.getInt("weidian.settlement.backfill-hour")).thenReturn(3);

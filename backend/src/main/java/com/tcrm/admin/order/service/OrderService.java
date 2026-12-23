@@ -965,6 +965,7 @@ public class OrderService {
                 Collectors.toMap(RefundMapper.RefundSourceRow::getShopId, Function.identity()));
     Map<String, Long> failures24h = failureCountsSince(Instant.now().minus(Duration.ofHours(24)));
     return shops.listShops().stream()
+        .filter(ShopAccessDTO::includesSales)
         .map(
             shop -> {
               var state = states.get(shop.id());

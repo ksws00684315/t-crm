@@ -183,7 +183,11 @@ public class CreatorFundFlowService implements CreatorFundFlowApi {
     if (owner != null && !Objects.equals(creator.bdUserId(), owner)) {
       throw new BusinessException(ErrorCode.AUTH_FORBIDDEN);
     }
-    var visible = shops.listShops().stream().map(ShopAccessDTO::id).collect(Collectors.toSet());
+    var visible =
+        shops.listShops().stream()
+            .filter(ShopAccessDTO::includesSales)
+            .map(ShopAccessDTO::id)
+            .collect(Collectors.toSet());
     if (query.shopId() != null && !visible.contains(query.shopId())) {
       throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
     }

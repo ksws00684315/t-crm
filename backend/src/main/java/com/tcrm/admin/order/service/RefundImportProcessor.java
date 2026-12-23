@@ -79,7 +79,7 @@ class RefundImportProcessor implements ImportRowProcessor {
       errors.add(ImportReason.of(SHOP_FORMAT));
     } else {
       shop = shops.findEnabledByWeidianShopId(shopWeidian);
-      if (shop == null) {
+      if (shop == null || !shop.includesSales()) {
         errors.add(ImportReason.of(SHOP_MISSING));
       } else if (importShops.add(shop.id())) {
         importStates.record(shop.id(), "REFUND", taskId, dataCutoffAt);

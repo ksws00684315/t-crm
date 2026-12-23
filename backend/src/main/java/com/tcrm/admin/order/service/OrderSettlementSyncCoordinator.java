@@ -97,7 +97,9 @@ public class OrderSettlementSyncCoordinator {
   private void company() {
     var authorized = authorization.authorizedShopIds();
     for (var shop : shops.listShops()) {
-      if (!Integer.valueOf(1).equals(shop.status()) || !authorized.contains(shop.id())) {
+      if (!shop.includesSales()
+          || !Integer.valueOf(1).equals(shop.status())
+          || !authorized.contains(shop.id())) {
         continue;
       }
       try {

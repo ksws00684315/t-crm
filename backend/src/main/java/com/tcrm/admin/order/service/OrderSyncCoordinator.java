@@ -60,7 +60,7 @@ public class OrderSyncCoordinator {
     if (shop == null) {
       throw new BusinessException(ErrorCode.SHOP_NOT_FOUND);
     }
-    if (!Integer.valueOf(1).equals(shop.status())) {
+    if (!shop.includesSales() || !Integer.valueOf(1).equals(shop.status())) {
       throw new BusinessException(ErrorCode.SHOP_DISABLED);
     }
     if (!authorization.authorizedShopIds().contains(shopId)) {
@@ -136,7 +136,9 @@ public class OrderSyncCoordinator {
   private void company() {
     var authorized = authorization.authorizedShopIds();
     for (var shop : shops.listShops()) {
-      if (!Integer.valueOf(1).equals(shop.status()) || !authorized.contains(shop.id())) {
+      if (!shop.includesSales()
+          || !Integer.valueOf(1).equals(shop.status())
+          || !authorized.contains(shop.id())) {
         continue;
       }
       try {
