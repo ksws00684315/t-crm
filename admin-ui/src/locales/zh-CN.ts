@@ -10,6 +10,7 @@ const zhCN = {
   prepay,
   finance,
   workbench: {
+    abnormalAlert: "有 {count} 笔异常订单，点击查看并处理",
     timezone: "北京时间",
     updated: "更新于 {time}",
     refresh: "刷新",
@@ -732,6 +733,13 @@ const zhCN = {
     ownShort: "仅本人"
   },
   productLinks: {
+    templateDownload: "下载商品 ID 模板",
+    batchOn: "批量上架",
+    batchOff: "批量下架",
+    batchConfirm:
+      "确认{action} {count} 个母商品？跳过已处于目标状态的 {skip} 个。将同步至微店母链接及关联的有效子链接。",
+    batchResult: "{action}已提交 {ok} 个，失败 {failed} 个，未提交 {left} 个。",
+    failedIds: "失败商品 ID 为 {ids}",
     product: "母链接商品",
     productName: "商品名称",
     catalogueItemId: "商品ID",

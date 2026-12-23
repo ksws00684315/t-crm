@@ -300,6 +300,68 @@ function actions(row: SourceProduct): RowAction[] {
   ];
 }
 
+const batchResult = ref("");
+function eligible(selected: object[], target: 0 | 1) {
+  return selected.map(asProduct).filter(item => item.status !== target);
+}
+async function changeBatch(selected: object[], target: 0 | 1) {
+  const items = eligible(selected, target);
+  const tenant = user.user?.tenantId;
+  if (!items.length || !tenant || pending.value || !abilities.value.canChangeStatus) return;
+  const action = t(target ? "productLinks.putOnSale" : "productLinks.takeOffSale");
+  pending.value = "status";
+  stopped.value = false;
+  try {
+    const confirmed = await ElMessageBox.confirm(
+      t("productLinks.batchConfirm", {
+        action,
+        count: items.length,
+        skip: selected.length - items.length
+      }),
+      action,
+      { type: "warning", confirmButtonText: action }
+    ).then(
+      () => true,
+      () => false
+    );
+    if (!confirmed || stopped.value || disposed || tenant !== user.user?.tenantId) return;
+    batchResult.value = "";
+    progress.value = { done: 0, total: items.length };
+    const failures: string[] = [];
+    for (const item of items) {
+      if (
+        stopped.value ||
+        disposed ||
+        tenant !== user.user?.tenantId ||
+        !abilities.value.canChangeStatus
+      )
+        break;
+      try {
+        await setSourceProductStatus(item.id, target);
+      } catch (error) {
+        failures.push(item.weidianItemId);
+        if (failures.length === 1) notifyError(error);
+        if (!(error instanceof ApiError) || [0, 401, 403, 429].includes(error.status))
+          stopped.value = true;
+      }
+      progress.value.done++;
+    }
+    if (disposed || tenant !== user.user?.tenantId) return;
+    const { done, total } = progress.value;
+    batchResult.value =
+      t("productLinks.batchResult", {
+        action,
+        ok: done - failures.length,
+        failed: failures.length,
+        left: total - done
+      }) + (failures.length ? t("productLinks.failedIds", { ids: failures.join(", ") }) : "");
+    await load();
+  } finally {
+    pending.value = null;
+    progress.value = null;
+  }
+}
+
 async function changeStatus(row: SourceProduct, action: string): Promise<void> {
   const publish = row.status === 0;
   if (pending.value) return;
@@ -473,6 +535,7 @@ function onSize(next: number): void {
 
 onMounted(load);
 onDeactivated(() => {
+  if (pending.value === "status") stopped.value = true;
   cancelBatch.value = true;
   request++;
   refreshOnReturn = true;
@@ -508,6 +571,7 @@ onActivated(() => {
           type="primary"
           :loading="loadingShops"
           data-test="source-add"
+          :disabled="pending !== null"
           @click="openAdd"
           >{{ t("productLinks.add") }}</el-button
         >
@@ -594,10 +658,11 @@ onActivated(() => {
         </div>
       </template>
     </ListSearch>
+    <el-alert v-if="batchResult" :title="batchResult" type="info" @close="batchResult = ''" />
     <div v-if="progress" class="pull-progress">
       <span>{{ t("productLinks.pullProgress", progress) }}</span>
       <el-button link type="primary" :disabled="stopped" @click="stopped = true">{{
-        t("productLinks.stopPull")
+        t(pending === "status" ? "productLinks.stopBatch" : "productLinks.stopPull")
       }}</el-button>
     </div>
     <el-dialog
@@ -653,6 +718,9 @@ onActivated(() => {
         </el-form-item>
         <template v-if="batch">
           <p>{{ t("productLinks.sheetHint") }}</p>
+          <a href="/product-ids.xlsx" download="product-ids.xlsx" data-test="download-ids">{{
+            t("productLinks.templateDownload")
+          }}</a>
           <input
             type="file"
             data-test="batch-file"
@@ -702,6 +770,7 @@ onActivated(() => {
 
     <DataTable
       table-id="source-product-catalogue"
+      :selectable="abilities.canChangeStatus"
       fill-available-height
       :rows="rows"
       :columns="columns"
@@ -717,6 +786,16 @@ onActivated(() => {
       @retry="load"
       @clear-filters="reset"
     >
+      <template #batch="{ rows: selected }">
+        <el-button
+          v-for="target in [1, 0] as const"
+          :key="target"
+          :data-test="'batch-status-' + target"
+          :disabled="!!pending || loading || !eligible(selected, target).length"
+          @click="changeBatch(selected, target)"
+          >{{ t(target ? "productLinks.batchOn" : "productLinks.batchOff") }}</el-button
+        >
+      </template>
       <template #header-sales>
         <el-tooltip :content="t('productLinks.salesScope')"
           ><span>{{ t("productLinks.sales") }}</span></el-tooltip

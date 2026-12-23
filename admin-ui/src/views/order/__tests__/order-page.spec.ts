@@ -187,6 +187,17 @@ describe("order list page (task 40)", () => {
     ]);
   });
 
+  it("applies the workbench alert on an existing order tab", async () => {
+    const page = await mountPage();
+    await mountedRouter!.push("/order/orders?abnormal=true");
+    await flushPromises();
+    expect(vi.mocked(orderApi.listOrders).mock.lastCall?.[0]).toMatchObject({
+      page: 1,
+      abnormal: true
+    });
+    page.unmount();
+  });
+
   it("renders the five requested filters and grouped product table", async () => {
     signIn("SUPER_ADMIN", MANAGER);
     const wrapper = await mountPage();

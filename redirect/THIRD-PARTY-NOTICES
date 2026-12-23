@@ -25,9 +25,9 @@ Lists of 67 third-party dependencies.
      (BSD-3-Clause) Jakarta XML Binding API (jakarta.xml.bind:jakarta.xml.bind-api:4.0.5 - https://github.com/jakartaee/jaxb-api/jakarta.xml.bind-api)
      (Apache-2.0) Apache Log4j API (org.apache.logging.log4j:log4j-api:2.25.5 - https://logging.apache.org/log4j/2.x/)
      (Apache-2.0) Log4j API to SLF4J Adapter (org.apache.logging.log4j:log4j-to-slf4j:2.25.5 - https://logging.apache.org/log4j/2.x/)
-     (Apache License, Version 2.0) tomcat-embed-core (org.apache.tomcat.embed:tomcat-embed-core:11.0.26 - https://tomcat.apache.org/)
-     (Apache License, Version 2.0) tomcat-embed-el (org.apache.tomcat.embed:tomcat-embed-el:11.0.26 - https://tomcat.apache.org/)
-     (Apache License, Version 2.0) tomcat-embed-websocket (org.apache.tomcat.embed:tomcat-embed-websocket:11.0.26 - https://tomcat.apache.org/)
+     (Apache License, Version 2.0) tomcat-embed-core (org.apache.tomcat.embed:tomcat-embed-core:11.0.29 - https://tomcat.apache.org/)
+     (Apache License, Version 2.0) tomcat-embed-el (org.apache.tomcat.embed:tomcat-embed-el:11.0.29 - https://tomcat.apache.org/)
+     (Apache License, Version 2.0) tomcat-embed-websocket (org.apache.tomcat.embed:tomcat-embed-websocket:11.0.29 - https://tomcat.apache.org/)
      (The Apache License, Version 2.0) JSpecify annotations (org.jspecify:jspecify:1.0.1 - https://jspecify.dev/)
      (MIT-0) reactive-streams (org.reactivestreams:reactive-streams:1.0.4 - http://www.reactive-streams.org/)
      (MIT) JUL to SLF4J bridge (org.slf4j:jul-to-slf4j:2.0.20 - http://www.slf4j.org)
@@ -463,20 +463,20 @@ Original source: https://repo.maven.apache.org/maven2/org/springframework/spring
 Original documents: D9d37baaaa8586ae9 Dce440b3faa20a615
 
 
-=== org.apache.tomcat.embed:tomcat-embed-core:11.0.26 ===
-Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-core/11.0.26/tomcat-embed-core-11.0.26.jar
+=== org.apache.tomcat.embed:tomcat-embed-core:11.0.29 ===
+Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-core/11.0.29/tomcat-embed-core-11.0.29.jar
 
 Original documents: Dd1e3002166e16c7c Dec5818f1f98876b1
 
 
-=== org.apache.tomcat.embed:tomcat-embed-el:11.0.26 ===
-Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-el/11.0.26/tomcat-embed-el-11.0.26.jar
+=== org.apache.tomcat.embed:tomcat-embed-el:11.0.29 ===
+Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-el/11.0.29/tomcat-embed-el-11.0.29.jar
 
 Original documents: D2255265e102d9945 D15cf65cd84f376d6
 
 
-=== org.apache.tomcat.embed:tomcat-embed-websocket:11.0.26 ===
-Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-websocket/11.0.26/tomcat-embed-websocket-11.0.26.jar
+=== org.apache.tomcat.embed:tomcat-embed-websocket:11.0.29 ===
+Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-websocket/11.0.29/tomcat-embed-websocket-11.0.29.jar
 
 Original documents: D2255265e102d9945 D15cf65cd84f376d6
 

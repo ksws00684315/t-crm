@@ -74,9 +74,9 @@ Lists of 154 third-party dependencies.
      (Apache License, Version 2.0) Apache POI - Common (org.apache.poi:poi:5.4.1 - https://poi.apache.org/)
      (Apache License, Version 2.0) Apache POI - API based on OPC and OOXML schemas (org.apache.poi:poi-ooxml:5.4.1 - https://poi.apache.org/)
      (Apache License, Version 2.0) Apache POI (org.apache.poi:poi-ooxml-lite:5.4.1 - https://poi.apache.org/)
-     (Apache License, Version 2.0) tomcat-embed-core (org.apache.tomcat.embed:tomcat-embed-core:11.0.26 - https://tomcat.apache.org/)
-     (Apache License, Version 2.0) tomcat-embed-el (org.apache.tomcat.embed:tomcat-embed-el:11.0.26 - https://tomcat.apache.org/)
-     (Apache License, Version 2.0) tomcat-embed-websocket (org.apache.tomcat.embed:tomcat-embed-websocket:11.0.26 - https://tomcat.apache.org/)
+     (Apache License, Version 2.0) tomcat-embed-core (org.apache.tomcat.embed:tomcat-embed-core:11.0.29 - https://tomcat.apache.org/)
+     (Apache License, Version 2.0) tomcat-embed-el (org.apache.tomcat.embed:tomcat-embed-el:11.0.29 - https://tomcat.apache.org/)
+     (Apache License, Version 2.0) tomcat-embed-websocket (org.apache.tomcat.embed:tomcat-embed-websocket:11.0.29 - https://tomcat.apache.org/)
      (The Apache Software License, Version 2.0) XmlBeans (org.apache.xmlbeans:xmlbeans:5.3.0 - https://xmlbeans.apache.org/)
      (EPL-2.0 AND BSD-3-Clause AND Apache-1.1) AspectJ Weaver (org.aspectj:aspectjweaver:1.9.25.1 - https://www.eclipse.org/aspectj/)
      (MIT) Checker Qual (org.checkerframework:checker-qual:3.55.1 - https://checkerframework.org/)
@@ -1060,20 +1060,20 @@ Original source: https://repo.maven.apache.org/maven2/org/springframework/spring
 Original documents: D9d37baaaa8586ae9 Dce440b3faa20a615
 
 
-=== org.apache.tomcat.embed:tomcat-embed-core:11.0.26 ===
-Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-core/11.0.26/tomcat-embed-core-11.0.26.jar
+=== org.apache.tomcat.embed:tomcat-embed-core:11.0.29 ===
+Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-core/11.0.29/tomcat-embed-core-11.0.29.jar
 
 Original documents: Dd1e3002166e16c7c Dec5818f1f98876b1
 
 
-=== org.apache.tomcat.embed:tomcat-embed-el:11.0.26 ===
-Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-el/11.0.26/tomcat-embed-el-11.0.26.jar
+=== org.apache.tomcat.embed:tomcat-embed-el:11.0.29 ===
+Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-el/11.0.29/tomcat-embed-el-11.0.29.jar
 
 Original documents: D2255265e102d9945 D15cf65cd84f376d6
 
 
-=== org.apache.tomcat.embed:tomcat-embed-websocket:11.0.26 ===
-Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-websocket/11.0.26/tomcat-embed-websocket-11.0.26.jar
+=== org.apache.tomcat.embed:tomcat-embed-websocket:11.0.29 ===
+Original source: https://repo.maven.apache.org/maven2/org/apache/tomcat/embed/tomcat-embed-websocket/11.0.29/tomcat-embed-websocket-11.0.29.jar
 
 Original documents: D2255265e102d9945 D15cf65cd84f376d6
 
