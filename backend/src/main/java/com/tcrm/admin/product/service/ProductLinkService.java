@@ -536,7 +536,10 @@ public class ProductLinkService {
     }
   }
 
-  /** One live original product for this item id. Several shops, or none, stay empty. */
+  /**
+   * One source-shop product for this item id. Any other shop, or more than one source shop, stays
+   * empty.
+   */
   private Long uniqueSourceShop(String weidianItemId) {
     List<ProductDO> found =
         products.selectList(
@@ -550,10 +553,21 @@ public class ProductLinkService {
         shopIds.add(product.getShopId());
       }
     }
-    if (shopIds.size() != 1) {
+    if (shopIds.isEmpty()) {
       return null;
     }
-    return shopIds.iterator().next();
+    List<ShopDO> rows =
+        shops.selectList(new LambdaQueryWrapper<ShopDO>().in(ShopDO::getId, shopIds));
+    Set<Long> sources = new HashSet<>();
+    for (ShopDO shop : rows) {
+      if (Boolean.TRUE.equals(shop.getSource())) {
+        sources.add(shop.getId());
+      }
+    }
+    if (sources.size() != 1) {
+      return null;
+    }
+    return sources.iterator().next();
   }
 
   private CopyJobDO failedJob(

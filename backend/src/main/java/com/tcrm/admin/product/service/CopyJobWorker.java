@@ -201,14 +201,18 @@ public class CopyJobWorker implements ApplicationRunner {
         markFailed(fresh.getId(), "仅支持复制已登记且店铺启用的母商品", null);
         return;
       }
+      ShopDO sourceShop = shops.selectById(source.getShopId());
+      if (sourceShop == null || !Boolean.TRUE.equals(sourceShop.getSource())) {
+        markFailed(fresh.getId(), ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP, null);
+        return;
+      }
       copyFor(job, fresh, source.getShopId(), source.getWeidianItemId(), source.getId());
       return;
     }
 
-    // ADR-019 (2026-11-13 revision, task 152): a source ID registered as another KOL's exclusive
-    // item is copied FROM ITSELF (its own shop and item id), whatever state the original's shop
-    // is in; the new mapping still registers product_id -> the traced original product. The
-    // own-KOL branch below stays idempotent.
+    // A source ID registered as another KOL's exclusive item is copied from that copy only when
+    // the copy's shop is itself an enabled source shop. Otherwise the row fails. Resubmitting
+    // this KOL's own exclusive id stays idempotent and does not check the shop.
     KolItemDO exclusive = kolItems.findCurrentByWeidianItem(fresh.getSourceProductId());
     if (exclusive != null) {
       if (exclusive.getKolId() != null && exclusive.getKolId().equals(job.getKolId())) {
@@ -222,6 +226,11 @@ public class CopyJobWorker implements ApplicationRunner {
       ProductDO original = products.selectById(exclusive.getProductId());
       if (original == null) {
         markFailed(fresh.getId(), ProductLinkMessages.EXCLUSIVE_UNTRACEABLE, null);
+        return;
+      }
+      ShopDO exclusiveShop = shops.selectById(exclusive.getShopId());
+      if (exclusiveShop == null || !Boolean.TRUE.equals(exclusiveShop.getSource())) {
+        markFailed(fresh.getId(), ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP, null);
         return;
       }
       if (shopUnavailable(exclusive.getShopId())) {
@@ -251,7 +260,7 @@ public class CopyJobWorker implements ApplicationRunner {
       return;
     }
     if (source.product() == null) {
-      markFailed(fresh.getId(), ProductLinkMessages.SOURCE_NOT_IN_SHOPS, null);
+      markFailed(fresh.getId(), ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP, null);
       return;
     }
     copyFor(
@@ -327,13 +336,16 @@ public class CopyJobWorker implements ApplicationRunner {
     }
   }
 
+  /** Enabled source shops only. A product on any other shop is not a copy source. */
   private SourceLookup findSource(String weidianItemId) {
-    List<ShopDO> enabled =
-        shops.selectList(new LambdaQueryWrapper<ShopDO>().eq(ShopDO::getStatus, 1));
-    if (enabled.isEmpty()) {
+    List<ShopDO> sources =
+        shops.selectList(new LambdaQueryWrapper<ShopDO>().eq(ShopDO::getStatus, 1)).stream()
+            .filter(shop -> Boolean.TRUE.equals(shop.getSource()))
+            .toList();
+    if (sources.isEmpty()) {
       return SourceLookup.missing();
     }
-    List<Long> shopIds = enabled.stream().map(ShopDO::getId).toList();
+    List<Long> shopIds = sources.stream().map(ShopDO::getId).toList();
     List<ProductDO> found =
         products.selectList(
             new LambdaQueryWrapper<ProductDO>()
@@ -344,30 +356,25 @@ public class CopyJobWorker implements ApplicationRunner {
       if (distinctShops > 1) {
         return SourceLookup.conflicted();
       }
-      ProductDO product = found.getFirst();
-      boolean enabledShop = enabled.stream().anyMatch(s -> s.getId().equals(product.getShopId()));
-      return enabledShop ? SourceLookup.found(product) : SourceLookup.missing();
+      return SourceLookup.found(found.getFirst());
     }
-    // Not registered: probe each enabled shop via Weidian item.get; register the single hit.
-    // Exclusive IDs are excluded earlier; probe only treats explicit not-found as empty.
-    // Task 137: item.get also answers for other sellers' items, so seller-confirmed hits win;
-    // without any confirmation every hit stays a candidate (behaviour before task 137).
-    List<ProbeHit> hits = new ArrayList<>();
-    for (ShopDO shop : enabled) {
+    // Not registered: probe source shops only. item.get answers for other sellers' items, so a
+    // hit counts only when the returned seller id is this source shop.
+    List<ProbeHit> confirmed = new ArrayList<>();
+    for (ShopDO shop : sources) {
       copies
           .probe(shop.getId(), weidianItemId)
-          .ifPresent(item -> hits.add(new ProbeHit(shop, item)));
+          .filter(WeidianItemCopyApi.ProbedItem::sellerConfirmed)
+          .ifPresent(item -> confirmed.add(new ProbeHit(shop, item)));
     }
-    List<ProbeHit> confirmed = hits.stream().filter(h -> h.item().sellerConfirmed()).toList();
-    List<ProbeHit> candidates = confirmed.isEmpty() ? hits : confirmed;
-    if (candidates.isEmpty()) {
+    if (confirmed.isEmpty()) {
       return SourceLookup.missing();
     }
-    if (candidates.size() > 1) {
+    if (confirmed.size() > 1) {
       return SourceLookup.conflicted();
     }
-    ShopDO shop = candidates.getFirst().shop();
-    WeidianItemCopyApi.ProbedItem hitItem = candidates.getFirst().item();
+    ShopDO shop = confirmed.getFirst().shop();
+    WeidianItemCopyApi.ProbedItem hitItem = confirmed.getFirst().item();
     String name = hitItem == null ? null : hitItem.name();
     BigDecimal price = hitItem == null ? null : hitItem.price();
     if (name == null || name.isBlank() || price == null) {

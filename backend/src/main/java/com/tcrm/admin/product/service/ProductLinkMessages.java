@@ -22,7 +22,7 @@ final class ProductLinkMessages {
   static final String RATE_LIMITED = "请求过于频繁，请稍后再试";
   static final String VALIDATION = "请求参数无效";
   static final String UNSUPPORTED_CHANNEL = "不支持的来源渠道";
-  static final String SOURCE_NOT_IN_SHOPS = "来源商品不在本公司已登记的店铺中";
+  static final String SOURCE_NOT_SOURCE_SHOP = "来源商品不属于源店";
   static final String SOURCE_CONFLICT = "多个店铺都有该商品";
   static final String SOURCE_INCOMPLETE = "来源商品信息不完整";
   static final String EXCLUSIVE_UNTRACEABLE = "该商品链接是复制件，无法追溯到原始商品，请改用原始商品链接";

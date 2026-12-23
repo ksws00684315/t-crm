@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -162,11 +163,13 @@ class ProductLinkIT {
 
   @Test
   void shouldConvertProcessAndResolve_endToEnd() throws Exception {
+    long sourceShopId = createShop("2001", "Source");
+    markSource(sourceShopId);
     long shopId = createShop("1001", "Main");
     mvc.perform(put("/admin-api/product/shops/" + shopId + "/copy-pool").header(ADMIN, admin))
         .andExpect(status().isOk());
     authorizeShop(shopId);
-    long productId = insertProduct(shopId, "10001", "Source item");
+    long productId = insertProduct(sourceShopId, "10001", "Source item");
     long kolId = createKol("CopyKol", "copy17b@example.com");
     String token = createToken(kolId, 10);
 
@@ -268,7 +271,7 @@ class ProductLinkIT {
                 """,
                 Long.class,
                 jobCode))
-        .isEqualTo(shopId);
+        .isEqualTo(sourceShopId);
     TestWait.until(
         Duration.ofSeconds(10),
         () ->
@@ -329,6 +332,8 @@ class ProductLinkIT {
     // was still running. Both jobs probed the same unregistered item and one failed on
     // uk_crm_product_shop_item. With the shop-item lock both jobs finish and the item is
     // registered and copied once.
+    long sourceShopId = createShop("2001", "Source");
+    markSource(sourceShopId);
     long shopId = createShop("1001", "Main");
     mvc.perform(put("/admin-api/product/shops/" + shopId + "/copy-pool").header(ADMIN, admin))
         .andExpect(status().isOk());
@@ -343,7 +348,7 @@ class ProductLinkIT {
             inv -> {
               bothProbed.await(10, TimeUnit.SECONDS);
               return Optional.of(
-                  new ProbedItem("10001", "Source", new BigDecimal("9.90"), null, false));
+                  new ProbedItem("10001", "Source", new BigDecimal("9.90"), null, true));
             });
 
     String jobA = convert(tokenA, "10001");
@@ -370,7 +375,7 @@ class ProductLinkIT {
                 WHERE shop_id = ? AND weidian_item_id = '10001' AND is_deleted = FALSE
                 """,
                 Integer.class,
-                shopId))
+                sourceShopId))
         .isEqualTo(1);
     assertThat(
             jdbc.queryForObject(
@@ -378,28 +383,27 @@ class ProductLinkIT {
                 Integer.class,
                 kolId))
         .isEqualTo(1);
-    verify(copies, times(1)).copy(anyLong(), any(), anyLong());
+    verify(copies, times(1)).copy(sourceShopId, "10001", shopId);
   }
 
   @Test
-  void shouldConvertOtherKolsCopiedLink_byCopyingFromTheCopy() throws Exception {
-    // Task 152: KOL B converts KOL A's copied link; the copy itself is the physical source and
-    // the new mapping still registers product_id -> the original product.
+  void shouldFail_whenCopiedLinkIsNotOnASourceShop() throws Exception {
     Seed seed = seedOtherKolsCopiedLink();
-    when(copies.copy(anyLong(), any(), anyLong())).thenReturn(new CopyResult("90002", null));
+    when(copies.copy(anyLong(), any(), anyLong()))
+        .thenThrow(new AssertionError("a non-source copy must not be copied"));
 
     String jobCode = convert(seed.tokenB(), "90001");
 
     TestWait.until(
         Duration.ofSeconds(10),
         () ->
-            "completed"
+            "failed"
                 .equals(
                     jdbc.queryForObject(
                         "SELECT status FROM crm_copy_job WHERE job_code = ?",
                         String.class,
                         jobCode)),
-        "copy job should complete");
+        "copy job should fail");
 
     mvc.perform(
             post(BASE + "/jobs/" + jobCode + "/items/resolve")
@@ -411,14 +415,9 @@ class ProductLinkIT {
                         .formatted(seed.tokenB())))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.status").value("ready"))
-        .andExpect(jsonPath("$.data.items[0].status").value("success"))
-        .andExpect(jsonPath("$.data.items[0].targetChannelCode").value("WEIDIAN"))
-        .andExpect(jsonPath("$.data.items[0].targetExternalProductId").value("90002"))
-        .andExpect(jsonPath("$.data.items[0].targetStoreId").value("2002"));
-
-    // The copy ran against the copied item in the pool shop and was registered under KOL B with
-    // the original product id.
-    verify(copies, times(1)).copy(seed.poolShopId(), "90001", seed.poolShopId());
+        .andExpect(jsonPath("$.data.items[0].status").value("failed"))
+        .andExpect(jsonPath("$.data.items[0].errorMessage").value("来源商品不属于源店"));
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
     assertThat(
             jdbc.queryForObject(
                 """
@@ -428,79 +427,38 @@ class ProductLinkIT {
                 Integer.class,
                 seed.kolB(),
                 seed.productId()))
-        .isEqualTo(1);
-    assertThat(
-            jdbc.queryForObject(
-                """
-                SELECT item.source_shop_id FROM crm_copy_job_item item
-                JOIN crm_copy_job job ON job.id = item.job_id
-                WHERE job.job_code = ?
-                """,
-                Long.class,
-                jobCode))
-        .isEqualTo(seed.poolShopId());
+        .isZero();
     assertThat(
             jdbc.queryForObject(
                 "SELECT used FROM crm_kol_copy_token WHERE kol_id = ?", Integer.class, seed.kolB()))
-        .isEqualTo(1);
+        .isZero();
   }
 
   @Test
-  void shouldReturnSameCopy_whenOtherKolsCopiedLinkConvertedTwice() throws Exception {
+  void shouldFailAgain_whenNonSourceCopiedLinkIsSubmittedTwice() throws Exception {
     Seed seed = seedOtherKolsCopiedLink();
-    when(copies.copy(anyLong(), any(), anyLong())).thenReturn(new CopyResult("90002", null));
-    String firstJob = convert(seed.tokenB(), "90001");
-    TestWait.until(
-        Duration.ofSeconds(10),
-        () ->
-            "completed"
-                .equals(
-                    jdbc.queryForObject(
-                        "SELECT status FROM crm_copy_job WHERE job_code = ?",
-                        String.class,
-                        firstJob)),
-        "first copy job should complete");
-
     when(copies.copy(anyLong(), any(), anyLong()))
-        .thenThrow(new AssertionError("should not copy again"));
+        .thenThrow(new AssertionError("a non-source copy must not be copied"));
+    String firstJob = convert(seed.tokenB(), "90001");
     String secondJob = convert(seed.tokenB(), "90001");
     TestWait.until(
         Duration.ofSeconds(10),
         () ->
-            "completed"
-                .equals(
-                    jdbc.queryForObject(
-                        "SELECT status FROM crm_copy_job WHERE job_code = ?",
-                        String.class,
-                        secondJob)),
-        "second copy job should complete");
-
-    mvc.perform(
-            post(BASE + "/jobs/" + secondJob + "/items/resolve")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    """
-                    {"token":"%s","items":[{"sourceChannelCode":"WEIDIAN","sourceProductId":"90001"}]}
-                    """
-                        .formatted(seed.tokenB())))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.status").value("ready"))
-        .andExpect(jsonPath("$.data.items[0].status").value("success"))
-        .andExpect(jsonPath("$.data.items[0].targetExternalProductId").value("90002"));
-    assertThat(
             jdbc.queryForObject(
-                """
-                SELECT COUNT(*) FROM crm_kol_item
-                WHERE kol_id = ? AND product_id = ? AND valid_to IS NULL
-                """,
-                Integer.class,
-                seed.kolB(),
-                seed.productId()))
-        .isEqualTo(1);
+                    """
+                    SELECT COUNT(*) FROM crm_copy_job
+                    WHERE job_code IN (?, ?) AND status = 'failed'
+                    """,
+                    Integer.class,
+                    firstJob,
+                    secondJob)
+                == 2,
+        "both copy jobs should fail");
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
     assertThat(
             jdbc.queryForObject(
                 "SELECT used FROM crm_kol_copy_token WHERE kol_id = ?", Integer.class, seed.kolB()))
-        .isEqualTo(1);
+        .isZero();
   }
 
   @Test
@@ -556,6 +514,7 @@ class ProductLinkIT {
     // Task 157: converting the link of a converged (soft-deleted) listing revives the original
     // crm_product row with its code instead of registering a duplicate under a fresh P-code.
     long sourceShopId = createShop("2003", "Revive source shop");
+    markSource(sourceShopId);
     long poolShopId = createShop("2004", "Revive pool shop");
     mvc.perform(put("/admin-api/product/shops/" + poolShopId + "/copy-pool").header(ADMIN, admin))
         .andExpect(status().isOk());
@@ -662,15 +621,13 @@ class ProductLinkIT {
 
   @Test
   void shouldProcessConcurrentKolsForSameCopiedLink() throws Exception {
-    // Three KOLs convert the same copied link at once: the owner's row is idempotent, the other
-    // two each get their own copy of the original. No probe-style barrier here: the Weidian copy
-    // runs inside the shop-item lock, so forcing both calls to overlap would deadlock the lock.
+    // The copied link lives on the pool shop, which is not a source shop. The owner's resubmit
+    // stays idempotent; the other two rows fail and nothing is copied.
     Seed seed = seedOtherKolsCopiedLink();
     long kolC = createKol("ThirdKol", "third151@example.com");
     String tokenC = createToken(kolC, 10);
-    AtomicInteger copySeq = new AtomicInteger(90002);
     when(copies.copy(anyLong(), any(), anyLong()))
-        .thenAnswer(inv -> new CopyResult(String.valueOf(copySeq.getAndIncrement()), null));
+        .thenThrow(new AssertionError("a non-source copy must not be copied"));
 
     String jobA = convert(seed.tokenA(), "90001");
     String jobB = convert(seed.tokenB(), "90001");
@@ -682,55 +639,56 @@ class ProductLinkIT {
             jdbc.queryForObject(
                     """
                     SELECT COUNT(*) FROM crm_copy_job
-                    WHERE job_code IN (?, ?, ?) AND status = 'completed'
+                    WHERE job_code IN (?, ?, ?) AND status <> 'processing'
                     """,
                     Integer.class,
                     jobA,
                     jobB,
                     jobC)
                 == 3,
-        "all three copy jobs should complete");
+        "all three copy jobs should finish");
 
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT status FROM crm_copy_job WHERE job_code = ?", String.class, jobA))
+        .isEqualTo("completed");
+    assertThat(
+            jdbc.queryForObject(
+                """
+                SELECT COUNT(*) FROM crm_copy_job
+                WHERE job_code IN (?, ?) AND status = 'failed'
+                """,
+                Integer.class,
+                jobB,
+                jobC))
+        .isEqualTo(2);
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM crm_kol_item WHERE product_id = ? AND valid_to IS NULL",
                 Integer.class,
                 seed.productId()))
-        .isEqualTo(3);
-    verify(copies, times(2)).copy(seed.poolShopId(), "90001", seed.poolShopId());
-    // Which KOL lands 90002 vs 90003 follows worker-thread scheduling; assert the set.
-    assertThat(
-            jdbc.queryForList(
-                """
-                SELECT weidian_item_id FROM crm_kol_item
-                WHERE kol_id IN (?, ?) AND product_id = ? AND valid_to IS NULL
-                """,
-                String.class,
-                seed.kolB(),
-                kolC,
-                seed.productId()))
-        .containsExactlyInAnyOrder("90002", "90003");
+        .isEqualTo(1);
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
   }
 
   @Test
-  void shouldConvertCopiedLink_whenOriginalShopIsDisabled() throws Exception {
-    // Task 152, the production scenario: originals live in the (now disabled) source shop,
-    // copies in the pool shop. Converting a copied link must not depend on the source shop.
+  void shouldFailCopiedLink_whenOriginalShopIsDisabled() throws Exception {
     Seed seed = seedOtherKolsCopiedLink();
     jdbc.update("UPDATE crm_shop SET status = 0 WHERE id = ?", seed.sourceShopId());
-    when(copies.copy(anyLong(), any(), anyLong())).thenReturn(new CopyResult("90002", null));
+    when(copies.copy(anyLong(), any(), anyLong()))
+        .thenThrow(new AssertionError("a non-source copy must not be copied"));
 
     String jobCode = convert(seed.tokenB(), "90001");
     TestWait.until(
         Duration.ofSeconds(10),
         () ->
-            "completed"
+            "failed"
                 .equals(
                     jdbc.queryForObject(
                         "SELECT status FROM crm_copy_job WHERE job_code = ?",
                         String.class,
                         jobCode)),
-        "copy job should complete");
+        "copy job should fail");
 
     mvc.perform(
             post(BASE + "/jobs/" + jobCode + "/items/resolve")
@@ -741,14 +699,13 @@ class ProductLinkIT {
                     """
                         .formatted(seed.tokenB())))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.status").value("ready"))
-        .andExpect(jsonPath("$.data.items[0].status").value("success"))
-        .andExpect(jsonPath("$.data.items[0].targetExternalProductId").value("90002"));
-    verify(copies, times(1)).copy(seed.poolShopId(), "90001", seed.poolShopId());
+        .andExpect(jsonPath("$.data.items[0].status").value("failed"))
+        .andExpect(jsonPath("$.data.items[0].errorMessage").value("来源商品不属于源店"));
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
     assertThat(
             jdbc.queryForObject(
                 "SELECT used FROM crm_kol_copy_token WHERE kol_id = ?", Integer.class, seed.kolB()))
-        .isEqualTo(1);
+        .isZero();
   }
 
   @Test
@@ -759,6 +716,7 @@ class ProductLinkIT {
     // (2026-11-10 incident shape, #266). The barrier would only be hit by two overlapping
     // copies; with the lock it times out for the single caller.
     Seed seed = seedOtherKolsCopiedLink();
+    markSource(seed.sourceShopId());
     String tokenB2 = createToken(seed.kolB(), 10);
     CountDownLatch oneCopied = new CountDownLatch(1);
     AtomicInteger copySeq = new AtomicInteger(90002);
@@ -781,13 +739,21 @@ class ProductLinkIT {
             jdbc.queryForObject(
                     """
                     SELECT COUNT(*) FROM crm_copy_job
-                    WHERE job_code IN (?, ?) AND status = 'completed'
+                    WHERE job_code IN (?, ?) AND status <> 'processing'
                     """,
                     Integer.class,
                     jobCopy,
                     jobOriginal)
                 == 2,
-        "both concurrent copy jobs should complete");
+        "both concurrent copy jobs should finish");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT status FROM crm_copy_job WHERE job_code = ?", String.class, jobCopy))
+        .isEqualTo("failed");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT status FROM crm_copy_job WHERE job_code = ?", String.class, jobOriginal))
+        .isEqualTo("completed");
 
     assertThat(
             jdbc.queryForObject(
@@ -1417,6 +1383,11 @@ class ProductLinkIT {
         .path("data")
         .path("jobCode")
         .asString();
+  }
+
+  private void markSource(long shopId) throws Exception {
+    mvc.perform(put("/admin-api/product/shops/" + shopId + "/source").header(ADMIN, admin))
+        .andExpect(status().isOk());
   }
 
   private long createShop(String weidianId, String name) throws Exception {
