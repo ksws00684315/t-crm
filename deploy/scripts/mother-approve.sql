@@ -27,6 +27,12 @@ BEGIN
  WHERE t.tenant_id=s.tenant_id AND t.link_id=k.id AND t.item_id=m.item_id
    AND t.item_id=a.mother AND a.link_id=k.id AND b.kol_code=a.kol_code AND a.child=k.weidian_item_id
    AND a.child_shop=k.shop_id AND a.revision=st.revision AND NOT t.verified
+   AND st.source_synced_revision=st.revision AND st.sync_status='SYNCED'
+   AND st.remote_snapshot @> '{"incompleteModels":false}'::jsonb
+   AND jsonb_typeof(st.remote_snapshot->'skus')='array'
+   AND (SELECT jsonb_agg(sku->>'attrKey' ORDER BY (sku->>'attrKey') COLLATE "C")
+        FROM jsonb_array_elements(st.remote_snapshot->'skus') sku) =
+       (SELECT jsonb_agg(key ORDER BY key COLLATE "C") FROM jsonb_array_elements_text(a.sku_keys) v(key))
    AND NOT EXISTS (SELECT FROM crm_mother_target other JOIN crm_kol_item old
        ON old.id=other.link_id AND old.tenant_id=other.tenant_id
        WHERE other.tenant_id=t.tenant_id AND other.item_id=t.item_id AND other.link_id<>t.link_id

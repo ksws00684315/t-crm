@@ -213,6 +213,7 @@ class SystemIT {
             "crm_notification:NO",
             "crm_mother_item:NO",
             "crm_mother_target:NO",
+            "crm_sales_origin:NO",
             "crm_order:NO",
             "crm_order_item:NO",
             "crm_order_receivable_event:NO",

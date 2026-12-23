@@ -2098,4 +2098,78 @@ class ProductSyncWorkerTest {
       command.run();
     }
   }
+
+  @Test
+  void shouldPushToVerifiedBranch() {
+    checkBranchSync(true);
+  }
+
+  @Test
+  void shouldSkipUnverifiedBranch() {
+    checkBranchSync(false);
+  }
+
+  private void checkBranchSync(boolean permitted) {
+    when(kolItems.registryEnabled()).thenReturn(true);
+    when(kolItems.verified(PRODUCT_ID, COPY_ITEM_ID)).thenReturn(permitted);
+    var p = product();
+    p.setName("edited title");
+    p.setStock(501);
+    p.setPrice(new BigDecimal("92.00"));
+    when(products.selectById(PRODUCT_ID)).thenReturn(p);
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("pending", null), copyItem("pending", null)))
+        .thenReturn(
+            List.of(source("success", 5L), copyItem(permitted ? "success" : "skipped", 5L)));
+    var sent =
+        new java.util.HashMap<String, com.tcrm.admin.product.api.WeidianItemSyncApi.ItemValues>();
+    org.mockito.Mockito.doAnswer(
+            call -> {
+              RemoteItem cur = call.getArgument(0);
+              sent.put(cur.itemId(), call.getArgument(1));
+              return null;
+            })
+        .when(weidian)
+        .update(any(), any());
+    when(weidian.probe(anyLong(), anyString()))
+        .thenAnswer(
+            call -> {
+              String id = call.getArgument(1);
+              var v = sent.get(id);
+              return Optional.of(
+                  new RemoteItem(
+                      (long) call.getArgument(0),
+                      id,
+                      v == null ? "t169_系统名" : v.name(),
+                      v == null ? new BigDecimal("20.00") : v.price(),
+                      List.of("https://img.test/a.jpg"),
+                      true,
+                      v == null ? 5 : 501,
+                      List.of(),
+                      true,
+                      null));
+            });
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+    assertThat(sent).hasSize(permitted ? 2 : 1).containsKey("9001");
+    for (var v : sent.values()) {
+      assertThat(v.name()).isEqualTo("edited title");
+      assertThat(v.price()).isEqualByComparingTo("92.00");
+    }
+    verify(weidian, times(permitted ? 1 : 0)).probe(4L, "7001");
+    verify(weidian).updateStock(SHOP_ID, "9001", 501);
+    verify(weidian, times(permitted ? 1 : 0)).updateStock(4L, "7001", 501);
+  }
+
+  @Test
+  void shouldSkipReassignedBranchBeforeProbing() {
+    var reassigned = copy();
+    reassigned.setKolId(22L);
+    when(kolItems.selectById(COPY_ITEM_ID)).thenReturn(reassigned);
+    when(items.listByTask(TASK_ID))
+        .thenReturn(List.of(source("success", 5L), copyItem("pending", null)))
+        .thenReturn(List.of(source("success", 5L), copyItem("skipped", null)));
+    worker.processTask(TASK_ID, Set.of(TENANT_ID));
+    verify(weidian, never()).probe(4L, "7001");
+    verify(weidian, never()).update(any(), any());
+  }
 }

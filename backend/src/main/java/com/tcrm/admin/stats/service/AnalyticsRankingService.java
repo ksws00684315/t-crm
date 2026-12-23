@@ -232,7 +232,10 @@ public class AnalyticsRankingService {
   }
 
   private List<Option> shopOptions() {
-    return shops.listShops().stream().map(s -> new Option(s.id(), s.name(), s.shopCode())).toList();
+    return shops.listShops().stream()
+        .filter(shop -> shop.includesSales())
+        .map(s -> new Option(s.id(), s.name(), s.shopCode()))
+        .toList();
   }
 
   @Transactional(readOnly = true)
@@ -254,7 +257,9 @@ public class AnalyticsRankingService {
     var period = filter.period();
     var prior = period.previous();
     var shopNames =
-        shops.listShops().stream().collect(Collectors.toMap(s -> s.id(), s -> s.name()));
+        shops.listShops().stream()
+            .filter(shop -> shop.includesSales())
+            .collect(Collectors.toMap(s -> s.id(), s -> s.name()));
     var original = filter.scope();
     var scope =
         new ScopeDTO(

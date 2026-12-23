@@ -111,7 +111,7 @@ class OrderImportProcessor implements ImportRowProcessor {
       errors.add(ImportReason.of(SHOP_FORMAT));
     } else {
       shop = shops.findEnabledByWeidianShopId(shopWeidian);
-      if (shop == null) {
+      if (shop == null || !shop.includesSales()) {
         errors.add(ImportReason.of(SHOP_MISSING));
       } else {
         recordImport(shop);

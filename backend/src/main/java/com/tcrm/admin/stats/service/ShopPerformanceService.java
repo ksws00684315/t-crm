@@ -51,6 +51,7 @@ public class ShopPerformanceService {
     var filters = resolved.scope();
     var visibleShops =
         shops.listShops().stream()
+            .filter(shop -> shop.includesSales())
             .filter(shop -> filters.shopId() == null || Objects.equals(shop.id(), filters.shopId()))
             .toList();
     var scope = filters.withVisibleShops(visibleShops.stream().map(ShopAccessDTO::id).toList());

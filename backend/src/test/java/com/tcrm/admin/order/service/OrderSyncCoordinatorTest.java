@@ -54,6 +54,19 @@ class OrderSyncCoordinatorTest {
     Thread.interrupted();
   }
 
+  @Test
+  void excludesCatalogShopFromScheduledAndManualSalesSync() throws Exception {
+    ready();
+    var catalog = new ShopAccessDTO(10L, "renamed", "1633428415", 1, null);
+    when(shops.findShop(10L)).thenReturn(catalog);
+    when(shops.listShops()).thenReturn(List.of(catalog));
+    when(tenants.enabledTenantIds()).thenReturn(List.of(1L));
+    assertThatThrownBy(() -> service.trigger(10L)).hasMessageContaining("disabled");
+    service.scheduled();
+    verify(sync, never()).synchronize(anyLong());
+    assertThat(new ShopAccessDTO(11L, "XD-General", "123", 1, null).includesSales()).isTrue();
+  }
+
   private void ready() throws Exception {
     when(shops.findShop(10L)).thenReturn(new ShopAccessDTO(10L, "Test", "10", 1, null));
     when(auth.authorizedShopIds()).thenReturn(List.of(10L));

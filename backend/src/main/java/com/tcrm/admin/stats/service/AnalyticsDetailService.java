@@ -350,7 +350,11 @@ public class AnalyticsDetailService {
     if (user.tenantId() == null) {
       throw new BusinessException(ErrorCode.AUTH_FORBIDDEN);
     }
-    var visible = shops.listShops().stream().map(ShopAccessDTO::id).toList();
+    var visible =
+        shops.listShops().stream()
+            .filter(shop -> shop.includesSales())
+            .map(ShopAccessDTO::id)
+            .toList();
     if (shopId != null && !visible.contains(shopId)) {
       throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
     }
@@ -458,7 +462,11 @@ public class AnalyticsDetailService {
       String productCode,
       String keyword) {
     var original = resolved.scope();
-    var visible = shops.listShops().stream().map(ShopAccessDTO::id).toList();
+    var visible =
+        shops.listShops().stream()
+            .filter(shop -> shop.includesSales())
+            .map(ShopAccessDTO::id)
+            .toList();
     if (original.shopId() != null && !visible.contains(original.shopId())) {
       throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
     }

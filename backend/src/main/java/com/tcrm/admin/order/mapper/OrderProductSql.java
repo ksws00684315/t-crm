@@ -6,7 +6,11 @@ final class OrderProductSql {
 
   static final String PRODUCT_JOIN =
       """
+      LEFT JOIN crm_sales_product mapped ON mapped.tenant_id = i.tenant_id
+        AND mapped.shop_id = o.shop_id AND mapped.weidian_item_id = i.weidian_item_id
       LEFT JOIN LATERAL (
+        SELECT mapped.product_id AS id WHERE mapped.product_id IS NOT NULL
+        UNION ALL
         SELECT MIN(candidate.id) AS id
         FROM (
           SELECT i.product_id AS id
@@ -24,6 +28,10 @@ final class OrderProductSql {
         ) candidate
         JOIN crm_product source_product ON source_product.id = candidate.id
           AND source_product.tenant_id = i.tenant_id
+        WHERE mapped.product_id IS NULL AND (
+          NOT EXISTS (SELECT 1 FROM crm_mother_item reg WHERE reg.tenant_id = i.tenant_id)
+          OR EXISTS (SELECT 1 FROM crm_managed_product mp
+                     WHERE mp.tenant_id = i.tenant_id AND mp.id = candidate.id))
         HAVING COUNT(DISTINCT candidate.id) = 1
       ) reporting_product ON TRUE
       """;
