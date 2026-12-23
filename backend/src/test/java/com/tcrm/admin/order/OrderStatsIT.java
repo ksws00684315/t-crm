@@ -485,7 +485,7 @@ class OrderStatsIT {
               session
                   .getMapper(OrderDailyStatsMapper.class)
                   .productFacts(scope, "7789", FROM, UNTIL))
-          .filteredOn(p -> "7789".equals(p.spuId()))
+          .filteredOn(p -> p.spu() != null && "7789".equals(p.spuId()))
           .singleElement()
           .satisfies(
               p -> {
