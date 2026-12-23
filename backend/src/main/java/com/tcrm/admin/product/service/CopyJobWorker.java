@@ -339,9 +339,7 @@ public class CopyJobWorker implements ApplicationRunner {
   /** Enabled source shops only. A product on any other shop is not a copy source. */
   private SourceLookup findSource(String weidianItemId) {
     List<ShopDO> sources =
-        shops
-            .selectList(new LambdaQueryWrapper<ShopDO>().eq(ShopDO::getStatus, 1))
-            .stream()
+        shops.selectList(new LambdaQueryWrapper<ShopDO>().eq(ShopDO::getStatus, 1)).stream()
             .filter(shop -> Boolean.TRUE.equals(shop.getSource()))
             .toList();
     if (sources.isEmpty()) {

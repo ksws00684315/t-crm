@@ -655,11 +655,7 @@ class CopyJobWorkerTest {
         .thenReturn(
             Optional.of(
                 new ProbedItem(
-                    "10001",
-                    "Src",
-                    new BigDecimal("9.9"),
-                    "https://wd.geilicdn.com/a.jpg",
-                    true)));
+                    "10001", "Src", new BigDecimal("9.9"), "https://wd.geilicdn.com/a.jpg", true)));
     when(products.selectOne(any())).thenReturn(null);
     when(products.findDeletedShopItemId(anyLong(), any())).thenReturn(null);
     when(codes.next()).thenReturn("P000001");
@@ -701,8 +697,7 @@ class CopyJobWorkerTest {
     when(shops.selectList(any())).thenReturn(List.of(shop(5L)));
     when(products.selectList(any())).thenReturn(List.of());
     when(copies.probe(5L, "10001"))
-        .thenReturn(
-            Optional.of(new ProbedItem("10001", "Src", new BigDecimal("9.9"), null, true)));
+        .thenReturn(Optional.of(new ProbedItem("10001", "Src", new BigDecimal("9.9"), null, true)));
     when(products.selectOne(any())).thenReturn(null);
     when(products.findDeletedShopItemId(anyLong(), any())).thenReturn(null);
     when(codes.next()).thenReturn("P000001");

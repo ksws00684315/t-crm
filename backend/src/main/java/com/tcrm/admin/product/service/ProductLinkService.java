@@ -536,7 +536,10 @@ public class ProductLinkService {
     }
   }
 
-  /** One source-shop product for this item id. Any other shop, or more than one source shop, stays empty. */
+  /**
+   * One source-shop product for this item id. Any other shop, or more than one source shop, stays
+   * empty.
+   */
   private Long uniqueSourceShop(String weidianItemId) {
     List<ProductDO> found =
         products.selectList(
