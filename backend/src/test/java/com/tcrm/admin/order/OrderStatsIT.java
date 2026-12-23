@@ -468,6 +468,43 @@ class OrderStatsIT {
     checkFirstShopSpu(jdbc, factory);
     checkRankingInventory(jdbc, factory);
     checkCreatorCommissionExpenses(jdbc, factory);
+    checkHistoricalOrigin(jdbc, factory);
+  }
+
+  private static void checkHistoricalOrigin(JdbcTemplate jdbc, SqlSessionFactory factory) {
+    jdbc.update("INSERT INTO crm_mother_item VALUES (4,12,'7789')");
+    jdbc.update(
+        "INSERT INTO crm_mother_target(tenant_id,item_id,link_id) VALUES (4,'7789',951),(4,'7789',952)");
+    jdbc.update("UPDATE crm_kol_item SET valid_to=now() WHERE id=952");
+    assertThat(
+            jdbc.queryForObject("SELECT count(*) FROM crm_sync_link WHERE tenant_id=4", Long.class))
+        .isZero();
+    try (var session = factory.openSession()) {
+      var scope = new ScopeDTO(4, null, 11L, null, null, java.util.List.of(11L));
+      assertThat(
+              session
+                  .getMapper(OrderDailyStatsMapper.class)
+                  .productFacts(scope, "7789", FROM, UNTIL))
+          .filteredOn(p -> "7789".equals(p.spuId()))
+          .singleElement()
+          .satisfies(
+              p -> {
+                assertThat(p.units()).isEqualTo(5);
+                assertThat(p.sales()).isEqualByComparingTo("500");
+                assertThat(p.cohortRefunds()).isEqualByComparingTo("30");
+              });
+      var products = session.getMapper(com.tcrm.admin.product.mapper.ProductMapper.class);
+      assertThat(products.paidSales(java.util.List.of(92L), 9L))
+          .singleElement()
+          .satisfies(p -> assertThat(p.quantity()).isEqualTo(5L));
+      var inventory =
+          new com.tcrm.admin.product.api.ProductAccessApi.RankingInventoryScope(
+              4, java.util.List.of(11L), null, null, null, null, java.util.List.of(92L));
+      assertThat(products.rankingInventory(inventory))
+          .filteredOn(p -> p.productId() != null)
+          .singleElement()
+          .satisfies(p -> assertThat(p.linkedCreatorCount()).isEqualTo(1));
+    }
   }
 
   private static void checkCreatorCommissionExpenses(JdbcTemplate jdbc, SqlSessionFactory factory) {

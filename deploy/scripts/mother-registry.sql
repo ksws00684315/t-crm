@@ -27,8 +27,22 @@ CREATE TEMP TABLE children(
 \copy mothers FROM '05-母商品核验.csv' CSV HEADER
 \copy children FROM '01-唯一映射.csv' CSV HEADER
 
+CREATE TEMP TABLE history (
+ child text PRIMARY KEY CHECK (child ~ '^[0-9]{1,32}$'),
+ item text NOT NULL REFERENCES mothers(item)
+) ON COMMIT DROP;
+\if :{?expected_origins}
+\copy history FROM '06-历史销售归集.csv' CSV HEADER
+CREATE TEMP TABLE history_check (ok boolean NOT NULL CHECK (ok)) ON COMMIT DROP;
+INSERT INTO history_check SELECT
+ (SELECT count(*) FROM history)=:'expected_origins'::int
+ AND NOT EXISTS (SELECT FROM history JOIN mothers ON history.child=mothers.item)
+ AND NOT EXISTS (SELECT child,item FROM children EXCEPT SELECT child,item FROM history)
+ AND NOT EXISTS (SELECT old_item,item FROM mothers EXCEPT SELECT child,item FROM history);
+\endif
+
 LOCK TABLE crm_shop,crm_kol,crm_product,crm_kol_item,crm_kol_cleanup_item,
- crm_mother_item,crm_mother_target IN SHARE ROW EXCLUSIVE MODE;
+ crm_mother_item,crm_mother_target,crm_sales_origin IN SHARE ROW EXCLUSIVE MODE;
 CREATE TEMP TABLE scope ON COMMIT DROP AS
  SELECT s.tenant_id,s.id AS parent_shop,d.id AS child_shop,:'owner'::text AS owner,
         :'expected_mothers'::int AS expected_mothers,:'expected_children'::int AS expected_children
@@ -38,6 +52,10 @@ CREATE TEMP TABLE scope ON COMMIT DROP AS
    AND NOT s.is_deleted AND NOT d.is_deleted
    AND (NOT :'apply_registry'::boolean OR (s.status=1 AND d.status=1));
 
+ANALYZE scope;
+ANALYZE mothers;
+ANALYZE children;
+ANALYZE history;
 DO $$
 BEGIN
  IF (SELECT count(*) FROM scope)<>1 OR NOT EXISTS(SELECT FROM mothers)
@@ -93,6 +111,17 @@ INSERT INTO crm_mother_item(tenant_id,shop_id,item_id)
 INSERT INTO crm_mother_target(tenant_id,item_id,link_id,origin,verified)
  SELECT tenant_id,item,link_id,origin,false FROM resolved
  ON CONFLICT (tenant_id,link_id) DO NOTHING;
+
+INSERT INTO crm_sales_origin(tenant_id,shop_id,weidian_item_id,mother_item_id)
+ SELECT tenant_id,child_shop,child,item FROM scope CROSS JOIN history
+ ON CONFLICT (tenant_id,shop_id,weidian_item_id) DO NOTHING;
+DO $$
+BEGIN
+ IF EXISTS(SELECT tenant_id,child_shop,child,item FROM scope CROSS JOIN history
+           EXCEPT SELECT a.tenant_id,a.shop_id,a.weidian_item_id,a.mother_item_id
+           FROM crm_sales_origin a JOIN scope s ON a.tenant_id=s.tenant_id AND a.shop_id=s.child_shop)
+ THEN RAISE EXCEPTION 'Historical sales origin conflicts with reviewed file'; END IF;
+END $$;
 
 SELECT count(*) AS mothers,count(p.id) AS archived,count(*)-count(p.id) AS pending_pull
  FROM scope s CROSS JOIN mothers m LEFT JOIN crm_product p ON p.tenant_id=s.tenant_id

@@ -237,9 +237,11 @@ public interface OrderDailyStatsMapper {
         WHERE i.tenant_id = #{tenantId} AND NOT i.is_deleted
         UNION ALL
         SELECT 'ITEM', p.shop_id, i.kol_id, p.owner_id,
-               COALESCE('product:' || i.product_id, i.weidian_item_id), i.sku_id,
+               COALESCE('product:' || COALESCE(mapped.product_id, i.product_id), i.weidian_item_id), i.sku_id,
                0, i.quantity, i.pay_amount, 0, 0
         FROM crm_order_item i JOIN paid p ON p.id = i.order_id
+        LEFT JOIN crm_sales_product mapped ON mapped.tenant_id = i.tenant_id
+          AND mapped.shop_id = p.shop_id AND mapped.weidian_item_id = i.weidian_item_id
         WHERE i.tenant_id = #{tenantId} AND NOT i.is_deleted AND i.kol_id IS NOT NULL
           AND i.weidian_item_id != ''
           AND p.attribution_status = 'ATTRIBUTED'
@@ -250,10 +252,12 @@ public interface OrderDailyStatsMapper {
         FROM refund_facts
         UNION ALL
         SELECT 'ITEM', r.shop_id, i.kol_id, r.owner_id,
-               COALESCE('product:' || i.product_id, i.weidian_item_id), i.sku_id, 0, 0, 0,
+               COALESCE('product:' || COALESCE(mapped.product_id, i.product_id), i.weidian_item_id), i.sku_id, 0, 0, 0,
                CASE WHEN r.cohort THEN r.amount ELSE 0 END,
                CASE WHEN NOT r.cohort THEN r.amount ELSE 0 END
         FROM refund_facts r JOIN crm_order_item i ON i.id = r.order_item_id AND i.order_id = r.order_id
+        LEFT JOIN crm_sales_product mapped ON mapped.tenant_id = i.tenant_id
+          AND mapped.shop_id = r.shop_id AND mapped.weidian_item_id = i.weidian_item_id
         WHERE i.tenant_id = #{tenantId} AND NOT i.is_deleted AND i.kol_id IS NOT NULL
           AND i.weidian_item_id != ''
           AND r.attribution_status = 'ATTRIBUTED'

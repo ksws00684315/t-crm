@@ -125,7 +125,7 @@ public class ProductService {
       String sales =
           "COALESCE((SELECT SUM(oi.quantity) "
               + ProductMapper.PAID_SALES_FROM
-              + " AND oi.product_id = crm_product.id AND oi.tenant_id = crm_product.tenant_id"
+              + " AND COALESCE(mapped.product_id, oi.product_id) = crm_product.id AND oi.tenant_id = crm_product.tenant_id"
               + (ownerId == null ? "" : " AND o.bd_user_id = {2}")
               + "), 0) BETWEEN {0} AND {1}";
       long from = filter.minSales() == null ? 0 : filter.minSales();

@@ -460,6 +460,9 @@ public class ProductSyncWorker implements ApplicationRunner {
       KolItemDO mapping = kolItems.selectById(copy.getKolItemId());
       if (mapping == null
           || mapping.getValidTo() != null
+          || !Objects.equals(mapping.getShopId(), copy.getShopId())
+          || !Objects.equals(mapping.getWeidianItemId(), copy.getWeidianItemId())
+          || !Objects.equals(mapping.getKolId(), copy.getKolId())
           || (kolItems.registryEnabled() && !kolItems.verified(product.getId(), mapping.getId()))) {
         skip(copy, COPY_GONE);
         touchTask(task.getId(), Instant.now());

@@ -49,18 +49,20 @@ public interface ProductMapper extends BaseMapper<ProductDO> {
       """
       FROM crm_order_item oi
       JOIN crm_order o ON o.id = oi.order_id AND o.tenant_id = oi.tenant_id AND NOT o.is_deleted
+      LEFT JOIN crm_sales_product mapped ON mapped.tenant_id = oi.tenant_id
+        AND mapped.shop_id = o.shop_id AND mapped.weidian_item_id = oi.weidian_item_id
       WHERE NOT oi.is_deleted AND o.pay_time IS NOT NULL AND o.attribution_status = 'ATTRIBUTED'
       """;
 
   record ProductSales(Long productId, Long quantity) {}
 
   @Select(
-      "<script>SELECT oi.product_id, SUM(oi.quantity) AS quantity "
+      "<script>SELECT COALESCE(mapped.product_id, oi.product_id) AS product_id, SUM(oi.quantity) AS quantity "
           + PAID_SALES_FROM
-          + " AND oi.product_id IN "
+          + " AND COALESCE(mapped.product_id, oi.product_id) IN "
           + "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>"
           + " <if test='ownerId != null'>AND o.bd_user_id = #{ownerId}</if>"
-          + " GROUP BY oi.product_id</script>")
+          + " GROUP BY COALESCE(mapped.product_id, oi.product_id)</script>")
   List<ProductSales> paidSales(@Param("ids") Collection<Long> ids, @Param("ownerId") Long ownerId);
 
   /**
@@ -116,11 +118,18 @@ public interface ProductMapper extends BaseMapper<ProductDO> {
         AND id IN
         <foreach collection="s.shopIds" item="shop" open="(" separator="," close=")">#{shop}</foreach>
       ), links AS (
-        SELECT m.product_id, m.shop_id, m.kol_id, m.weidian_item_id, m.item_name, shop.status
+        SELECT COALESCE(mapped.product_id, m.product_id) AS product_id, m.shop_id, m.kol_id, m.weidian_item_id, m.item_name, shop.status
         FROM crm_kol_item m
         JOIN visible_shops shop ON shop.id = m.shop_id
         JOIN crm_kol k ON k.id = m.kol_id AND k.tenant_id = m.tenant_id AND NOT k.is_deleted
-        WHERE m.tenant_id = #{s.tenantId} AND m.product_id IS NOT NULL
+        LEFT JOIN crm_sales_product mapped ON mapped.tenant_id = m.tenant_id
+          AND mapped.shop_id = m.shop_id AND mapped.weidian_item_id = m.weidian_item_id
+        WHERE m.tenant_id = #{s.tenantId} AND (
+          (m.product_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM crm_mother_item reg WHERE reg.tenant_id = m.tenant_id))
+          OR (mapped.product_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM crm_mother_target t WHERE t.tenant_id = m.tenant_id AND t.link_id = m.id))
+        )
           AND m.valid_from &lt;= CURRENT_TIMESTAMP
           AND (m.valid_to IS NULL OR m.valid_to &gt; CURRENT_TIMESTAMP)
         <if test="s.ownerId != null">AND k.bd_user_id = #{s.ownerId}</if>
@@ -143,6 +152,7 @@ public interface ProductMapper extends BaseMapper<ProductDO> {
         </if>
       ), eligible AS (
         SELECT p.id FROM crm_product p
+        JOIN crm_managed_product mp ON mp.tenant_id = p.tenant_id AND mp.id = p.id
         WHERE p.tenant_id = #{s.tenantId} AND NOT p.is_deleted
         AND (
           <if test="s.ownerId == null and s.creatorIds == null and s.inviterIds == null">
