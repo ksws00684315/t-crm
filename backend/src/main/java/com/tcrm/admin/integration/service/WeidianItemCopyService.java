@@ -326,9 +326,7 @@ public class WeidianItemCopyService implements WeidianItemCopyApi, ProductInvent
     // fails with 200056 "SKU标题不能为空" (task 130). The source attribute ids belong to the
     // source shop, so they are sent as temporary attributes, which the target shop accepts as-is.
     List<AttributeGroup> attributes = attributes(raw);
-    // A copy must carry the source delivery methods: vdian.item.update requires itemDeliveryList,
-    // so a copy created without them can never be synced (task 186). Never invent one when the
-    // source read carries none.
+    // Copy the source delivery methods when available. Never invent a default.
     List<Integer> deliveryTypes = deliveryTypes(raw);
     return new AddItemRequest(
         attributes.isEmpty() ? null : attributes,

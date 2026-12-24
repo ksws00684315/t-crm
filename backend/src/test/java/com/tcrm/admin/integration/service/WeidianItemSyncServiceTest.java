@@ -36,6 +36,8 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -549,29 +551,40 @@ class WeidianItemSyncServiceTest {
     verify(weidian, never()).updateItem(anyLong(), any());
   }
 
-  @Test
-  void shouldFailUpdateBeforeCallingWeidian_whenDeliveryMethodsAreMissing() throws Exception {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"", "\"itemDeliveryDTOs\":[],", "\"itemDeliveryDTOs\":[{\"deliveryId\":4},{}],"})
+  void shouldOmitMissingDeliveryMethodsWhenUpdatingTitlePriceAndStock(String delivery)
+      throws Exception {
+    String raw =
+        """
+        {%s"itemid":"7004","item_name":"原名称","seller_id":"shop-1","price":"9.00",
+         "status":"onsale","imgs":["https://img.example/a.jpg"],
+         "free_delivery":1,"remote_free_delivery":0,"itemTemplateInfo":{"template_id":123},
+         "attrList":[{"attrTitle":"颜色","attrValues":[{"attrId":101,"attrValue":"红色"}]}],
+         "skus":[{"id":"9001","attr_ids":"101","price":"9.00","stock":2}]}
+        """;
     when(weidian.itemForSync(eq(1L), any()))
-        .thenReturn(
-            parser.item(
-                json.readTree(
-                    """
-                    {"itemid":"7004","item_name":"无配送","seller_id":"shop-1","price":"9.00",
-                     "status":"onsale","imgs":["https://img.example/a.jpg"]}
-                    """)));
-
+        .thenReturn(parser.item(json.readTree(raw.formatted(delivery))));
     RemoteItem current = service.probe(1L, "7004").orElseThrow();
-    assertThatThrownBy(
-            () ->
-                service.update(
-                    current,
-                    new ItemValues(
-                        "新名称", List.of("https://img.example/c.jpg"), null, true, List.of())))
-        .isInstanceOfSatisfying(
-            BusinessException.class,
-            error ->
-                assertThat(error.getMessage()).isEqualTo(WeidianItemSyncService.DELIVERY_MISSING));
-    verify(weidian, never()).updateItem(anyLong(), any());
+    service.update(
+        current,
+        new ItemValues(
+            "新名称",
+            List.of("https://img.example/a.jpg"),
+            BigDecimal.TEN,
+            true,
+            List.of(new SkuValue(9001L, BigDecimal.TEN, 9, null))));
+    ArgumentCaptor<UpdateItemRequest> captor = ArgumentCaptor.forClass(UpdateItemRequest.class);
+    verify(weidian).updateItem(eq(1L), captor.capture());
+    UpdateItemRequest request = captor.getValue();
+    assertThat(json.readTree(json.writeValueAsString(request)).has("itemDeliveryList")).isFalse();
+    assertThat(request.itemName()).isEqualTo("新名称");
+    assertThat(request.skus().getFirst().price()).isEqualByComparingTo(BigDecimal.TEN);
+    assertThat(request.skus().getFirst().stock()).isEqualTo(9);
+    assertThat(request.expressFeeTemplateId()).isEqualTo(123L);
+    assertThat(request.freeDelivery()).isTrue();
+    assertThat(request.remoteFreeDelivery()).isFalse();
   }
 
   @Test
