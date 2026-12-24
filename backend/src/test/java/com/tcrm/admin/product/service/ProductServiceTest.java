@@ -14,6 +14,8 @@ import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
 import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
 import com.tcrm.admin.product.mapper.ShopMapper;
+import com.tcrm.admin.product.model.ProductChildRow;
+import com.tcrm.admin.product.model.ProductCopyTotal;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ShopDO;
@@ -115,6 +117,23 @@ class ProductServiceTest {
     when(products.selectPage(ArgumentMatchers.<Page<ProductDO>>any(), any())).thenReturn(page);
     when(skus.summarize(List.of(7L)))
         .thenReturn(List.of(new ProductSkuMapper.Summary(7L, totalModels, totalStock, min, max)));
+  }
+
+  @Test
+  void childListIncludesPendingBindingsWithoutChangingSyncTotals() {
+    stubPage(1, 5L, BigDecimal.ONE, BigDecimal.ONE);
+    when(products.registryEnabled()).thenReturn(true);
+    when(products.selectById(7L)).thenReturn(product());
+    var count = new ProductCopyTotal();
+    count.setProductId(7L);
+    count.setTotal(1);
+    when(kolItems.childCounts(List.of(7L), true, null)).thenReturn(List.of(count));
+    var child = new ProductChildRow("777", "creator", "K01", "branch", "S02");
+    when(kolItems.children(7L, true, null)).thenReturn(List.of(child));
+    var rows = service.page(filter()).items();
+    assertThat(service.childCounts(rows)).containsEntry(7L, 1);
+    assertThat(service.children(7L)).containsExactly(child);
+    assertThat(rows.getFirst().copyTotal()).isZero();
   }
 
   @Test

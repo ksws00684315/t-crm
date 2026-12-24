@@ -39,8 +39,13 @@ public record ProductVO(
     Instant lastSyncedAt,
     String lastError,
     String minPrice,
-    String maxPrice) {
+    String maxPrice,
+    Integer childCount) {
   static ProductVO from(ProductDTO p) {
+    return from(p, null);
+  }
+
+  static ProductVO from(ProductDTO p, Integer childCount) {
     return new ProductVO(
         p.id(),
         p.productCode(),
@@ -68,6 +73,7 @@ public record ProductVO(
         p.lastSyncedAt(),
         p.lastError(),
         ProductRules.priceText(p.minPrice()),
-        ProductRules.priceText(p.maxPrice()));
+        ProductRules.priceText(p.maxPrice()),
+        childCount);
   }
 }

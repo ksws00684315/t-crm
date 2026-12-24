@@ -18,6 +18,7 @@ export interface SourceProduct {
   status: 0 | 1;
   createTime: string | null;
   modelCount?: number;
+  childCount?: number;
   stock?: number | string | null;
   salesQuantity?: string | null;
   updateTime: string | null;
@@ -128,4 +129,16 @@ export function uploadSourceProductImage(id: string, file: File): Promise<string
   const data = new FormData();
   data.append("file", file);
   return http.request({ method: "post", url: `/product/products/${id}/images`, data });
+}
+
+export interface ProductChild {
+  itemId: string;
+  creatorName: string;
+  creatorCode: string;
+  shopName: string;
+  shopCode: string;
+}
+
+export function listProductChildren(id: string): Promise<ProductChild[]> {
+  return http.request({ method: "get", url: `/product/products/${id}/children` });
 }

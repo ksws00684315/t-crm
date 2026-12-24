@@ -10,6 +10,7 @@ import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.mapper.ProductSkuMapper;
 import com.tcrm.admin.product.mapper.ProductSyncStateMapper;
 import com.tcrm.admin.product.mapper.ShopMapper;
+import com.tcrm.admin.product.model.ProductChildRow;
 import com.tcrm.admin.product.model.ProductCopyTotal;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ProductSkuDO;
@@ -200,6 +201,28 @@ public class ProductService {
         .stream()
         .map(ProductDO::getId)
         .toList();
+  }
+
+  public Map<Long, Integer> childCounts(List<ProductDTO> rows) {
+    if (rows.isEmpty()) {
+      return Map.of();
+    }
+    List<Long> ids = rows.stream().map(ProductDTO::id).toList();
+    Map<Long, Integer> counts = new HashMap<>();
+    for (ProductCopyTotal row :
+        kolItems.childCounts(ids, products.registryEnabled(), childOwner())) {
+      counts.put(row.getProductId(), row.getTotal());
+    }
+    return counts;
+  }
+
+  public List<ProductChildRow> children(Long id) {
+    require(id);
+    return kolItems.children(id, products.registryEnabled(), childOwner());
+  }
+
+  private Long childOwner() {
+    return current.user().ownScope() ? current.id() : null;
   }
 
   public ProductDTO get(Long id) {

@@ -8,6 +8,7 @@ import com.tcrm.admin.product.model.KolItemLinkRow;
 import com.tcrm.admin.product.model.KolItemOwnerRow;
 import com.tcrm.admin.product.model.KolItemShopRow;
 import com.tcrm.admin.product.model.KolPortalItemRow;
+import com.tcrm.admin.product.model.ProductChildRow;
 import com.tcrm.admin.product.model.ProductCopyTotal;
 import java.time.Instant;
 import java.util.Collection;
@@ -87,6 +88,48 @@ public interface KolItemMapper extends BaseMapper<KolItemDO> {
       </script>
       """)
   List<ProductCopyTotal> countCurrentByProductIds(@Param("ids") Collection<Long> ids);
+
+  // Display current bindings, including those pending approval for writes.
+  String CHILD_BINDINGS =
+      """
+      FROM crm_product p
+      <choose>
+      <when test="managed">
+        JOIN crm_mother_item m ON m.tenant_id=p.tenant_id AND m.shop_id=p.shop_id AND m.item_id=p.weidian_item_id
+        JOIN crm_mother_target t ON t.tenant_id=m.tenant_id AND t.item_id=m.item_id
+        JOIN crm_kol_item b ON b.tenant_id=t.tenant_id AND b.id=t.link_id
+      </when>
+      <otherwise>
+        JOIN crm_kol_item b ON b.tenant_id=p.tenant_id AND b.product_id=p.id
+      </otherwise>
+      </choose>
+      JOIN crm_kol k ON k.tenant_id=b.tenant_id AND k.id=b.kol_id AND NOT k.is_deleted
+      JOIN crm_shop s ON s.tenant_id=b.tenant_id AND s.id=b.shop_id AND NOT s.is_deleted
+      WHERE NOT p.is_deleted AND b.valid_from &lt;= CURRENT_TIMESTAMP
+        AND (b.valid_to IS NULL OR b.valid_to &gt; CURRENT_TIMESTAMP)
+      <if test="owner != null">AND k.bd_user_id=#{owner}</if>
+      """;
+
+  @Select(
+      "<script>SELECT p.id AS product_id, COUNT(*) AS total "
+          + CHILD_BINDINGS
+          + """
+      AND p.id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      GROUP BY p.id
+      </script>
+      """)
+  List<ProductCopyTotal> childCounts(
+      @Param("ids") Collection<Long> ids,
+      @Param("managed") boolean managed,
+      @Param("owner") Long owner);
+
+  @Select(
+      "<script>SELECT b.weidian_item_id AS item_id, k.name AS creator_name, k.kol_code AS creator_code, s.shop_name, s.shop_code "
+          + CHILD_BINDINGS
+          + " AND p.id=#{id} ORDER BY b.id</script>")
+  List<ProductChildRow> children(
+      @Param("id") Long id, @Param("managed") boolean managed, @Param("owner") Long owner);
 
   /** True when any current mapping uses this shop + weidian item as an exclusive item. */
   @Select(

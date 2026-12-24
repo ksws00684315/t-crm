@@ -2,6 +2,7 @@ package com.tcrm.admin.product.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.tcrm.admin.product.api.ProductInventoryApi;
+import com.tcrm.admin.product.model.ProductChildRow;
 import com.tcrm.admin.product.service.ProductService;
 import com.tcrm.admin.product.service.ProductSyncService;
 import com.tcrm.admin.shared.AuditLog;
@@ -45,7 +46,15 @@ public class ProductController {
   @GetMapping
   @SaCheckPermission("product:view")
   public R<PageResult<ProductVO>> list(@Valid @ModelAttribute ProductQuery q) {
-    return R.ok(products.page(q.toFilter()).map(ProductVO::from));
+    var page = products.page(q.toFilter());
+    var counts = products.childCounts(page.items());
+    return R.ok(page.map(p -> ProductVO.from(p, counts.getOrDefault(p.id(), 0))));
+  }
+
+  @GetMapping("/{id}/children")
+  @SaCheckPermission("product:view")
+  public R<java.util.List<ProductChildRow>> children(@PathVariable @Min(1) Long id) {
+    return R.ok(products.children(id));
   }
 
   @GetMapping("/pending-mothers")
