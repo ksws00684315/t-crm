@@ -347,6 +347,37 @@ class ProductSyncServiceTest {
 
   @Test
   void addsSellerItemWithBaseline() {
+    addSellerItem(false, false);
+    verify(products, never()).registerMother(any(), any(), any());
+  }
+
+  @Test
+  void registersNewMotherDuringImport() {
+    addSellerItem(true, false);
+    verify(products).registerMother(1L, SHOP_ID, "9001");
+  }
+
+  @Test
+  void importsPreviouslyRegisteredMotherWithoutDuplicateRegistration() {
+    addSellerItem(true, true);
+    verify(products, never()).registerMother(any(), any(), any());
+  }
+
+  @Test
+  void rejectsNonSourceShopBeforeReadingWeidianWhenManaged() {
+    when(products.registryEnabled()).thenReturn(true);
+    assertThatThrownBy(() -> sync.addSource(SHOP_ID, "9001")).isInstanceOf(BusinessException.class);
+    verify(weidian, never()).probe(SHOP_ID, "9001");
+    verify(products, never()).registerMother(any(), any(), any());
+  }
+
+  private void addSellerItem(boolean managed, boolean registered) {
+    ShopDO source = new ShopDO();
+    source.setSource(true);
+    source.setTenantId(1L);
+    when(shops.requireEnabled(Long.valueOf(SHOP_ID))).thenReturn(source);
+    when(products.registryEnabled()).thenReturn(managed);
+    when(products.listedMother(SHOP_ID, "9001")).thenReturn(registered);
     when(products.findDeletedShopItemId(SHOP_ID, "9001")).thenReturn(null);
     var remote =
         new RemoteItem(
