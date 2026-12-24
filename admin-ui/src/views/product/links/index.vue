@@ -13,6 +13,8 @@ import {
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import {
+  listProductChildren,
+  type ProductChild,
   listRefreshTargets,
   refreshSourceProduct,
   listSourceProducts,
@@ -216,7 +218,14 @@ const columns = computed<DataColumn[]>(() => [
   { key: "status", label: t("common.status"), minWidth: 72 },
   { key: "syncStatus", label: t("productLinks.syncStatus"), minWidth: 112 },
   { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 138 },
-  { key: "actions", label: t("common.actions"), minWidth: 212 }
+  {
+    key: "childCount",
+    label: t("productLinks.childCount"),
+    minWidth: 100,
+    interactive: true,
+    tooltip: false
+  },
+  { key: "actions", label: t("common.actions"), minWidth: 175 }
 ]);
 
 const SOURCE_SYNC_STATE_KEYS: Record<string, string> = {
@@ -264,16 +273,48 @@ function openProduct(id: string, edit = false): void {
   void router.push({ name: edit ? "ProductLinkEdit" : "ProductLinkDetail", params: { id } });
 }
 
+const childProduct = ref<SourceProduct>();
+const childRows = ref<ProductChild[]>([]);
+const childVisible = ref(false);
+const childLoading = ref(false);
+let childRequest = 0;
+async function showChildren(row: SourceProduct) {
+  const seq = ++childRequest;
+  childProduct.value = row;
+  childVisible.value = true;
+  childRows.value = [];
+  childLoading.value = true;
+  try {
+    const rows = await listProductChildren(row.id);
+    if (seq === childRequest) childRows.value = rows;
+  } catch (error) {
+    if (seq === childRequest && childVisible.value) {
+      childVisible.value = false;
+      notifyError(error);
+    }
+  } finally {
+    if (seq === childRequest) childLoading.value = false;
+  }
+}
+
 function actions(row: SourceProduct): RowAction[] {
   const publish = row.status === 0;
   const action = t(publish ? "productLinks.putOnSale" : "productLinks.takeOffSale");
   return [
     {
       key: "edit",
-      label: t("common.edit"),
+      label: t("productLinks.editListing"),
       testId: "source-product-edit",
       hidden: !abilities.value.canEditProduct,
       onClick: () => openProduct(row.id, true)
+    },
+    {
+      key: publish ? "on-sale" : "off-sale",
+      label: action,
+      testId: publish ? "source-product-on-sale" : "source-product-off-sale",
+      hidden: !abilities.value.canChangeStatus,
+      disabled: pending.value !== null,
+      onClick: () => void changeStatus(row, action)
     },
     {
       key: "update",
@@ -288,14 +329,6 @@ function actions(row: SourceProduct): RowAction[] {
       label: t("productLinks.updateLog"),
       testId: "source-product-update-log",
       onClick: () => void router.push({ name: "ProductLinkUpdateLog", params: { id: row.id } })
-    },
-    {
-      key: publish ? "on-sale" : "off-sale",
-      label: action,
-      testId: publish ? "source-product-on-sale" : "source-product-off-sale",
-      hidden: !abilities.value.canChangeStatus,
-      disabled: pending.value !== null,
-      onClick: () => void changeStatus(row, action)
     }
   ];
 }
@@ -874,14 +907,69 @@ onActivated(() => {
       <template #cell-weidianItemId="{ row }"
         ><CopyText :value="asProduct(row).weidianItemId"
       /></template>
+      <template #cell-childCount="{ row }">
+        <el-button
+          v-if="asProduct(row).id"
+          link
+          type="primary"
+          data-test="child-count"
+          @click.stop="showChildren(asProduct(row))"
+          >{{ asProduct(row).childCount ?? 0 }}</el-button
+        >
+      </template>
       <template #actions="{ row }"
-        ><RowActions v-if="asProduct(row).id" :actions="actions(asProduct(row))"
+        ><RowActions
+          v-if="asProduct(row).id"
+          class="listing-actions"
+          :actions="actions(asProduct(row))"
       /></template>
     </DataTable>
+    <el-drawer
+      v-model="childVisible"
+      direction="rtl"
+      size="min(780px, 100vw)"
+      destroy-on-close
+      :title="t('productLinks.childList')"
+    >
+      <p class="child-parent">{{ childProduct?.name }} · {{ childProduct?.weidianItemId }}</p>
+      <el-table v-loading="childLoading" :data="childRows" stripe max-height="calc(100dvh - 185px)">
+        <el-table-column
+          type="index"
+          :label="t('productLinks.childIndex')"
+          width="72"
+          align="center"
+        />
+        <el-table-column :label="t('productLinks.childProductId')" min-width="155">
+          <template #default="{ row }"><CopyText :value="row.itemId" /></template>
+        </el-table-column>
+        <el-table-column :label="t('productLinks.childCreator')" min-width="195">
+          <template #default="{ row }">{{
+            t("common.nameWithCode", { name: row.creatorName, code: row.creatorCode })
+          }}</template>
+        </el-table-column>
+        <el-table-column :label="t('productLinks.childShop')" min-width="190">
+          <template #default="{ row }">{{
+            t("common.nameWithCode", { name: row.shopName, code: row.shopCode })
+          }}</template>
+        </el-table-column>
+      </el-table>
+    </el-drawer>
   </div>
 </template>
 
 <style scoped>
+.listing-actions.actions-cell {
+  display: inline-grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: var(--tcrm-space-2) var(--tcrm-space-3);
+  justify-items: center;
+}
+.child-parent {
+  color: var(--el-text-color-secondary);
+  margin: 0 0 var(--tcrm-space-4);
+  overflow-wrap: anywhere;
+}
+
 .link-filters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

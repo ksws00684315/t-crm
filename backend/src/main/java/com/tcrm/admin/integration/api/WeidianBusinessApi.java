@@ -229,12 +229,11 @@ public interface WeidianBusinessApi {
   record DeleteItemRequest(@JsonProperty("itemid") String itemId) {}
 
   /**
-   * vdian.item.update 1.5 (doc 232). The caller always sends the four required fields ({@code
-   * itemId}, {@code itemName}, {@code imgs}, {@code itemDeliveryList}) and an explicit {@code
-   * status}; null components are omitted from the JSON so Weidian keeps fields that were not read.
-   * For an item with SKUs every current SKU is sent with {@code skuId}, {@code price}, {@code
-   * stock} and {@code attrIds}. The shop-property parameter is named {@code shopPropertyDOS} as in
-   * the parameter table (ADR-041 §9, doc 232's example says {@code shopProperties}).
+   * vdian.item.update 1.5 (doc 232). Send explicit status. When the read omits delivery methods,
+   * omit itemDeliveryList instead of sending an empty list or a guessed default. For an item with
+   * SKUs every current SKU is sent with {@code skuId}, {@code price}, {@code stock} and {@code
+   * attrIds}. The shop-property parameter is named {@code shopPropertyDOS} as in the parameter
+   * table (ADR-041 §9, doc 232's example says {@code shopProperties}).
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   record UpdateItemRequest(

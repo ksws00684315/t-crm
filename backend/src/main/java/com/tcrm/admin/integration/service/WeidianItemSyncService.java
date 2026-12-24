@@ -63,9 +63,6 @@ import tools.jackson.databind.node.ObjectNode;
 public class WeidianItemSyncService implements WeidianItemSyncApi {
   private static final Logger LOG = LoggerFactory.getLogger(WeidianItemSyncService.class);
 
-  /** The update request requires the item's delivery methods and they cannot be invented. */
-  static final String DELIVERY_MISSING = "微店商品缺少配送方式，无法构造更新请求";
-
   /** Weidian returned another shop's item; writing it would change someone else's item. */
   static final String NOT_OWNED = "微店商品不属于该店铺，不能更新";
 
@@ -559,11 +556,16 @@ public class WeidianItemSyncService implements WeidianItemSyncApi {
   }
 
   private static List<Integer> deliveryTypes(JsonNode raw) {
-    List<Integer> out = WeidianItemFields.deliveryTypes(raw);
-    if (out.isEmpty()) {
-      throw new BusinessException(ErrorCode.WEIDIAN_API_FAILED, DELIVERY_MISSING, null);
+    List<Integer> methods = WeidianItemFields.deliveryTypes(raw);
+    if (methods.isEmpty()) {
+      return null;
     }
-    return out;
+    // A partial list could remove methods that were not decoded. NON_NULL omits the field.
+    JsonNode entries = raw.path("itemDeliveryDTOs");
+    if (!entries.isArray() || entries.isEmpty()) {
+      entries = raw.path("item_delivery_list");
+    }
+    return entries.size() == methods.size() ? methods : null;
   }
 
   private static DeliveryTime deliveryTime(JsonNode raw) {

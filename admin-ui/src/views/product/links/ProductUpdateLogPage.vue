@@ -173,15 +173,6 @@ function rowFailure(row: SyncHistoryRow): string {
   if (!own || own === syncFailure.value) return "";
   return own;
 }
-
-async function refreshPage(): Promise<void> {
-  try {
-    product.value = await getSourceProduct(props.productId);
-  } catch (error) {
-    notifyError(error);
-  }
-  await reload();
-}
 </script>
 <template>
   <div class="product-update-log">
@@ -192,7 +183,6 @@ async function refreshPage(): Promise<void> {
           <span v-if="product">{{ product.name }} · {{ product.weidianItemId }}</span>
         </div>
         <el-space wrap>
-          <el-button @click="refreshPage">{{ t("productLinks.refreshLog") }}</el-button>
           <template v-if="canEdit && product && applied.parent === product.weidianItemId">
             <el-button :loading="action === 'pull'" :disabled="!!action" @click="run('pull')">{{
               t("productLinks.manualPull")

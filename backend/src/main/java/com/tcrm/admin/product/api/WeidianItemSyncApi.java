@@ -62,8 +62,8 @@ public interface WeidianItemSyncApi {
    * Calls {@code vdian.item.update} 1.5 once, using {@code current} as the base and replacing only
    * the synchronised fields with {@code values}.
    *
-   * <p>The request always carries {@code itemId}, {@code itemName}, {@code imgs} and {@code
-   * itemDeliveryList}, and always sends {@code status} explicitly. Every field read from Weidian
+   * <p>The request always carries {@code itemId}, {@code itemName}, {@code imgs} and explicit
+   * {@code status}. Delivery methods are echoed only when available. Every field read from Weidian
    * (weight, crossed price, cost price, min/max price, merchant code, PLU code, share text, free
    * delivery, remote free delivery, delivery time, freight template, categories, attributes, shop
    * properties) is passed back unchanged; a field that could not be read is omitted. For an item
@@ -71,8 +71,7 @@ public interface WeidianItemSyncApi {
    * stock} and {@code attrIds}; SKUs absent from {@link ItemValues#skus()} keep their read price
    * and stock.
    *
-   * @throws BusinessException when {@code current} does not belong to the shop or when Weidian did
-   *     not return the item's delivery methods (one of the four required fields)
+   * @throws BusinessException when {@code current} does not belong to the shop or the update fails
    * @throws IllegalArgumentException when {@code values} has a blank name or no images, when a
    *     {@link SkuValue} has no id or repeats one, when a {@link SkuValue} names a SKU the item
    *     does not have, or when {@code current} did not come from {@link #probe}

@@ -17,6 +17,7 @@ import {
   listRefreshTargets,
   getSourceProduct,
   listSourceProducts,
+  listProductChildren,
   refreshSourceProduct,
   addSourceProduct,
   listPendingMothers,
@@ -45,6 +46,7 @@ const product = {
   name: "测试母链接",
   category: "服装鞋包 > 服装 > 男装",
   modelCount: 1,
+  childCount: 1,
   imageUrl: "https://example.com/original.png",
   price: "12.00",
   priceCurrency: "CNY",
@@ -136,6 +138,35 @@ describe("Link management", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     document.body.replaceChildren();
+  });
+
+  it("opens child bindings on demand and orders row actions", async () => {
+    vi.mocked(listProductChildren).mockResolvedValue([
+      {
+        itemId: "998811",
+        creatorName: "达人甲",
+        creatorCode: "K001",
+        shopName: "分店甲",
+        shopCode: "S002"
+      }
+    ]);
+    const page = await openPage(["product:view", "product:edit", "product:status"]);
+    expect(listProductChildren).not.toHaveBeenCalled();
+    expect(page.findAll(".listing-actions button").map(b => b.text())).toEqual([
+      "编辑商品",
+      "下架",
+      "拉取最新",
+      "更新日志"
+    ]);
+    const count = page.get('[data-test="child-count"]');
+    expect(count.text()).toBe("1");
+    await count.trigger("click");
+    await flushPromises();
+    expect(listProductChildren).toHaveBeenCalledWith(product.id);
+    expect(document.body.textContent).toContain("达人甲（K001）");
+    expect(document.body.textContent).toContain("分店甲（S002）");
+    expect(document.body.textContent).toContain("998811");
+    page.unmount();
   });
 
   it("shows a reduced read-only product record", async () => {
