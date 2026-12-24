@@ -22,6 +22,7 @@ import com.tcrm.admin.product.model.ProductSkuDO;
 import com.tcrm.admin.product.model.ProductSyncStateDO;
 import com.tcrm.admin.product.model.ProductSyncTaskDO;
 import com.tcrm.admin.product.model.ProductSyncTaskItemDO;
+import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
@@ -128,7 +129,12 @@ public class ProductSyncService {
     ProductDO product = new ProductDO();
     product.setShopId(shopId);
     product.setWeidianItemId(itemId);
-    requireShop(product);
+    ShopDO shop = requireShop(product);
+    boolean managed = products.registryEnabled();
+    if (managed && !Boolean.TRUE.equals(shop.getSource())) {
+      throw new BusinessException(
+          ErrorCode.COMMON_VALIDATION_FAILED, ProductLinkMessages.SOURCE_NOT_SOURCE_SHOP, null);
+    }
     requireNewSource(shopId, itemId);
     RemoteItem remote = read(product, null);
     BigDecimal price = ProductSyncSnapshots.effectivePrice(remote);
@@ -157,6 +163,9 @@ public class ProductSyncService {
           product.setUpdateBy(actor);
           product.setDeleted(false);
           try {
+            if (managed && !products.listedMother(shopId, itemId)) {
+              products.registerMother(shop.getTenantId(), shopId, itemId);
+            }
             products.insert(product);
           } catch (DuplicateKeyException e) {
             throw new BusinessException(ErrorCode.PRODUCT_WEIDIAN_ID_EXISTS);
@@ -170,9 +179,6 @@ public class ProductSyncService {
     if (products.existsAliveShopItem(shopId, itemId)
         || products.findDeletedShopItemId(shopId, itemId) != null) {
       throw new BusinessException(ErrorCode.PRODUCT_WEIDIAN_ID_EXISTS);
-    }
-    if (products.registryEnabled() && !products.listedMother(shopId, itemId)) {
-      throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
     }
     if (kolItems.existsCurrentShopItem(shopId, itemId)) {
       throw new BusinessException(ErrorCode.PRODUCT_IS_EXCLUSIVE_ITEM);
@@ -1143,11 +1149,12 @@ public class ProductSyncService {
     }
   }
 
-  private void requireShop(ProductDO product) {
-    shops.requireEnabled(product.getShopId());
+  private ShopDO requireShop(ProductDO product) {
+    ShopDO shop = shops.requireEnabled(product.getShopId());
     if (!copies.isShopAuthorized(product.getShopId())) {
       throw new BusinessException(ErrorCode.WEIDIAN_SHOP_NOT_AUTHORIZED);
     }
+    return shop;
   }
 
   private List<DetailContent> readDetail(RemoteItem remote) {

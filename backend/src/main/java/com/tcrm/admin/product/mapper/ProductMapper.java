@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -27,6 +28,14 @@ public interface ProductMapper extends BaseMapper<ProductDO> {
       ORDER BY m.shop_id,m.item_id
       """)
   List<ProductDO> pendingMothers();
+
+  @Insert(
+      """
+      INSERT INTO crm_mother_item (tenant_id, shop_id, item_id)
+      VALUES (#{tenant}, #{shop}, #{item})
+      """)
+  void registerMother(
+      @Param("tenant") Long tenant, @Param("shop") Long shop, @Param("item") String item);
 
   String MANAGED =
       "id IN (SELECT mp.id FROM crm_managed_product mp WHERE mp.tenant_id=crm_product.tenant_id)";
