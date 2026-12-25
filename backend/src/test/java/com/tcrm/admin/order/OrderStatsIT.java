@@ -505,6 +505,19 @@ class OrderStatsIT {
           .singleElement()
           .satisfies(p -> assertThat(p.linkedCreatorCount()).isEqualTo(1));
     }
+
+    jdbc.update("UPDATE crm_kol_item SET valid_from=now() WHERE id=951");
+    jdbc.update("UPDATE crm_mother_target SET origin='同源追溯' WHERE tenant_id=4 AND link_id=951");
+    jdbc.update(
+        """
+        INSERT INTO crm_kol_item (id,tenant_id,kol_id,product_id,shop_id,weidian_item_id,
+          source,valid_from,create_time,update_time)
+        VALUES (957,4,956,92,11,'9700','COPY',now(),now(),now())
+        """);
+    String targets = "SELECT link_id FROM crm_sync_link WHERE tenant_id=4 AND product_id=92";
+    assertThat(jdbc.queryForList(targets, Long.class)).containsExactlyInAnyOrder(951L, 957L);
+    jdbc.update("UPDATE crm_kol_item SET valid_to=now() WHERE id=957");
+    assertThat(jdbc.queryForList(targets, Long.class)).containsExactly(951L);
   }
 
   private static void checkCreatorCommissionExpenses(JdbcTemplate jdbc, SqlSessionFactory factory) {
