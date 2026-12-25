@@ -88,7 +88,9 @@ public class ProductService {
   }
 
   public Map<Long, Instant> adjustmentTimes(List<ProductDTO> page) {
-    if (page.isEmpty()) return Map.of();
+    if (page.isEmpty()) {
+      return Map.of();
+    }
     return products.adjustments(page.stream().map(ProductDTO::id).toList()).stream()
         .collect(
             Collectors.toMap(
