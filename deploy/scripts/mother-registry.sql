@@ -110,7 +110,8 @@ INSERT INTO crm_mother_item(tenant_id,shop_id,item_id)
  ON CONFLICT (tenant_id,item_id) DO NOTHING;
 INSERT INTO crm_mother_target(tenant_id,item_id,link_id,origin,verified)
  SELECT tenant_id,item,link_id,origin,false FROM resolved
- ON CONFLICT (tenant_id,link_id) DO NOTHING;
+ ON CONFLICT (tenant_id,link_id) DO UPDATE SET origin=EXCLUDED.origin
+ WHERE crm_mother_target.item_id=EXCLUDED.item_id AND crm_mother_target.origin='待确认';
 
 INSERT INTO crm_sales_origin(tenant_id,shop_id,weidian_item_id,mother_item_id)
  SELECT tenant_id,child_shop,child,item FROM scope CROSS JOIN history
@@ -126,8 +127,9 @@ END $$;
 SELECT count(*) AS mothers,count(p.id) AS archived,count(*)-count(p.id) AS pending_pull
  FROM scope s CROSS JOIN mothers m LEFT JOIN crm_product p ON p.tenant_id=s.tenant_id
  AND p.shop_id=s.parent_shop AND p.weidian_item_id=m.item AND NOT p.is_deleted;
-SELECT count(*) AS reviewed_links,count(*) FILTER(WHERE verified) AS already_approved
- FROM resolved r JOIN crm_mother_target t USING(tenant_id,link_id) WHERE t.item_id=r.item;
+SELECT count(*) AS reviewed_links,count(v.link_id) AS sync_eligible
+ FROM resolved r JOIN crm_mother_target t USING(tenant_id,link_id)
+ LEFT JOIN crm_verified_target v USING(tenant_id,link_id) WHERE t.item_id=r.item;
 \if :apply_registry
 COMMIT;
 \else
