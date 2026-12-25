@@ -120,6 +120,17 @@ class ProductServiceTest {
   }
 
   @Test
+  void adjustmentTimesUseChangeHistoryAndLeaveMissingHistoryBlank() {
+    stubPage(1, 5L, BigDecimal.ONE, BigDecimal.ONE);
+    var rows = service.page(filter()).items();
+    assertThat(service.adjustmentTimes(rows)).isEmpty();
+    var time = Instant.parse("2026-12-25T01:02:03Z");
+    when(products.adjustments(List.of(7L)))
+        .thenReturn(List.of(new ProductMapper.Adjustment(7L, time)));
+    assertThat(service.adjustmentTimes(rows)).containsEntry(7L, time);
+  }
+
+  @Test
   void childListIncludesPendingBindingsWithoutChangingSyncTotals() {
     stubPage(1, 5L, BigDecimal.ONE, BigDecimal.ONE);
     when(products.registryEnabled()).thenReturn(true);
