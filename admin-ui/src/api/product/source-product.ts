@@ -22,6 +22,7 @@ export interface SourceProduct {
   stock?: number | string | null;
   salesQuantity?: string | null;
   updateTime: string | null;
+  adjustedAt?: string | null;
   syncStatus?: string | null;
   lastError?: string | null;
 }
@@ -73,6 +74,7 @@ export interface SourceProductQuery {
   maxPrice?: number;
   minSales?: number;
   maxSales?: number;
+  adjustedOrder?: "asc" | "desc";
   page: number;
   size: number;
 }

@@ -35,6 +35,7 @@ public record ProductQuery(
             regexp = "\\s*(NOT_TRACKED|SYNCED|PENDING|SYNCING|PARTIAL_FAILED|FAILED|CONFLICT)?\\s*")
         String syncStatus,
     @Min(1) @Max(PageResult.MAX_PAGE) Integer page,
+    @Pattern(regexp = "asc|desc") String adjustedOrder,
     @Min(1) @Max(100) Integer size) {
   ProductFilterDTO toFilter() {
     return new ProductFilterDTO(
@@ -52,7 +53,8 @@ public record ProductQuery(
         minPrice,
         maxPrice,
         minSales,
-        maxSales);
+        maxSales,
+        adjustedOrder);
   }
 
   @AssertTrue

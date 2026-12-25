@@ -165,7 +165,7 @@ public class ShopPerformanceExport {
                       money(m.averageOrderAmount()),
                       money(row.totalEstimatedCommission()),
                       money(row.prepayExpense()),
-                      "",
+                      money(row.totalExpense()),
                       row.bestCreator() == null ? "" : text(row.bestCreator().name()),
                       row.bestCreator() == null ? "" : money(row.bestCreator().netSalesAmount()));
                 })

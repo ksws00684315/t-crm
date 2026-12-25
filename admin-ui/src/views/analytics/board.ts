@@ -112,12 +112,7 @@ export const money = new Set([
   "totalExpense"
 ]);
 export const rates = new Set(["amountRefundRate", "periodRefundedOrderRate", "commissionRate"]);
-export const pending = new Set([
-  "refundUnits",
-  "netCommission",
-  "totalEstimatedCommission",
-  "totalExpense"
-]);
+export const pending = new Set(["refundUnits", "netCommission", "totalEstimatedCommission"]);
 
 const DAY = 86_400_000;
 export function dates(days = 7, now = new Date()): Pick<Filters, "startDate" | "endDate"> {

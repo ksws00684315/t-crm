@@ -52,6 +52,7 @@ const product = {
   priceCurrency: "CNY",
   status: 1 as const,
   createTime: "2026-12-12T00:00:00Z",
+  adjustedAt: "2026-12-13T02:34:56Z",
   salesQuantity: "12",
   updateTime: null
 };
@@ -151,6 +152,8 @@ describe("Link management", () => {
       }
     ]);
     const page = await openPage(["product:view", "product:edit", "product:status"]);
+    expect(page.text()).toContain("更新时间");
+    expect(page.text()).toContain("10:34:56");
     expect(listProductChildren).not.toHaveBeenCalled();
     expect(page.findAll(".listing-actions button").map(b => b.text())).toEqual([
       "编辑商品",

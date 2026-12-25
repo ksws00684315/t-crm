@@ -65,6 +65,12 @@ const form = reactive(blankFilters());
 const filters = ref(blankFilters());
 const rows = ref<SourceProduct[]>([]);
 const page = ref(1);
+const adjustedOrder = ref<"asc" | "desc">();
+function sortAdjusted({ order }: { order: "ascending" | "descending" | null }): void {
+  adjustedOrder.value = order === "ascending" ? "asc" : order === "descending" ? "desc" : undefined;
+  page.value = 1;
+  void load();
+}
 const size = ref(readPageSize("source-product-catalogue", 20));
 const total = ref(0);
 const loading = ref(false);
@@ -225,6 +231,7 @@ const columns = computed<DataColumn[]>(() => [
     interactive: true,
     tooltip: false
   },
+  { key: "adjustedAt", label: t("productLinks.updatedAt"), minWidth: 180, sortable: true },
   { key: "actions", label: t("common.actions"), minWidth: 175 }
 ]);
 
@@ -503,6 +510,7 @@ async function load(): Promise<void> {
     maxPrice: edit.maxPrice ?? undefined,
     minSales: edit.minSales ?? undefined,
     maxSales: edit.maxSales ?? undefined,
+    adjustedOrder: adjustedOrder.value,
     page: page.value,
     size: size.value
   };
@@ -813,6 +821,7 @@ onActivated(() => {
       :size="size"
       :total="total"
       :filter-count="filterCount"
+      @sort-change="sortAdjusted"
       @update:page="onPage"
       @update:size="onSize"
       @refresh="load"
@@ -876,6 +885,9 @@ onActivated(() => {
       </template>
       <template #cell-sales="{ row }">{{ asProduct(row).salesQuantity ?? "—" }}</template>
       <template #cell-stock="{ row }">{{ asProduct(row).stock ?? "—" }}</template>
+      <template #cell-adjustedAt="{ row }">{{
+        asProduct(row).adjustedAt ? formatInstant(asProduct(row).adjustedAt, "Asia/Shanghai") : "—"
+      }}</template>
       <template #cell-createTime="{ row }">{{ formatInstant(asProduct(row).createTime) }}</template>
       <template #cell-status="{ row }">
         <el-tag :type="asProduct(row).status === 1 ? 'success' : 'info'" effect="light">

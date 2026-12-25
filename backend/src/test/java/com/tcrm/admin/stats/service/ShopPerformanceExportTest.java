@@ -73,6 +73,7 @@ class ShopPerformanceExportTest {
                 901L, "Best example", new BigDecimal("80"), "KOL-EXAMPLE"),
             new BigDecimal("8.25"),
             new BigDecimal("75.00"),
+            new BigDecimal("87.34"),
             3L,
             4L,
             new AnalyticsRankingService.CreatorMoney(
@@ -177,7 +178,7 @@ class ShopPerformanceExportTest {
             assertThat(data.getCell(2).getStringCellValue()).isEqualTo("1 / 2");
             assertThat(data.getCell(9).getStringCellValue()).isEqualTo("8.25");
             assertThat(data.getCell(10).getStringCellValue()).isEqualTo("75.00");
-            assertThat(data.getCell(11).getStringCellValue()).isEmpty();
+            assertThat(data.getCell(11).getStringCellValue()).isEqualTo("87.34");
             assertThat(data.getCell(12).getStringCellValue()).isEqualTo("Best example");
             assertThat(data.getCell(13).getStringCellValue()).isEqualTo("80");
           }

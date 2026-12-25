@@ -555,6 +555,13 @@ class OrderStatsIT {
         """);
     try (var session = factory.openSession()) {
       var orders = session.getMapper(OrderStatsMapper.class);
+      assertThat(orders.inviterCommissionExpenses(new ScopeDTO(4, 9L, 1L, 11L, null), FROM, UNTIL))
+          .singleElement()
+          .satisfies(
+              row -> {
+                assertThat(row.inviterId()).isEqualTo(9L);
+                assertThat(row.amount()).isEqualByComparingTo("12");
+              });
       assertThat(orders.creatorCommissionExpenses(new ScopeDTO(4, 9L, 1L, 11L, null), FROM, UNTIL))
           .singleElement()
           .satisfies(row -> assertThat(row.amount()).isEqualByComparingTo("12"));

@@ -9,11 +9,12 @@ function currentLocale(): LocaleId {
 }
 
 /** Formats an ISO 8601 instant for display in the operator's local time zone and language. */
-export function formatInstant(value: string | null | undefined): string {
+export function formatInstant(value: string | null | undefined, timeZone?: string): string {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
   return new Intl.DateTimeFormat(currentLocale(), {
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
