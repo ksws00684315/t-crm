@@ -2,6 +2,7 @@ package com.tcrm.admin.order.mapper;
 
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.tcrm.admin.order.api.OrderEvidenceApi.DetailSort;
+import com.tcrm.admin.order.api.OrderStatsApi;
 import com.tcrm.admin.order.api.OrderStatsApi.BestCreatorDTO;
 import com.tcrm.admin.order.api.OrderStatsApi.CommissionWindowDTO;
 import com.tcrm.admin.order.api.OrderStatsApi.CreatorCommissionDTO;
@@ -260,11 +261,8 @@ public interface OrderStatsMapper {
       @Param("scope") ScopeDTO scope, @Param("from") Instant from, @Param("until") Instant until);
 
   // A paid withdrawal is fully allocated. Its order-item shares preserve historical ownership.
-  @InterceptorIgnore(tenantLine = "true")
-  @Select(
-      SCOPED_ORDERS
-          + """
-      SELECT o.kol_id AS creator_id, SUM(a.occupied_cny) AS amount
+  String PAID_ALLOCATIONS =
+      """
       FROM crm_commission_withdrawal_payment p
       JOIN crm_commission_withdrawal w ON w.id = p.withdrawal_id AND w.tenant_id = p.tenant_id
         AND w.status = 'PAID'
@@ -273,12 +271,34 @@ public interface OrderStatsMapper {
       JOIN scoped_orders o ON o.id = i.order_id AND o.kol_id = w.kol_id
       WHERE p.tenant_id = #{scope.tenantId} AND p.paid_at &gt;= #{from} AND p.paid_at &lt; #{until}
       """
-          + MATCHED_ITEM
+          + MATCHED_ITEM;
+
+  @InterceptorIgnore(tenantLine = "true")
+  @Select(
+      SCOPED_ORDERS
+          + """
+      SELECT o.kol_id AS creator_id, SUM(a.occupied_cny) AS amount
+      """
+          + PAID_ALLOCATIONS
           + """
       GROUP BY o.kol_id
       </script>
       """)
   List<CreatorCommissionExpense> creatorCommissionExpenses(
+      @Param("scope") ScopeDTO scope, @Param("from") Instant from, @Param("until") Instant until);
+
+  @InterceptorIgnore(tenantLine = "true")
+  @Select(
+      SCOPED_ORDERS
+          + """
+      SELECT o.bd_user_id AS inviter_id, SUM(a.occupied_cny) AS amount
+      """
+          + PAID_ALLOCATIONS
+          + """
+      AND o.bd_user_id IS NOT NULL GROUP BY o.bd_user_id
+      </script>
+      """)
+  List<OrderStatsApi.InviterExpense> inviterCommissionExpenses(
       @Param("scope") ScopeDTO scope, @Param("from") Instant from, @Param("until") Instant until);
 
   /** Refund reductions in the payment cohort, including reductions before wallet release. */

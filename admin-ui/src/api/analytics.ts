@@ -111,6 +111,7 @@ export interface RankRow {
   linkCount?: Scalar;
   commissionRate?: Scalar;
   creatorMoney?: Record<string, Scalar | null> | null;
+  totalExpense?: Scalar | null;
   prepayExpense?: Scalar | null;
   imageUrl?: string;
   bestCreator?: { id: string; name: string | null; netSalesAmount: Scalar; code?: string | null };

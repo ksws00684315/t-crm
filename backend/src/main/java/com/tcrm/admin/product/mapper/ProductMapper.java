@@ -20,6 +20,19 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface ProductMapper extends BaseMapper<ProductDO> {
+  record Adjustment(Long productId, Instant adjustedAt) {}
+
+  @Select(
+      """
+      <script>
+      SELECT product_id, MAX(update_time) AS adjusted_at FROM crm_product_update_log
+      WHERE product_id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      GROUP BY product_id
+      </script>
+      """)
+  List<Adjustment> adjustments(@Param("ids") List<Long> ids);
+
   @Select(
       """
       SELECT m.shop_id, m.item_id AS weidian_item_id FROM crm_mother_item m

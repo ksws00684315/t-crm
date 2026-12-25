@@ -126,6 +126,21 @@ class AnalyticsRankingServiceTest {
   }
 
   @Test
+  void productTop100IsSelectedBeforeDisplaySortAndPaging() {
+    var facts = new java.util.ArrayList<>(List.of(product(null, null, 101, 5151)));
+    for (int i = 1; i <= 101; i++) {
+      facts.add(product(1L, "P" + i, 1, i));
+    }
+    when(orders.productFacts(any(), any(), any(), any())).thenReturn(facts);
+    var result = service.query(Board.PRODUCT, FILTER, null, 1, 20, "salesAmount", "asc");
+    assertThat(result.ranking().total()).isEqualTo(100);
+    assertThat(result.ranking().items().getFirst().rank()).isEqualTo(100);
+    assertThat(result.summary().metrics().paidOrderCount()).isEqualTo(101);
+    assertThat(service.query(Board.PRODUCT, FILTER, null, 6, 20, null, null).ranking().items())
+        .isEmpty();
+  }
+
+  @Test
   void keepsProductBusinessRankOnAlternateSortAndUsesCohortOrderRate() {
     var total = product(null, null, 3, 100);
     when(orders.productFacts(any(), any(), any(), any()))
@@ -173,6 +188,20 @@ class AnalyticsRankingServiceTest {
     assertThatThrownBy(
             () -> service.query(Board.PRODUCT, FILTER, null, 1, 20, "averageOrderAmount", null))
         .isInstanceOf(BusinessException.class);
+  }
+
+  @Test
+  void creatorTop100UsesSelectedMetricWithoutCappingIncome() {
+    var ids = java.util.stream.LongStream.rangeClosed(1, 101).boxed().toList();
+    when(creators.listAll())
+        .thenReturn(
+            ids.stream().map(id -> new KolRefDTO(id, "K" + id, "Creator" + id, true, 9L)).toList());
+    when(orders.rankFacts(any(), any(), any(), any()))
+        .thenReturn(ids.stream().map(id -> person(id, id)).toList());
+    var result = service.query(Board.CREATOR, FILTER, null, 5, 20, "salesAmount", "desc");
+    assertThat(result.ranking().total()).isEqualTo(100);
+    assertThat(result.ranking().items().getLast().entityId()).isEqualTo(2L);
+    assertThat(service.income(FILTER, null, 1, 20, null, null).ranking().total()).isEqualTo(101);
   }
 
   @Test
@@ -264,6 +293,7 @@ class AnalyticsRankingServiceTest {
         .thenReturn(Map.of(9L, new BigDecimal("75.00")));
 
     var unauthorized = service.query(Board.INVITER, FILTER, null, 1, 20, null, null);
+    assertThat(unauthorized.ranking().items()).allMatch(row -> row.totalExpense() == null);
     assertThat(unauthorized.ranking().items()).allMatch(row -> row.prepayExpense() == null);
     assertThat(unauthorized.unavailable())
         .anyMatch(
@@ -279,6 +309,13 @@ class AnalyticsRankingServiceTest {
                 assertThat(row.prepayExpense())
                     .isEqualByComparingTo(row.entityId() == 9L ? "75.00" : "0.00"));
     assertThat(result.unavailable()).noneMatch(f -> f.field().equals("prepayExpense"));
+    when(orders.inviterCommissionExpenses(any(), eq(FROM), eq(until)))
+        .thenReturn(List.of(new OrderStatsApi.InviterExpense(9L, new BigDecimal("25.10"))));
+    assertThat(service.query(Board.INVITER, FILTER, null, 1, 20, null, null).ranking().items())
+        .allSatisfy(
+            row ->
+                assertThat(row.totalExpense())
+                    .isEqualByComparingTo(row.entityId() == 9L ? "100.10" : "0"));
   }
 
   @Test

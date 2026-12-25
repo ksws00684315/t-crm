@@ -92,7 +92,7 @@ class ProductServiceTest {
 
   private static ProductFilterDTO filter() {
     return new ProductFilterDTO(
-        null, null, null, null, null, 1, 20, null, null, null, null, null, null, null, null);
+        null, null, null, null, null, 1, 20, null, null, null, null, null, null, null, null, null);
   }
 
   private static ProductDO product() {

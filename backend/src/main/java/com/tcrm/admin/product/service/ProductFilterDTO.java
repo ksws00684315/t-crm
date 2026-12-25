@@ -22,4 +22,5 @@ public record ProductFilterDTO(
     BigDecimal minPrice,
     BigDecimal maxPrice,
     Long minSales,
-    Long maxSales) {}
+    Long maxSales,
+    String adjustedOrder) {}

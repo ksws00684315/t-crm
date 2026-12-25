@@ -92,6 +92,10 @@ public interface OrderStatsApi {
   List<CreatorCommissionExpense> creatorCommissionExpenses(
       ScopeDTO scope, Instant from, Instant until);
 
+  List<InviterExpense> inviterCommissionExpenses(ScopeDTO scope, Instant from, Instant until);
+
+  record InviterExpense(long inviterId, BigDecimal amount) {}
+
   record CreatorCommissionExpense(long creatorId, BigDecimal amount) {}
 
   List<InviterCommissionDTO> inviterCommissions(ScopeDTO scope, Instant from, Instant until);

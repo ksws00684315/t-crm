@@ -540,7 +540,7 @@ const zhCN = {
         amountRefundRate: "所选期间内完结的成功退款金额除以同期销售额。",
         averageOrderAmount: "所选期间的销售额除以已支付订单数。",
         prepayExpense: "按预付款实际打款时间统计，归入申请时的商务。预付款不分摊到店铺或商品。",
-        totalExpense: "已支付的佣金支出加预付支出。看板数据待接入。",
+        totalExpense: "按付款时间统计已付佣金和预付。筛选店铺或商品时仅统计可归属的佣金。",
         activeInviters: "当前账户和公司成员关系均启用、且具备商务资格的邀请人数。按当前状态统计。",
         totalInviters: "当前可见的商务邀请人，包括仍可查到历史邀请或业绩的停用邀请人。",
         paidOrderCount:

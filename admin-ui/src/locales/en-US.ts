@@ -590,7 +590,7 @@ const enUS: MessageSchema = {
         prepayExpense:
           "Prepayments are counted on the payment date and attributed to the applicant. They are not allocated to shops or products.",
         totalExpense:
-          "Commission and prepayments with completed payment. Dashboard integration is pending.",
+          "Paid commissions and prepayments by payment date. Shop or product filters include only attributable commissions.",
         activeInviters: "Inviter accounts currently enabled and eligible for business development.",
         totalInviters:
           "Visible inviters, including inactive accounts with visible invitation or sales history.",
