@@ -943,6 +943,11 @@ onActivated(() => {
       destroy-on-close
       :title="t('productLinks.childList')"
     >
+      <template #header="{ titleId, titleClass }">
+        <h2 :id="titleId" class="detail-heading" :class="titleClass">
+          {{ t("productLinks.childList")
+          }}<CopyText v-if="childProduct?.weidianItemId" :value="childProduct?.weidianItemId" /></h2
+      ></template>
       <p class="child-parent">{{ childProduct?.name }} · {{ childProduct?.weidianItemId }}</p>
       <el-table v-loading="childLoading" :data="childRows" stripe max-height="calc(100dvh - 185px)">
         <el-table-column

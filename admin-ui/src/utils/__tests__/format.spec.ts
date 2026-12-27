@@ -10,13 +10,15 @@ import {
 } from "../format";
 
 describe("formatAmountWithCurrency", () => {
-  it("uses symbol style with thousands separators and keeps backend precision", () => {
+  it("uses symbol style with thousands separators and rounds CNY to cents", () => {
     expect(formatAmountWithCurrency("50.00")).toBe("¥50.00");
     expect(formatAmountWithCurrency("1234.56")).toBe("¥1,234.56");
     expect(formatAmountWithCurrency("0.00")).toBe("¥0.00");
-    expect(formatAmountWithCurrency("0")).toBe("¥0");
+    expect(formatAmountWithCurrency("0")).toBe("¥0.00");
+    expect(formatAmountWithCurrency("9.9")).toBe("¥9.90");
+    expect(formatAmountWithCurrency("-1.995")).toBe("-¥2.00");
     expect(formatAmountWithCurrency("-5.00")).toBe("-¥5.00");
-    expect(formatAmountWithCurrency("-1234567890123456.7890")).toBe("-¥1,234,567,890,123,456.7890");
+    expect(formatAmountWithCurrency("-1234567890123456.7890")).toBe("-¥1,234,567,890,123,456.79");
     expect(formatAmountWithCurrency("9007199254740993.00")).toBe("¥9,007,199,254,740,993.00");
   });
 

@@ -254,6 +254,8 @@ function close(): void {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
       ref="lookupFormRef"
       :model="lookupForm"
       :rules="lookupRules"
@@ -338,6 +340,8 @@ function close(): void {
         data-test="already-member"
       />
       <el-form
+        scroll-to-error
+        :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
         v-else
         ref="joinFormRef"
         :model="joinForm"
@@ -399,6 +403,8 @@ function close(): void {
     width="460px"
   >
     <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
       ref="editFormRef"
       :model="editForm"
       :rules="editRules"
@@ -426,6 +432,8 @@ function close(): void {
     width="460px"
   >
     <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
       ref="resetFormRef"
       :model="resetForm"
       :rules="resetRules"

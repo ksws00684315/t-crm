@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from "@/components/CopyText.vue";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import en from "element-plus/es/locale/lang/en";
 import { dayjs } from "element-plus";
@@ -216,6 +217,11 @@ async function submit(row: object) {
     :close-on-click-modal="!saving"
     :close-on-press-escape="!saving"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        {{ t("library.weekly.title")
+        }}<CopyText v-if="creator.displayName" :value="creator.displayName" /></h2
+    ></template>
     <div v-loading="loading" class="weekly">
       <section class="weekly__info">
         <h3>{{ content.publishTitle || t("library.weekly.noTitle") }}</h3>

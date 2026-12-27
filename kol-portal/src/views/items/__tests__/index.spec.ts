@@ -104,6 +104,9 @@ describe("items page", () => {
     const empty = wrapper.get(".data-table__empty");
     expect(empty.text()).toContain(enUS.table.loadFailed);
     expect(empty.text()).toContain(enUS.table.retry);
+    await wrapper.get('[data-test="items-mobile-retry"]').trigger("click");
+    await flushPromises();
+    expect(getKolItems).toHaveBeenCalledTimes(2);
     expect(wrapper.find(".data-table__pager").exists()).toBe(false);
     expect(wrapper.find(".items-pager").exists()).toBe(false);
   });

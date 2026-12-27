@@ -30,3 +30,29 @@ it.each([
   if (alert.exists()) expect(alert.get("a").attributes("href")).toBe("/order/orders?abnormal=true");
   page.unmount();
 });
+
+it("distinguishes an unavailable count from zero, retries and dates the previous count", async () => {
+  can.mockReturnValue(true);
+  vi.mocked(listOrders)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ items: [], total: "2", page: 1, size: 1 })
+    .mockRejectedValueOnce(new Error("offline"));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/order/orders", name: "OrderQuery", component: {} }]
+  });
+  const page = mount(Home, { global: { plugins: [i18n, ElementPlus, router] } });
+  await flushPromises();
+  const warning = '[data-test="abnormal-failed"]';
+  expect(page.find(warning).exists()).toBe(true);
+  expect(page.find(warning + " time").exists()).toBe(false);
+  await page.get(warning + " button").trigger("click");
+  await flushPromises();
+  expect(page.find(warning).exists()).toBe(false);
+  expect(page.get('[data-test="abnormal-alert"]').text()).toContain("2");
+  await page.get(".workbench__refresh button").trigger("click");
+  await flushPromises();
+  expect(page.get(warning + " time").text()).toMatch(/\d\d:\d\d/);
+  expect(page.get('[data-test="abnormal-alert"]').text()).toContain("2");
+  page.unmount();
+});

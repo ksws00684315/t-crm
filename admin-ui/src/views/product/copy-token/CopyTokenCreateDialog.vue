@@ -4,7 +4,7 @@ import { ElMessage } from "element-plus";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { createCopyToken } from "@/api/kol/copy-token";
-import { listKols } from "@/api/kol/kol";
+import { useKolSearch } from "@/composables/useKolSearch";
 import { listCopyChannels } from "@/api/product/shop";
 import type { CopyChannelVO, CreatedCopyTokenVO, KolVO } from "@/api/types";
 import { copyText, truncateCopy } from "@/utils/copy";
@@ -29,8 +29,18 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const saving = ref(false);
 const result = ref<CreatedCopyTokenVO | null>(null);
-const kolOptions = ref<KolVO[]>([]);
-const kolSearching = ref(false);
+
+const {
+  kolOptions,
+  kolSearching,
+  moreLoading,
+  loaded: kolLoaded,
+  total: kolTotal,
+  hasMore: hasMoreKols,
+  resetKols,
+  searchKols: findKols,
+  loadMoreKols
+} = useKolSearch(100, kol => kol.status === 1);
 const channels = ref<CopyChannelVO[]>([]);
 const channelLoading = ref(false);
 const channelLoadFailed = ref(false);
@@ -90,7 +100,7 @@ watch(
     form.targetShopId = null;
     form.quota = null;
     form.validMinutes = null;
-    kolOptions.value = [];
+    resetKols();
     channelLoadFailed.value = false;
     if (props.presetKolId && props.presetKolLabel) {
       kolOptions.value = [
@@ -154,21 +164,8 @@ watch(
   }
 );
 
-async function searchKols(keyword: string) {
-  if (props.presetKolId) return;
-  if (!keyword.trim()) {
-    kolOptions.value = [];
-    return;
-  }
-  kolSearching.value = true;
-  try {
-    const page = await listKols({ keyword: keyword.trim(), page: 1, size: 100 });
-    kolOptions.value = page.items.filter(kol => kol.status === 1);
-  } catch (error) {
-    notifyError(error);
-  } finally {
-    kolSearching.value = false;
-  }
+function searchKols(keyword: string) {
+  if (!props.presetKolId) return findKols(keyword);
 }
 
 function kolLabel(kol: KolVO): string {
@@ -269,6 +266,18 @@ function close() {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
+            <template v-if="hasMoreKols" #footer>
+              <el-button
+                link
+                type="primary"
+                data-test="more-creators"
+                :loading="moreLoading"
+                @mousedown.prevent
+                @click.stop="loadMoreKols"
+              >
+                {{ t("common.moreCreators", { loaded: kolLoaded, total: kolTotal }) }}
+              </el-button>
+            </template>
           </el-select>
         </el-form-item>
         <el-form-item :label="t('copyToken.channel')" required>

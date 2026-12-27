@@ -148,7 +148,7 @@ class ShopPerformanceExportTest {
                     "Payment cohort refunds (CNY)",
                     "Net sales (CNY)",
                     "Average order amount (CNY)",
-                    "Amount refund rate",
+                    "Successful refund rate",
                     "Creator commission rate",
                     "Estimated commission (CNY)");
             assertThat(data.getCell(0).getStringCellValue())
@@ -167,7 +167,7 @@ class ShopPerformanceExportTest {
                     "Sales (CNY)",
                     "Payment cohort refunds (CNY)",
                     "Net sales (CNY)",
-                    "Amount refund rate",
+                    "Successful refund rate",
                     "Average order amount (CNY)",
                     "Total estimated commission (CNY)",
                     "Prepayments paid out (CNY)",
@@ -249,7 +249,7 @@ class ShopPerformanceExportTest {
       assertThat(sheet.getRow(8).getCell(0).getStringCellValue()).isEqualTo("Shop code");
       assertThat(sheet.getRow(9).getCell(1).getCellType()).isEqualTo(CellType.STRING);
       assertThat(sheet.getRow(9).getCell(1).getStringCellValue()).isEqualTo("'=cmd");
-      assertThat(sheet.getRow(8).getCell(11).getStringCellValue()).isEqualTo("Amount refund rate");
+      assertThat(sheet.getRow(8).getCell(11).getStringCellValue()).isEqualTo("Successful refund rate");
       assertThat(sheet.getRow(8).getCell(9).getStringCellValue())
           .isEqualTo("Payment cohort refunds (CNY)");
       assertThat(sheet.getRow(9).getCell(9).getStringCellValue()).isEqualTo("20");

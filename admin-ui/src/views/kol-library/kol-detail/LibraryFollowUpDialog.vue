@@ -115,7 +115,15 @@ async function submit(): Promise<void> {
     data-test="follow-up-dialog"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" @submit.prevent>
+    <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      label-width="110px"
+      @submit.prevent
+    >
       <el-form-item :label="t('library.field.outreachStatus')" prop="outreachStatus">
         <el-select v-model="form.outreachStatus" data-test="follow-up-outreach-status">
           <el-option

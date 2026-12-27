@@ -7,6 +7,8 @@ const enUS: MessageSchema = {
   prepay,
   finance,
   workbench: {
+    abnormalFailed: "Could not check for abnormal orders. Please retry.",
+    abnormalStale: "Could not refresh abnormal orders. Showing the previous result.",
     abnormalAlert: "{count} abnormal orders · Review orders",
     timezone: "China Standard Time",
     updated: "Updated {time}",
@@ -200,6 +202,7 @@ const enUS: MessageSchema = {
     keyword: "Search",
     optionsFailed: "Filter options could not be loaded. Refresh to retry.",
     applied: "Applied filters",
+    lastRefresh: "Last refreshed successfully at {time}",
     beijing: "Beijing time",
     all: "All",
     updated: "Data updated {time}",
@@ -231,7 +234,7 @@ const enUS: MessageSchema = {
     ordersAndUnitsHint:
       "Distinct orders paid in the selected period / total item quantity in those orders.",
     completedRefundAmount: "Refund amount",
-    amountRefundRate: "Amount refund rate",
+    amountRefundRate: "Successful refund rate",
     periodRefundedOrderRate: "Period refunded order ratio",
     averageOrderAmount: "Average order amount",
     conversion: "Invitation conversion",
@@ -623,6 +626,7 @@ const enUS: MessageSchema = {
     titleSuffix: " Admin"
   },
   common: {
+    moreCreators: "Load more creators ({loaded} of {total} checked)",
     language: "Language",
     required: "This field is required",
     search: "Search",

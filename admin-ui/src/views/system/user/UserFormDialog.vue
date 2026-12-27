@@ -264,7 +264,15 @@ async function submit(): Promise<void> {
     :width="editing ? '480px' : '640px'"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" @submit.prevent>
+    <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      label-width="110px"
+      @submit.prevent
+    >
       <el-form-item :label="t('common.username')" prop="username" :error="serverErrors.username">
         <el-input v-model="form.username" :disabled="editing" maxlength="64" data-test="username" />
       </el-form-item>

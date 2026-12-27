@@ -203,9 +203,7 @@ let resizeObserver: ResizeObserver | null = null;
 let measureFrame = 0;
 
 function measureLayout(): void {
-  if (props.equalColumnWidth !== undefined) {
-    tableWidth.value = (tableRef.value?.$el as HTMLElement | undefined)?.clientWidth ?? 0;
-  }
+  tableWidth.value = (tableRef.value?.$el as HTMLElement | undefined)?.clientWidth ?? 0;
   if (props.plain || props.scrollRows || (props.scrollWithPage && !fullscreen.value)) {
     fillMinimumHeight.value = null;
     tableMaxHeight.value = null;
@@ -446,6 +444,28 @@ const columnMinWidth = (column: DataColumn) =>
   props.equalColumnWidth ??
   resolveWidth(isFlexColumn(column) ? (column.minWidth ?? column.width) : column.minWidth);
 
+// Reserve room for at least one scrollable column between pinned edges, even inside a drawer.
+const pinnedColumns = computed(() => {
+  const pinned = new Map<string, "left" | "right">();
+  if (!props.fixedColumns) return pinned;
+  let space = tableWidth.value
+    ? tableWidth.value -
+      168 -
+      (props.expandable ? 40 : 0) -
+      (props.selectable && !props.plain ? 44 : 0)
+    : Infinity;
+  const first = props.columns[0]?.key;
+  for (const column of visibleColumns.value) {
+    const side = column.key === "actions" ? "right" : column.key === first ? "left" : column.fixed;
+    if (!side || (side === "right" && narrowViewport.value)) continue;
+    const width = Number.parseFloat(String(columnMinWidth(column) ?? column.width ?? 100));
+    if (width > space) continue;
+    pinned.set(column.key, side);
+    space -= width;
+  }
+  return pinned;
+});
+
 const hiddenCount = computed(
   () =>
     prefs.value.columns.filter(column => !column.visible && !locked.value.has(column.key)).length
@@ -680,19 +700,7 @@ function canMove(index: number, delta: -1 | 1): boolean {
           :resizable="equalColumnWidth === undefined"
           :width="columnWidth(column, index)"
           :min-width="columnMinWidth(column)"
-          :fixed="
-            fixedColumns
-              ? column.key === 'actions'
-                ? narrowViewport
-                  ? undefined
-                  : 'right'
-                : column.key === columns[0]?.key
-                  ? 'left'
-                  : narrowViewport && column.fixed === 'right'
-                    ? undefined
-                    : column.fixed
-              : undefined
-          "
+          :fixed="pinnedColumns.get(column.key)"
           :align="
             column.align ?? (legacyOrderStyle ? (column.amount ? 'right' : undefined) : 'center')
           "
@@ -881,6 +889,7 @@ function canMove(index: number, delta: -1 | 1): boolean {
   color: var(--tcrm-color-text-secondary);
 }
 .data-table:not(.is-legacy-order) :deep(.el-table) {
+  --el-table-font-size: var(--tcrm-font-size-table);
   --el-table-text-color: var(--tcrm-color-table-text);
   --el-table-header-text-color: var(--tcrm-color-table-text);
   --el-table-border-color: var(--tcrm-color-table-border);
@@ -929,10 +938,13 @@ function canMove(index: number, delta: -1 | 1): boolean {
    left shadow — without it a clipped column reads as a rendering bug. */
 .data-table :deep(.el-scrollbar__bar.is-horizontal) {
   display: block !important;
-  height: 6px;
+  height: 9px;
   opacity: 1 !important;
   /* Body cells paint a stacking context. Keep the bar above overflowing cell content. */
   z-index: calc(var(--el-table-index, 1) + 4);
+}
+.data-table :deep(.el-table:not(.is-scrolling-none) .el-scrollbar__view) {
+  padding-bottom: 12px;
 }
 .data-table :deep(.el-scrollbar__bar.is-horizontal > div) {
   background: color-mix(in srgb, var(--tcrm-color-text-secondary) 40%, transparent);

@@ -232,6 +232,8 @@ async function submit(): Promise<void> {
       </dl>
     </div>
     <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
       v-else
       ref="formRef"
       :model="form"

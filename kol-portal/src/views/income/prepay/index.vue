@@ -244,8 +244,11 @@ onMounted(load);
     </DataTable>
     <!-- Preserve the existing small-screen cards; desktop rows and paging belong to DataTable. -->
     <section v-loading="busy" class="prepay-mobile">
+      <el-button v-if="tableFailed" data-test="prepay-mobile-retry" @click="load">{{
+        t("table.retry")
+      }}</el-button>
       <el-empty
-        v-if="!busy && !(tab === 'payments' ? rows.length : ledger.length)"
+        v-else-if="!busy && !(tab === 'payments' ? rows.length : ledger.length)"
         :description="t('prepay.empty')"
       />
       <template v-if="tab === 'payments'">
@@ -294,6 +297,7 @@ onMounted(load);
         </article></template
       >
       <el-pagination
+        v-if="!tableFailed"
         :current-page="page"
         :page-size="size"
         :total="total"

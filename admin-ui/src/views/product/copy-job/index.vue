@@ -8,8 +8,7 @@ import {
   type CopyJobItemVO,
   type CopyJobVO
 } from "@/api/product/copy-job";
-import { listKols } from "@/api/kol/kol";
-import type { KolVO } from "@/api/types";
+import { useKolSearch } from "@/composables/useKolSearch";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
@@ -48,20 +47,16 @@ const query = reactive({
   status: ""
 });
 
-const kolOptions = ref<KolVO[]>([]);
-const kolSearching = ref(false);
-
-async function searchKols(keyword: string) {
-  if (!keyword.trim()) return;
-  kolSearching.value = true;
-  try {
-    kolOptions.value = (await listKols({ keyword: keyword.trim(), page: 1, size: 20 })).items;
-  } catch (error) {
-    notifyError(error);
-  } finally {
-    kolSearching.value = false;
-  }
-}
+const {
+  kolOptions,
+  kolSearching,
+  moreLoading,
+  loaded: kolLoaded,
+  total: kolTotal,
+  hasMore: hasMoreKols,
+  searchKols,
+  loadMoreKols
+} = useKolSearch(20);
 
 const detailStatus = ref("");
 const detailFilters = [
@@ -407,6 +402,18 @@ onMounted(() => {
               :label="formatNameWithCode(kol.name, kol.kolCode)"
               :value="kol.id"
             />
+            <template v-if="hasMoreKols" #footer>
+              <el-button
+                link
+                type="primary"
+                data-test="more-creators"
+                :loading="moreLoading"
+                @mousedown.prevent
+                @click.stop="loadMoreKols"
+              >
+                {{ t("common.moreCreators", { loaded: kolLoaded, total: kolTotal }) }}
+              </el-button>
+            </template>
           </el-select>
         </el-form-item>
         <el-form-item :label="t('copyJob.targetChannel')">

@@ -10,6 +10,8 @@ const zhCN = {
   prepay,
   finance,
   workbench: {
+    abnormalFailed: "异常订单查询失败，请重试。",
+    abnormalStale: "异常订单刷新失败，仍显示上次查询结果。",
     abnormalAlert: "有 {count} 笔异常订单，点击查看并处理",
     timezone: "北京时间",
     updated: "更新于 {time}",
@@ -192,6 +194,7 @@ const zhCN = {
     keyword: "搜索词",
     optionsFailed: "筛选选项加载失败，可刷新重试。",
     applied: "已生效条件",
+    lastRefresh: "上次刷新成功 {time}",
     beijing: "北京时间",
     all: "全部",
     updated: "数据更新于 {time}",
@@ -221,7 +224,7 @@ const zhCN = {
     ordersAndUnits: "订单数/销量",
     ordersAndUnitsHint: "按所选期间支付的订单去重计数，销量按这些订单的商品件数合计。",
     completedRefundAmount: "退款金额",
-    amountRefundRate: "金额退款率",
+    amountRefundRate: "成功退款率",
     periodRefundedOrderRate: "周期订单退款占比",
     averageOrderAmount: "平均订单价",
     conversion: "邀请转化",
@@ -569,6 +572,7 @@ const zhCN = {
     titleSuffix: " 管理端"
   },
   common: {
+    moreCreators: "加载更多达人（已查 {loaded} / {total}）",
     language: "语言",
     required: "该项为必填",
     search: "查询",
