@@ -123,9 +123,16 @@ function currencyText(row: PayoutAccountRowVO): string {
   >
     <template #header="{ titleId, titleClass }">
       <h2 :id="titleId" class="detail-heading" :class="titleClass">
-        {{ t("kol.actionFund") + (kol ? " · " + kol.name : "")
-        }}<CopyText v-if="kol?.kolCode" :value="kol?.kolCode" /></h2
-    ></template>
+        <span v-if="kol">
+          {{ t("kol.actionFund") }} -
+          <i18n-t keypath="common.nameWithCode" scope="global">
+            <template #name>{{ kol.name }}</template>
+            <template #code><CopyText :value="kol.kolCode" /></template>
+          </i18n-t>
+        </span>
+        <span v-else>{{ title }}</span>
+      </h2>
+    </template>
     <div v-if="loadFailed" class="load-failed">
       <el-alert
         type="error"

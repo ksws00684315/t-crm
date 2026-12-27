@@ -249,7 +249,8 @@ class ShopPerformanceExportTest {
       assertThat(sheet.getRow(8).getCell(0).getStringCellValue()).isEqualTo("Shop code");
       assertThat(sheet.getRow(9).getCell(1).getCellType()).isEqualTo(CellType.STRING);
       assertThat(sheet.getRow(9).getCell(1).getStringCellValue()).isEqualTo("'=cmd");
-      assertThat(sheet.getRow(8).getCell(11).getStringCellValue()).isEqualTo("Successful refund rate");
+      assertThat(sheet.getRow(8).getCell(11).getStringCellValue())
+          .isEqualTo("Successful refund rate");
       assertThat(sheet.getRow(8).getCell(9).getStringCellValue())
           .isEqualTo("Payment cohort refunds (CNY)");
       assertThat(sheet.getRow(9).getCell(9).getStringCellValue()).isEqualTo("20");

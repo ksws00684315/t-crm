@@ -944,7 +944,7 @@ function canMove(index: number, delta: -1 | 1): boolean {
   z-index: calc(var(--el-table-index, 1) + 4);
 }
 .data-table :deep(.el-table:not(.is-scrolling-none) .el-scrollbar__view) {
-  padding-bottom: 12px;
+  padding-bottom: var(--tcrm-space-3);
 }
 .data-table :deep(.el-scrollbar__bar.is-horizontal > div) {
   background: color-mix(in srgb, var(--tcrm-color-text-secondary) 40%, transparent);
