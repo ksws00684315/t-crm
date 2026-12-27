@@ -25,3 +25,15 @@ it("can page past inactive creators and ignores earlier searches", async () => {
   await Promise.all([search.searchKols("old"), search.searchKols("new")]);
   expect(search.kolOptions.value.map(k => k.id)).toEqual(["new"]);
 });
+
+it("appends the next page without replacing earlier creators or duplicating ids", async () => {
+  const search = useKolSearch(1);
+  const api = vi.mocked(listKols);
+  api.mockResolvedValueOnce(result("first")).mockResolvedValueOnce(result("second"));
+  await search.searchKols("creator");
+  await Promise.all([search.loadMoreKols(), search.loadMoreKols()]);
+  expect(search.kolOptions.value.map(kol => kol.id)).toEqual(["first", "second"]);
+  await search.searchKols("");
+  expect(search.kolOptions.value).toEqual([]);
+  expect(search.hasMore.value).toBe(false);
+});

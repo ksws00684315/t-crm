@@ -134,6 +134,32 @@ describe("DataTable", () => {
     wrapper.unmount();
   });
 
+  it("leaves room for amounts when the panel is narrower than the desktop", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    const wrapper = mount(DataTable, {
+      props: {
+        tableId: "small-drawer",
+        rows: [{ id: "1", code: "KOL0001", amount: "10.00" }],
+        columns: [
+          { key: "code", label: "编号", width: 160 },
+          { key: "amount", label: "金额", width: 180 },
+          { key: "actions", label: "操作", width: 140 }
+        ],
+        total: 1
+      },
+      global: { plugins: [ElementPlus, i18n] }
+    });
+    try {
+      await flushPromises();
+      const rendered = wrapper.findAllComponents({ name: "ElTableColumn" });
+      expect(rendered[0].props("fixed")).toBe("left");
+      expect(rendered[2].props("fixed")).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+      width.mockRestore();
+    }
+  });
+
   it("drops the right fixed action column below 768px (L-100)", async () => {
     const listeners: Array<(ev: MediaQueryListEvent) => void> = [];
     const media = {
