@@ -324,7 +324,11 @@ const operations = computed(() => {
 });
 
 function rankColumns(quantity: string): DataColumn[] {
-  const widths = { rank: 64, quantity: locale.value === "zh-CN" ? 96 : 110, amount: 154 };
+  const widths = {
+    rank: 64,
+    quantity: quantity === "units" || locale.value === "en-US" ? 110 : 96,
+    amount: 154
+  };
   return ["rank", "name", quantity, "amount"].map(key => ({
     key,
     label: key === "rank" ? t("analytics.rank") : label(key),
@@ -492,7 +496,8 @@ const hasContent = computed(
               :class="{ 'workbench__capacity--warning': capacity >= 80 }"
             >
               <strong class="workbench__operation-number">
-                {{ count(data?.shops?.used) }} / {{ count(data?.shops?.limit) }}
+                {{ count(data?.shops?.used) }}
+                <span class="workbench__capacity-limit">/ {{ count(data?.shops?.limit) }}</span>
               </strong>
               <el-progress
                 :percentage="Math.min(100, capacity)"
@@ -822,6 +827,12 @@ const hasContent = computed(
   gap: var(--tcrm-space-2);
   overflow-wrap: anywhere;
   font-size: var(--tcrm-font-size-help);
+}
+.workbench__capacity-limit {
+  display: inline-block;
+  font-size: var(--tcrm-font-size-section);
+  font-weight: 500;
+  line-height: var(--tcrm-line-height-section);
 }
 .workbench__capacity--warning {
   --workbench-capacity-color: var(--tcrm-color-warning);
