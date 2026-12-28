@@ -110,6 +110,7 @@ async function immediate() {
       <el-form-item :label="t('kol.code')">
         <NameCode :name="kol?.name" :code="kol?.kolCode" data-test="cleanup-kol-label" />
       </el-form-item>
+      <el-alert type="warning" :closable="false" :title="t('cleanup.scopeHint')" />
       <el-form-item :label="t('cleanup.autoCleanup')">
         <el-radio-group v-model="form.auto" data-test="cleanup-auto">
           <el-radio-button :value="false">{{ t("cleanup.autoOff") }}</el-radio-button>

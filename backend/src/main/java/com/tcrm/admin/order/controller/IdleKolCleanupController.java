@@ -32,6 +32,17 @@ public class IdleKolCleanupController {
     return R.ok(cleanup.remainingDays(ids));
   }
 
+  public record DeleteCreatorRequest(@jakarta.validation.constraints.NotBlank String kolCode) {}
+
+  @PostMapping("/{id}/delete")
+  @SaCheckPermission("kol:edit")
+  @AuditLog(module = "KOL", action = "Delete creator")
+  public R<Void> deleteCreator(
+      @PathVariable @Min(1) Long id, @Valid @RequestBody DeleteCreatorRequest request) {
+    cleanup.deleteCreator(id, request.kolCode());
+    return R.ok(null);
+  }
+
   @PostMapping("/{id}/cleanup")
   @SaCheckPermission("kol:edit")
   @AuditLog(module = "KOL", action = "Manual KOL cleanup")

@@ -17,6 +17,7 @@ import com.tcrm.admin.kol.api.PromotingKolDTO;
 import com.tcrm.admin.order.mapper.OrderMapper;
 import com.tcrm.admin.product.api.KolCleanupItemApi;
 import com.tcrm.admin.product.api.KolItemApi;
+import com.tcrm.admin.product.api.KolMappingsChangedEvent;
 import com.tcrm.admin.security.api.AccountDTO;
 import com.tcrm.admin.security.api.CurrentUserContext;
 import com.tcrm.admin.security.api.DataScope;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 class IdleKolCleanupServiceTest {
   private final KolCleanupApi cleanup = mock(KolCleanupApi.class);
@@ -43,6 +45,7 @@ class IdleKolCleanupServiceTest {
   private final CurrentUserContext current = mock(CurrentUserContext.class);
   private final ExternalAuditApi audit = mock(ExternalAuditApi.class);
   private final AuditSanitizer sanitizer = mock(AuditSanitizer.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final IdleKolCleanupService service =
       new IdleKolCleanupService(
           cleanup,
@@ -53,6 +56,7 @@ class IdleKolCleanupServiceTest {
           current,
           audit,
           sanitizer,
+          events,
           TestTransactions.template());
 
   @Test
@@ -134,12 +138,13 @@ class IdleKolCleanupServiceTest {
     when(orders.lastAttributedPayTimes(List.of(9L))).thenReturn(List.of());
     when(cleanup.lockPromotingKol(9L))
         .thenReturn(Optional.of(new CleanupKolSnapshot(9L, "KOL-DDD009", "D", 5L, 90)));
-    when(cleanup.softDeleteLockedKol(9L)).thenReturn(true);
+    when(items.closeCurrentMappingsForKol(eq(9L), any(), isNull())).thenReturn(1);
     when(sanitizer.sanitize(any())).thenReturn("{}");
 
     assertThat(service.executeForCurrentTenant()).isEqualTo(1);
-    verify(cleanup).softDeleteLockedKol(9L);
+    verify(cleanup, never()).softDeleteLockedKol(9L);
     verify(items).closeCurrentMappingsForKol(eq(9L), any(), isNull());
+    verify(events).publishEvent(new KolMappingsChangedEvent(9L));
     verify(cleanupItems).enqueueDeletesForKol(9L);
   }
 
@@ -165,10 +170,11 @@ class IdleKolCleanupServiceTest {
     when(current.user()).thenReturn(user(Role.STAFF, DataScope.OWN, 5L));
     when(cleanup.lockKol(9L))
         .thenReturn(Optional.of(new CleanupKolSnapshot(9L, "KOL-DDD009", "D", 5L, null)));
-    when(cleanup.softDeleteLockedKol(9L)).thenReturn(true);
+    when(items.closeCurrentMappingsForKol(eq(9L), any(), eq(5L))).thenReturn(1);
     when(sanitizer.sanitize(any())).thenReturn("{}");
 
     service.cleanupManual(9L, " idle account ");
+    verify(cleanup, never()).softDeleteLockedKol(9L);
 
     verify(cleanupItems)
         .createPendingItems(
@@ -225,6 +231,36 @@ class IdleKolCleanupServiceTest {
         .isInstanceOfSatisfying(
             BusinessException.class,
             error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.AUTH_FORBIDDEN));
+  }
+
+  @Test
+  void noLinksDoesNotRepeatCleanup() {
+    when(current.user()).thenReturn(user(Role.STAFF, DataScope.OWN, 5L));
+    when(cleanup.lockKol(9L))
+        .thenReturn(Optional.of(new CleanupKolSnapshot(9L, "KOL-DDD009", "D", 5L, null)));
+    service.cleanupManual(9L, "nothing left");
+    verify(cleanupItems, never()).enqueueDeletesForKol(9L);
+    verify(cleanup, never()).softDeleteLockedKol(9L);
+  }
+
+  @Test
+  void onlyAdminCanDeleteAnUnlinkedCreatorAfterCodeConfirmation() {
+    when(current.user()).thenReturn(user(Role.STAFF, DataScope.ALL, 5L));
+    assertThatThrownBy(() -> service.deleteCreator(9L, "KOL-DDD009"))
+        .isInstanceOf(BusinessException.class);
+    when(current.user()).thenReturn(user(Role.SUPER_ADMIN, DataScope.ALL, 5L));
+    when(cleanup.lockKol(9L))
+        .thenReturn(Optional.of(new CleanupKolSnapshot(9L, "KOL-DDD009", "D", 5L, null)));
+    assertThatThrownBy(() -> service.deleteCreator(9L, "wrong"))
+        .isInstanceOf(BusinessException.class);
+    when(items.hasOpenMappings(9L)).thenReturn(true, false);
+    assertThatThrownBy(() -> service.deleteCreator(9L, "KOL-DDD009"))
+        .isInstanceOf(BusinessException.class);
+    verify(cleanup, never()).softDeleteLockedKol(9L);
+    when(cleanup.softDeleteLockedKol(9L)).thenReturn(true);
+    service.deleteCreator(9L, "KOL-DDD009");
+    verify(cleanup).softDeleteLockedKol(9L);
+    verify(cleanupItems, never()).enqueueDeletesForKol(9L);
   }
 
   private static AccountDTO user(Role role, DataScope scope, long id) {

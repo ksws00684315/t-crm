@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import NameCode from "@/components/NameCode.vue";
+import { deleteCreator } from "@/api/kol/promotion";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -162,7 +163,7 @@ function rowOwned(row: KolVO): boolean {
  * the rest). Every 04.01 column shows by default (owner decision 2026-10-24, task 59 review); at
  * 1440 the roster overflows the card (zh 1558px, en 1492px measured against ~1158px) and scrolls
  * horizontally inside it — pinned first and action columns cast the DataTable fixed-column shadow.
- * The ADR-029 action column widths (344/476) are unchanged.
+ * Reserve extra space for the separate administrator delete action.
  */
 const zhWidth = computed(() => useLocaleStore().locale === "zh-CN");
 const px = (zh: number, en: number): number => (zhWidth.value ? zh : en);
@@ -217,7 +218,11 @@ const columns = computed<DataColumn[]>(() => [
   { key: "login", label: t("kol.loginStatus"), width: px(80, 112) },
   // en status tag measured 164px of content; 124 clipped it (task 59 measurement).
   { key: "relation", label: t("kol.relationStatus"), width: px(80, 168) },
-  { key: "actions", label: t("common.actions"), width: px(344, 476) }
+  {
+    key: "actions",
+    label: t("common.actions"),
+    width: isSuperAdmin.value ? px(426, 592) : px(344, 476)
+  }
 ]);
 
 function asKol(row: object): KolVO {
@@ -295,7 +300,29 @@ function cleanupLabel(row: KolVO): string {
   return t("kol.cleanupRemaining", { days: remaining });
 }
 
-/** All five actions stay inline in the 04.01 order (owner decision 2026-10-21, ADR-029). */
+async function confirmDeleteCreator(row: KolVO) {
+  try {
+    await ElMessageBox.prompt(
+      t("cleanup.deleteHint", { name: row.name, code: row.kolCode }),
+      t("cleanup.deleteCreator"),
+      {
+        type: "warning",
+        inputValidator: value => value === row.kolCode || t("cleanup.codeMismatch"),
+        confirmButtonText: t("cleanup.deleteCreator")
+      }
+    );
+  } catch {
+    return;
+  }
+  try {
+    await deleteCreator(row.id, row.kolCode);
+    ElMessage.success(t("cleanup.deleted"));
+    await load();
+  } catch (error) {
+    notifyError(error);
+  }
+}
+
 function rowActions(row: KolVO): RowAction[] {
   return [
     {
@@ -357,6 +384,14 @@ function rowActions(row: KolVO): RowAction[] {
           ? t("kol.disabledNotOwned")
           : undefined,
       onClick: () => toggleStatus(row)
+    },
+    {
+      key: "deleteCreator",
+      label: t("cleanup.deleteCreator"),
+      testId: `action-delete-creator-${row.id}`,
+      danger: true,
+      hidden: !isSuperAdmin.value,
+      onClick: () => confirmDeleteCreator(row)
     }
   ];
 }

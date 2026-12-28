@@ -13,6 +13,8 @@ import java.util.Set;
  * the {@code *CurrentLink*} methods.
  */
 public interface KolItemApi {
+  boolean hasOpenMappings(Long kolId);
+
   /**
    * Returns all current mappings of the KOL (at most about 20,000) in no particular order.
    *

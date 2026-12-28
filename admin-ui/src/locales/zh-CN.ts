@@ -1094,7 +1094,8 @@ const zhCN = {
     KOL_REGISTER_CODE_INVALID: "注册链接无效或已失效",
     KOL_REGISTER_TOO_FREQUENT: "注册尝试过于频繁，请稍后再试",
     KOL_MULTIPLE_PRIMARY: "最多只能将一个社媒账号设为主阵地",
-    KOL_CLEANUP_COMMISSION_UNRELEASED: "该达人还有未释放的佣金，请等佣金释放后再清理",
+    KOL_DELETE_ACTIVE_LINKS: "该达人仍有关联商品，请先处理商品绑定",
+    KOL_CLEANUP_COMMISSION_UNRELEASED: "该达人还有未释放的佣金，请等佣金释放后再操作",
     KOL_REVIEW_ALREADY_DONE: "该达人已审核",
     KOL_REVIEW_REQUIRED: "请先审核该达人，再保存推广配置。",
     KOL_NOT_ACTIVATED: "该达人尚未激活账号，请先发送邀请激活",
@@ -2058,9 +2059,16 @@ const zhCN = {
     daysUnit: "天（1～365）",
     saved: "清理配置已保存",
     immediate: "立即清理",
-    immediateTitle: "立即清理达人",
+    scopeHint:
+      "自动清理和立即清理均会解除绑定并删除微店关联商品链接，保留达人档案、历史业绩和合作记录。",
+    immediateTitle: "立即清理商品链接",
     immediateConfirm:
-      "会删除该达人在微店的关联商品链接，无法恢复。确定立即清理 {code}（{name}）吗？",
+      "确定清理 {code}（{name}）的全部关联商品链接吗？微店链接删除后无法恢复，达人档案、历史业绩和合作记录将保留。",
+    deleteCreator: "删除达人",
+    deleteHint:
+      "删除后达人将无法登录，档案将从列表移除。此操作不会删除微店链接。请输入 {name} 的达人编码 {code} 确认。",
+    codeMismatch: "请输入完整的达人编码",
+    deleted: "达人档案已删除",
     reason: "原因",
     reasonPlaceholder: "请输入清理原因（必填，最多 200 字）",
     reasonRequired: "原因必填且最多 200 字",
@@ -2885,7 +2893,8 @@ const zhCN = {
       "Update post template": "修改岗位模板",
       "Reset post template": "恢复岗位模板默认值",
       "Self register": "达人自助注册",
-      "Manual KOL cleanup": "手动清理达人",
+      "Delete creator": "删除达人",
+      "Manual KOL cleanup": "手动清理商品链接",
       "Supplement order commission rate": "补录订单佣金比例",
       OTHER: "其他操作"
     }

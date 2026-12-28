@@ -301,6 +301,7 @@ describe("creator list page (task 32 §2.2)", () => {
     expect(disabled("action-commission")).toEqual([false, true]);
     expect(menuDisabled("action-cleanup", "1")).toBe(false);
     expect(menuDisabled("action-cleanup", "2")).toBe(true);
+    expect(rowButtons("action-delete-creator-1")).toHaveLength(0);
     expect(menuDisabled("action-freeze", "1")).toBe(false);
     expect(menuDisabled("action-freeze", "2")).toBe(true);
     wrapper.unmount();
@@ -503,6 +504,8 @@ describe("creator list page (task 32 §2.2)", () => {
     await flushPromises();
     expect(document.body.textContent).toContain("清理配置");
     expect(document.body.textContent).toContain("立即清理");
+    expect(document.body.textContent).toContain("保留达人档案、历史业绩和合作记录");
+    expect(element(`action-delete-creator-${row.id}`).text()).toContain("删除达人");
     wrapper.unmount();
   });
 

@@ -6,12 +6,15 @@ import com.tcrm.admin.kol.api.PromotingKolDTO;
 import com.tcrm.admin.order.mapper.OrderMapper;
 import com.tcrm.admin.product.api.KolCleanupItemApi;
 import com.tcrm.admin.product.api.KolItemApi;
+import com.tcrm.admin.product.api.KolMappingsChangedEvent;
 import com.tcrm.admin.security.api.AccountDTO;
 import com.tcrm.admin.security.api.CurrentUserContext;
+import com.tcrm.admin.security.api.Role;
 import com.tcrm.admin.shared.AuditSanitizer;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TenantScope;
+import com.tcrm.admin.shared.TransactionalEvents;
 import com.tcrm.admin.shared.api.UnreleasedCommissionApi;
 import com.tcrm.admin.system.api.ExternalAuditApi;
 import java.time.Duration;
@@ -25,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -44,6 +48,7 @@ public class IdleKolCleanupService {
   private final ExternalAuditApi audit;
   private final AuditSanitizer sanitizer;
   private final TransactionTemplate tx;
+  private final ApplicationEventPublisher events;
 
   public IdleKolCleanupService(
       KolCleanupApi cleanup,
@@ -54,7 +59,9 @@ public class IdleKolCleanupService {
       CurrentUserContext current,
       ExternalAuditApi audit,
       AuditSanitizer sanitizer,
+      ApplicationEventPublisher events,
       TransactionTemplate tx) {
+    this.events = events;
     this.cleanup = cleanup;
     this.items = items;
     this.cleanupItems = cleanupItems;
@@ -125,6 +132,32 @@ public class IdleKolCleanupService {
     return result;
   }
 
+  /** Separate explicit account operation. Never schedules a Weidian deletion. */
+  public void deleteCreator(long kolId, String code) {
+    if (current.user().role() != Role.SUPER_ADMIN) {
+      throw new BusinessException(ErrorCode.AUTH_FORBIDDEN);
+    }
+    tx.executeWithoutResult(
+        status -> {
+          CleanupKolSnapshot snap =
+              cleanup
+                  .lockKol(kolId)
+                  .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
+          if (!snap.kolCode().equals(code)) {
+            throw new BusinessException(ErrorCode.COMMON_VALIDATION_FAILED);
+          }
+          if (positions.hasUnreleasedCommission(kolId)) {
+            throw new BusinessException(ErrorCode.KOL_CLEANUP_COMMISSION_UNRELEASED);
+          }
+          if (items.hasOpenMappings(kolId)) {
+            throw new BusinessException(ErrorCode.KOL_DELETE_ACTIVE_LINKS);
+          }
+          if (!cleanup.softDeleteLockedKol(kolId)) {
+            throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
+          }
+        });
+  }
+
   /** Manual cleanup for one KOL (task 29). Same effect as auto; reason required. */
   public void cleanupManual(long kolId, String reason) {
     AccountDTO user = current.user();
@@ -153,8 +186,7 @@ public class IdleKolCleanupService {
                       cleanedReason,
                       now,
                       user.id());
-                  items.closeCurrentMappingsForKol(snap.id(), now, user.id());
-                  return cleanup.softDeleteLockedKol(snap.id());
+                  return closeLinks(snap.id(), now, user.id());
                 }));
     if (ok) {
       cleanupItems.enqueueDeletesForKol(kolId);
@@ -195,7 +227,7 @@ public class IdleKolCleanupService {
   private boolean cleanOne(
       IdleKol candidate, Instant now, String trigger, String reason, Long actorId) {
     Long kolId = candidate.id();
-    Boolean deleted =
+    Boolean closed =
         tx.execute(
             status -> {
               Optional<CleanupKolSnapshot> locked = cleanup.lockPromotingKol(kolId);
@@ -219,14 +251,21 @@ public class IdleKolCleanupService {
               }
               cleanupItems.createPendingItems(
                   snap.id(), snap.kolCode(), snap.bdUserId(), trigger, reason, now, actorId);
-              items.closeCurrentMappingsForKol(kolId, now, actorId);
-              return cleanup.softDeleteLockedKol(kolId);
+              return closeLinks(kolId, now, actorId);
             });
-    if (Boolean.TRUE.equals(deleted)) {
+    if (Boolean.TRUE.equals(closed)) {
       cleanupItems.enqueueDeletesForKol(kolId);
       return true;
     }
     return false;
+  }
+
+  private boolean closeLinks(Long kolId, Instant now, Long actorId) {
+    if (items.closeCurrentMappingsForKol(kolId, now, actorId) == 0) {
+      return false;
+    }
+    TransactionalEvents.publish(events, new KolMappingsChangedEvent(kolId));
+    return true;
   }
 
   private Map<Long, Instant> lastPayByKol(List<Long> kolIds) {

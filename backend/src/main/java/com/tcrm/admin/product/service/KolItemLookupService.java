@@ -170,6 +170,14 @@ public class KolItemLookupService implements KolItemApi {
   }
 
   @Override
+  public boolean hasOpenMappings(Long kolId) {
+    return items.exists(
+        new LambdaQueryWrapper<KolItemDO>()
+            .eq(KolItemDO::getKolId, kolId)
+            .isNull(KolItemDO::getValidTo));
+  }
+
+  @Override
   public int closeCurrentMappingsForKol(Long kolId, Instant at, Long actorId) {
     if (kolId == null || at == null) {
       return 0;
