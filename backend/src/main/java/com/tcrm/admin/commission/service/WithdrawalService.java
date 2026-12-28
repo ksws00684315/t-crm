@@ -1219,7 +1219,7 @@ public class WithdrawalService {
    * Streams a WITHDRAWAL_VOUCHER file by its id (the shared GET /admin-api/files/{id} routes here):
    * only withdrawal:pay holders, and only files already bound to a payment task.
    */
-  @Transactional(readOnly = true)
+  @Transactional(rollbackFor = Exception.class)
   public BizFileService.FileDTO voucherFile(AccountDTO user, long fileId) {
     long tenantId = requireTenant(user);
     requirePermission(user, "withdrawal:pay");

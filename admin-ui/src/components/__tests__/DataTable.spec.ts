@@ -134,6 +134,32 @@ describe("DataTable", () => {
     wrapper.unmount();
   });
 
+  it("leaves room for amounts when the panel is narrower than the desktop", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    const wrapper = mount(DataTable, {
+      props: {
+        tableId: "small-drawer",
+        rows: [{ id: "1", code: "KOL0001", amount: "10.00" }],
+        columns: [
+          { key: "code", label: "编号", width: 160 },
+          { key: "amount", label: "金额", width: 180 },
+          { key: "actions", label: "操作", width: 140 }
+        ],
+        total: 1
+      },
+      global: { plugins: [ElementPlus, i18n] }
+    });
+    try {
+      await flushPromises();
+      const rendered = wrapper.findAllComponents({ name: "ElTableColumn" });
+      expect(rendered[0].props("fixed")).toBe("left");
+      expect(rendered[2].props("fixed")).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+      width.mockRestore();
+    }
+  });
+
   it("drops the right fixed action column below 768px (L-100)", async () => {
     const listeners: Array<(ev: MediaQueryListEvent) => void> = [];
     const media = {
@@ -166,6 +192,91 @@ describe("DataTable", () => {
     expect(actions?.props("fixed")).toBeUndefined();
     wrapper.unmount();
     window.matchMedia = original;
+  });
+
+  it("pins first columns without reserving a phantom 168px actions budget when actions are absent", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(280);
+    const wrapper = mount(DataTable, {
+      props: {
+        tableId: "no-actions-budget",
+        rows: [],
+        columns: [
+          { key: "code", label: "编号", width: 120 },
+          { key: "name", label: "名称", width: 120, fixed: "left" as const }
+        ],
+        total: 0
+      },
+      global: { plugins: [ElementPlus, i18n] }
+    });
+    try {
+      await flushPromises();
+      // 280 - 24 buffer leaves 256px: both 120px columns fit. A 168px action deduction would
+      // leave only 112px and drop the first column.
+      const rendered = wrapper.findAllComponents({ name: "ElTableColumn" });
+      expect(rendered.map(column => column.props("fixed"))).toEqual(["left", "left"]);
+    } finally {
+      wrapper.unmount();
+      width.mockRestore();
+    }
+  });
+
+  it("budgets the actual right-fixed action width rather than a fixed 168px", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(360);
+    const wrapper = mount(DataTable, {
+      props: {
+        tableId: "actual-actions-budget",
+        rows: [],
+        columns: [
+          { key: "code", label: "编号", width: 190 },
+          { key: "actions", label: "操作", width: 200 }
+        ],
+        total: 0
+      },
+      global: { plugins: [ElementPlus, i18n] }
+    });
+    try {
+      await flushPromises();
+      // 360 - 200 actual actions width leaves 160px, below the first column's 190px floor.
+      // A hard-coded 168px reserve would have left 192px and pinned it.
+      const rendered = wrapper.findAllComponents({ name: "ElTableColumn" });
+      expect(rendered[0].props("fixed")).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+      width.mockRestore();
+    }
+  });
+
+  it("does not reserve right action space on narrow screens where actions are not pinned", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (() => ({
+      matches: true,
+      media: "(max-width: 767px)",
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined
+    })) as unknown as typeof window.matchMedia;
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(260);
+    const wrapper = mount(DataTable, {
+      props: {
+        tableId: "narrow-no-actions-budget",
+        rows: [],
+        columns: [
+          { key: "code", label: "编号", width: 130 },
+          { key: "actions", label: "操作", width: 140 }
+        ],
+        total: 0
+      },
+      global: { plugins: [ElementPlus, i18n] }
+    });
+    try {
+      await flushPromises();
+      // Narrow screens do not pin actions, so only the 24px buffer is deducted (260 - 24 = 236px,
+      // which fits the 130px first column). Deducting the 140px actions width would leave 120px.
+      expect(wrapper.findAllComponents({ name: "ElTableColumn" })[0].props("fixed")).toBe("left");
+    } finally {
+      wrapper.unmount();
+      width.mockRestore();
+      window.matchMedia = original;
+    }
   });
 
   it("caps a mixed-height list at the last complete row", async () => {

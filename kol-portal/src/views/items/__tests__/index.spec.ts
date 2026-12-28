@@ -104,8 +104,42 @@ describe("items page", () => {
     const empty = wrapper.get(".data-table__empty");
     expect(empty.text()).toContain(enUS.table.loadFailed);
     expect(empty.text()).toContain(enUS.table.retry);
+    await wrapper.get('[data-test="items-mobile-retry"]').trigger("click");
+    await flushPromises();
+    expect(getKolItems).toHaveBeenCalledTimes(2);
     expect(wrapper.find(".data-table__pager").exists()).toBe(false);
     expect(wrapper.find(".items-pager").exists()).toBe(false);
+  });
+
+  it("retries after failure, ignores rapid repeat clicks and recovers with the item list", async () => {
+    vi.mocked(getKolItems).mockRejectedValueOnce(new Error("network"));
+    const wrapper = await mountPage();
+    // Initial onMounted request completed (was not swallowed by the loading guard) and failed.
+    expect(getKolItems).toHaveBeenCalledTimes(1);
+    const retry = wrapper.get('[data-test="items-mobile-retry"]');
+
+    type ItemsResponse = Awaited<ReturnType<typeof getKolItems>>;
+    let resolveRetry!: (value: ItemsResponse) => void;
+    vi.mocked(getKolItems).mockImplementationOnce(
+      () =>
+        new Promise<ItemsResponse>(resolve => {
+          resolveRetry = resolve;
+        })
+    );
+
+    // Synchronous repeat taps before the alert hides must all hit the loading guard.
+    void retry.trigger("click");
+    void retry.trigger("click");
+    void retry.trigger("click");
+    await flushPromises();
+    expect(getKolItems).toHaveBeenCalledTimes(2);
+
+    resolveRetry({ items: [item], total: 1, page: 1, size: 20 });
+    await flushPromises();
+    expect(wrapper.find(".items-alert").exists()).toBe(false);
+    expect(wrapper.findAll('[data-test="item-card"]')).toHaveLength(1);
+    expect(wrapper.text()).toContain("Silver Ring");
+    wrapper.unmount();
   });
 
   it("hides the pager for an empty list and shows it once there are items", async () => {

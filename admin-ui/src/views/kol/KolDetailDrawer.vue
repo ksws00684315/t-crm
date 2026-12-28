@@ -135,6 +135,10 @@ const historyColumns = computed<DataColumn[]>(() => [
     size="640px"
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        {{ t("kol.detailTitle") }}<CopyText v-if="detail?.kolCode" :value="detail?.kolCode" /></h2
+    ></template>
     <div ref="detailRegion" v-loading="loading">
       <template v-if="detail">
         <el-descriptions :column="detailColumns" border>

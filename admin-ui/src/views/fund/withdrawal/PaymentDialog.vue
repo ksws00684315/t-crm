@@ -264,6 +264,8 @@ async function submit() {
         </div>
       </section>
       <el-form
+        scroll-to-error
+        :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
         ref="formRef"
         :model="form"
         :rules="rules"

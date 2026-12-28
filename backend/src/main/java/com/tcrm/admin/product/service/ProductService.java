@@ -87,6 +87,16 @@ public class ProductService {
     this.inventory = inventory;
   }
 
+  public Map<Long, Instant> adjustmentTimes(List<ProductDTO> page) {
+    if (page.isEmpty()) {
+      return Map.of();
+    }
+    return products.adjustments(page.stream().map(ProductDTO::id).toList()).stream()
+        .collect(
+            Collectors.toMap(
+                ProductMapper.Adjustment::productId, ProductMapper.Adjustment::adjustedAt));
+  }
+
   public PageResult<ProductDTO> page(ProductFilterDTO filter) {
     String keyword = filter.keyword() == null ? "" : filter.keyword().strip();
     String pattern = keyword.isEmpty() ? null : "%" + ProductRules.escapeLike(keyword) + "%";
@@ -95,6 +105,10 @@ public class ProductService {
     String name = ProductRules.blankToNull(filter.name());
     String itemId = ProductRules.blankToNull(filter.itemId());
     Long ownerId = current.user().ownScope() ? current.id() : null;
+    String adjustedOrder =
+        filter.adjustedOrder() == null || filter.adjustedOrder().isBlank()
+            ? null
+            : filter.adjustedOrder();
     var query =
         new LambdaQueryWrapper<ProductDO>()
             .apply(
@@ -121,7 +135,14 @@ public class ProductService {
                 filter.createdTo() == null ? null : startOfDay(filter.createdTo().plusDays(1)))
             .ge(filter.minPrice() != null, ProductDO::getPrice, filter.minPrice())
             .le(filter.maxPrice() != null, ProductDO::getPrice, filter.maxPrice())
-            .orderByDesc(ProductDO::getCreateTime, ProductDO::getId);
+            .orderByDesc(adjustedOrder == null, ProductDO::getCreateTime, ProductDO::getId);
+    if (adjustedOrder != null) {
+      query.last(
+          "ORDER BY (SELECT MAX(l.update_time) FROM crm_product_update_log l "
+              + "WHERE l.product_id = crm_product.id AND l.tenant_id = crm_product.tenant_id) "
+              + ("asc".equals(adjustedOrder) ? "ASC" : "DESC")
+              + " NULLS LAST, id DESC");
+    }
     if (filter.minSales() != null || filter.maxSales() != null) {
       String sales =
           "COALESCE((SELECT SUM(oi.quantity) "

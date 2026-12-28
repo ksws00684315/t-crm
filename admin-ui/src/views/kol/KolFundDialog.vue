@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from "@/components/CopyText.vue";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { listPayoutAccounts, type PayoutAccountRowVO } from "@/api/commission/payout-account";
@@ -120,6 +121,18 @@ function currencyText(row: PayoutAccountRowVO): string {
     data-test="kol-fund-dialog"
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        <span v-if="kol">
+          {{ t("kol.actionFund") }} -
+          <i18n-t keypath="common.nameWithCode" scope="global">
+            <template #name>{{ kol.name }}</template>
+            <template #code><CopyText :value="kol.kolCode" /></template>
+          </i18n-t>
+        </span>
+        <span v-else>{{ title }}</span>
+      </h2>
+    </template>
     <div v-if="loadFailed" class="load-failed">
       <el-alert
         type="error"

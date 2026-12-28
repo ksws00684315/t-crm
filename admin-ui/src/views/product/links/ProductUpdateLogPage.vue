@@ -365,7 +365,7 @@ function rowFailure(row: SyncHistoryRow): string {
         ><div v-if="selected">
           <h2>{{ t("productLinks.drawerTitle") }}</h2>
           <span
-            >{{ t("productLinks.historyParent") }} {{ selected.itemId }} ·
+            >{{ t("productLinks.historyParent") }} <CopyText :value="selected.itemId" /> ·
             {{ selected.title }}</span
           >
         </div></template

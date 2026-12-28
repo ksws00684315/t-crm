@@ -111,7 +111,14 @@ async function submit(next: "APPROVE" | "REJECT") {
           withdrawal.availableTotal ? formatAmountWithCurrency(withdrawal.availableTotal) : "—"
         }}</el-descriptions-item>
       </el-descriptions>
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
+      <el-form
+        scroll-to-error
+        :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        label-position="top"
+      >
         <el-form-item
           :label="t(decision === 'REJECT' ? 'finance.rejectReason' : 'finance.reviewNote')"
           prop="note"

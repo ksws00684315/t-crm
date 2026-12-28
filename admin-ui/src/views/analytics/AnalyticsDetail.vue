@@ -910,6 +910,10 @@ function changeSize(next: number): void {
     class="analytics-detail"
     @close="emit('close')"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        {{ heading }}<CopyText v-if="identityCode" :value="identityCode" /></h2
+    ></template>
     <div
       class="analytics-detail__body"
       :class="{ 'analytics-detail__body--fixed': shop && tab !== 'overview' }"

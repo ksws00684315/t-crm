@@ -332,6 +332,8 @@ function onRecordsSize(size: number): void {
             data-test="incomplete-alert"
           />
           <el-form
+            scroll-to-error
+            :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
             :data-test="editing ? undefined : 'commission-view'"
             class="creator-config-stack"
             :class="{ 'commission-form--view': !editing }"

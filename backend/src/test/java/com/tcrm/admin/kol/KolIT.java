@@ -258,6 +258,17 @@ class KolIT {
     String bd2Token = login("bd-two", PASSWORD);
     mvc.perform(get("/admin-api/kol/kols/" + kolId).header(TOKEN, bd2Token))
         .andExpect(status().isForbidden());
+    // The previous owner and unassigned period are absent from the current inviter filter.
+    mvc.perform(get("/admin-api/kol/kols/inviters").header(TOKEN, admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.length()").value(1))
+        .andExpect(jsonPath("$.data[0].id").value(bd1));
+    mvc.perform(get("/admin-api/kol/kols/inviters").header(TOKEN, bd2Token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").isEmpty());
+    mvc.perform(get("/admin-api/kol/kols").param("bdUserId", bd2).header(TOKEN, admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value("0"));
     mvc.perform(get("/admin-api/kol/kols").param("bdUserId", bd1).header(TOKEN, bd2Token))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.total").value("0"));
@@ -655,6 +666,76 @@ class KolIT {
     kol.setSocialAccounts("[]");
     kol.setStatus(1);
     return kol;
+  }
+
+  @Test
+  void shouldNotMixOtherCompanyMembersIntoInviterOptions_whenCrossCompanyReferencesExist()
+      throws Exception {
+    String admin = companyAdmin();
+    String bdA = createBd(admin, "bd-inv-tenant-a");
+    String unique = UUID.randomUUID().toString().substring(0, 8);
+    var companyB =
+        CompanySessions.openCompany(mvc, json, PASSWORD, "kolx-" + unique, "kolx_" + unique);
+    String bdB = createBd(companyB.token(), "bd-inv-tenant-b");
+
+    String kolA1 = createKolWithInviter(admin, "InvA1", "inv-a1@example.com", bdA);
+    String kolA2 = createKolWithInviter(admin, "InvA2", "inv-a2@example.com", null);
+    createKolWithInviter(companyB.token(), "InvB1", "inv-b1@example.com", bdB);
+    // Simulate a stale cross-company owner reference on a company A KOL: company B's member must
+    // still be filtered out by membership lookup, and company B's roster must not leak either.
+    jdbc.update(
+        "UPDATE crm_kol SET bd_user_id = ? WHERE id = ?", Long.valueOf(bdB), Long.valueOf(kolA2));
+    assertThat(kolA1).isNotBlank();
+
+    var tenantAOptions =
+        json.readTree(
+            mvc.perform(get("/admin-api/kol/kols/inviters").header(TOKEN, admin))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    List<String> aIds = new ArrayList<>();
+    for (var node : tenantAOptions.path("data")) {
+      aIds.add(node.path("id").asText());
+    }
+    assertThat(aIds).containsExactly(bdA).doesNotContain(bdB);
+
+    var tenantBOptions =
+        json.readTree(
+            mvc.perform(get("/admin-api/kol/kols/inviters").header(TOKEN, companyB.token()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    List<String> bIds = new ArrayList<>();
+    for (var node : tenantBOptions.path("data")) {
+      bIds.add(node.path("id").asText());
+    }
+    assertThat(bIds).containsExactly(bdB).doesNotContain(bdA);
+  }
+
+  private String createKolWithInviter(String token, String name, String email, String bdUserId)
+      throws Exception {
+    String body =
+        "{\"name\":\""
+            + name
+            + "\",\"email\":\""
+            + email
+            + "\",\"country\":\"us\""
+            + (bdUserId == null ? "" : ",\"bdUserId\":\"" + bdUserId + "\"")
+            + "}";
+    return json.readTree(
+            mvc.perform(
+                    post("/admin-api/kol/kols")
+                        .header(TOKEN, token)
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString())
+        .at("/data/id")
+        .asText();
   }
 
   private String createBd(String admin, String username) throws Exception {

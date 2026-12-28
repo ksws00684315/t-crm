@@ -42,7 +42,7 @@ import RowActions from "@/components/RowActions.vue";
 import { useUserStore } from "@/stores/user";
 import { saveBlob } from "@/utils/download";
 import { ApiError } from "@/utils/http/error";
-import { formatAmountWithCurrency } from "@/utils/format";
+import { formatAmountWithCurrency, formatInstant } from "@/utils/format";
 import { canExport } from "@/utils/permission";
 import { relationStatusLabelKey, relationTagType } from "@/utils/promotion";
 import {
@@ -89,6 +89,7 @@ const displayedQuery = ref<RankingQuery>();
 const options = ref<Options>();
 const loading = ref(false);
 const failed = ref(false);
+const refreshedAt = ref("");
 const optionsFailed = ref(false);
 const exporting = ref(false);
 let request = 0;
@@ -131,7 +132,7 @@ const columnWidths: Record<string, DataColumn["minWidth"]> = {
   cohortRefundAmount: { "zh-CN": 136, "en-US": 208 },
   netSalesAmount: { "zh-CN": 124, "en-US": 128 },
   averageOrderAmount: { "zh-CN": 134, "en-US": 210 },
-  amountRefundRate: { "zh-CN": 134, "en-US": 192 },
+  amountRefundRate: { "zh-CN": 134, "en-US": 228 },
   kolCount: { "zh-CN": 134, "en-US": 190 },
   creatorCounts: { "zh-CN": 192, "en-US": 248 },
   relationship: { "zh-CN": 128, "en-US": 186 },
@@ -722,6 +723,7 @@ async function load(): Promise<void> {
     const next = await queryAnalytics(board, requested, income);
     if (id === request) {
       result.value = next;
+      refreshedAt.value = new Date().toISOString();
       displayedQuery.value = requested;
       const detail = selectedDetail.value;
       if (
@@ -956,6 +958,19 @@ onUnmounted(stop);
       @reset="reset"
       @refresh="refresh"
     />
+    <div v-if="result" class="analytics-refresh" data-test="analytics-refresh">
+      <span
+        >{{
+          result.meta.period.cumulative
+            ? t("workbench.rankAllTime")
+            : result.meta.period.startDate + " – " + result.meta.period.endDate
+        }}
+        · {{ t("analytics.beijing") }}</span
+      >
+      <time :datetime="refreshedAt">{{
+        t("analytics.lastRefresh", { time: formatInstant(refreshedAt, "Asia/Shanghai") })
+      }}</time>
+    </div>
     <el-alert
       v-if="result && (loading || failed)"
       :title="t(loading ? 'analytics.refreshingResults' : 'analytics.staleResults')"
@@ -1539,6 +1554,16 @@ onUnmounted(stop);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+.analytics-refresh {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--tcrm-space-2);
+  color: var(--tcrm-color-text-secondary);
+  font-size: var(--tcrm-font-size-help);
+  line-height: var(--tcrm-line-height-help);
+  font-variant-numeric: tabular-nums;
+}
 .analytics-number--net {
   color: var(--tcrm-color-table-text);
   font-weight: 600;
@@ -1576,6 +1601,10 @@ onUnmounted(stop);
       > td.el-table__cell:not(.data-table__highlighted):not(.analytics-column--cumulative)
   ) {
   background-color: var(--tcrm-color-muted);
+}
+.analytics-ranking :deep(.el-table td.el-table__cell .cell) {
+  font-size: var(--tcrm-font-size-table);
+  line-height: var(--tcrm-line-height-table);
 }
 .analytics-ranking :deep(.el-table__header th .cell) {
   white-space: nowrap;

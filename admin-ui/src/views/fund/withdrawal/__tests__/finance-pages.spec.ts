@@ -18,6 +18,7 @@ import IncomePage from "@/views/kol/income/index.vue";
 import ConfigPage from "@/views/fund/settlement-config/index.vue";
 import SettlementPage from "@/views/fund/settlement-details/index.vue";
 import TasksPage from "../index.vue";
+import { saveBlob } from "@/utils/download";
 import { notifyError } from "@/utils/notify";
 vi.mock("@/api/analytics", () => ({
   analyticsOptions: vi.fn().mockResolvedValue({ shops: [], creators: [], inviters: [] }),
@@ -42,6 +43,7 @@ vi.mock("@/utils/finance", async original => ({
   financePreview: true,
   financeApiReady: true
 }));
+vi.mock("@/utils/download", () => ({ saveBlob: vi.fn() }));
 vi.mock("@/utils/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("@/api/product/shop", () => ({ listShops: vi.fn().mockResolvedValue([]) }));
 beforeEach(() => {
@@ -251,6 +253,66 @@ describe("finance admin pages", () => {
     expect(wrapper.find(".el-alert--warning").exists()).toBe(true);
     wrapper.unmount();
   });
+  it("keeps finance payment read-only after payment and respects pay permission", async () => {
+    const demo = createFinanceDemo();
+    const paid = demo
+      .listWithdrawals("SUPER_ADMIN", "data", {})
+      .items.find(row => row.status === "PAID")!;
+    const detail = demo.withdrawal("SUPER_ADMIN", "data", paid.id);
+    vi.mocked(api.getWithdrawal).mockResolvedValueOnce(detail);
+    const file = { blob: new Blob(["voucher"]), fileName: "receipt.pdf" };
+    vi.mocked(api.downloadWithdrawalVoucher).mockResolvedValueOnce(file);
+    const wrapper = mount(TasksPage, { global });
+    await flushPromises();
+    const button = wrapper.get('[data-test="withdrawal-payment-details"]');
+    expect(button.text()).toContain("财务支付");
+    await button.trigger("click");
+    await flushPromises();
+    const details = wrapper.get('[data-test="paid-details"]');
+    expect(details.text()).toContain("PAYPAL");
+    expect(details.text()).toContain("t1023_payment_note");
+    expect(details.find("input,textarea,form").exists()).toBe(false);
+    await details.get('[data-test="download-voucher"]').trigger("click");
+    await flushPromises();
+    expect(api.downloadWithdrawalVoucher).toHaveBeenCalledWith(detail.payment!.voucher);
+    expect(saveBlob).toHaveBeenCalledWith(file.blob, file.fileName);
+    expect(api.reviewWithdrawal).not.toHaveBeenCalled();
+    expect(api.payWithdrawal).not.toHaveBeenCalled();
+    useUserStore().user = {
+      ...useUserStore().user!,
+      role: "STAFF",
+      permissions: ["commission:view"]
+    };
+    await flushPromises();
+    expect(wrapper.find('[data-test="withdrawal-payment-details"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="paid-details"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("rechecks payment status and never offers payment again for a completed task", async () => {
+    const demo = createFinanceDemo();
+    const paid = demo
+      .listWithdrawals("SUPER_ADMIN", "data", {})
+      .items.find(row => row.status === "PAID")!;
+    const detail = demo.withdrawal("SUPER_ADMIN", "data", paid.id);
+    vi.mocked(api.listFinanceTasks).mockResolvedValueOnce({
+      items: [{ ...paid, status: "PENDING_PAYMENT", type: "COMMISSION" }],
+      total: "1",
+      page: 1,
+      size: 20
+    });
+    vi.mocked(api.getWithdrawal).mockResolvedValueOnce({ ...detail, payment: null });
+    const wrapper = mount(TasksPage, { global });
+    await flushPromises();
+    await wrapper.get('[data-test="withdrawal-progress-action"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("暂无支付记录");
+    expect(wrapper.find('[data-test="download-voucher"]').exists()).toBe(false);
+    expect(wrapper.find("payment-dialog-stub").attributes("modelvalue")).not.toBe("true");
+    expect(api.payWithdrawal).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it("shows a single state-specific action and blocks refund-paused payment", async () => {
     const wrapper = mount(TasksPage, { global });
     await flushPromises();

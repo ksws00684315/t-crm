@@ -85,7 +85,14 @@ async function save() {
   >
     <el-alert type="info" :closable="false" :title="t('order.rateSupplement.note')" />
     <p>{{ orderNo }} · {{ itemName }} · {{ itemId }}</p>
-    <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
+    <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      label-position="top"
+    >
       <el-form-item :label="t('order.chain.summaryRate')" prop="percent"
         ><el-input v-model="form.percent" data-test="rate-percent"
           ><template #append>%</template></el-input

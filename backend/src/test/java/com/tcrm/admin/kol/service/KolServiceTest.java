@@ -165,6 +165,25 @@ class KolServiceTest {
   }
 
   @Test
+  void inviterFilterIncludesCurrentOwnersEvenWhenNoLongerAssignable() {
+    actAs(1L, Role.STAFF, DataScope.ALL);
+    when(kols.listInviterIds()).thenReturn(List.of(OTHER_BD, BD));
+    when(bdUsers.listByIds(List.of(OTHER_BD, BD)))
+        .thenReturn(
+            List.of(
+                new BdUserDTO(OTHER_BD, "owen", "Owen", true),
+                new BdUserDTO(BD, "alex", "Alex", false)));
+    assertThat(service.listInviters()).extracting(BdUserDTO::id).containsExactly(BD, OTHER_BD);
+  }
+
+  @Test
+  void ownScopeDoesNotEnumerateOtherInviters() {
+    actAs(BD, Role.STAFF, DataScope.OWN);
+    assertThat(service.listInviters()).isEmpty();
+    verify(kols, never()).listInviterIds();
+  }
+
+  @Test
   void shouldForceOwnBdFilter_whenBdListsWithAnotherBdUserId() {
     actAs(BD, Role.STAFF, DataScope.OWN);
     String query =

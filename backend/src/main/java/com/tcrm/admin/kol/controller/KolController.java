@@ -11,6 +11,7 @@ import com.tcrm.admin.shared.R;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,6 +43,17 @@ public class KolController {
   @SaCheckPermission("kol:view")
   public R<PageResult<KolVO>> list(@Valid @ModelAttribute KolQuery q) {
     return R.ok(kols.page(q.toFilter()).map(KolVO::from));
+  }
+
+  public record InviterVO(Long id, String username, String nickname) {}
+
+  @GetMapping("/inviters")
+  @SaCheckPermission("kol:view")
+  public R<List<InviterVO>> inviters() {
+    return R.ok(
+        kols.listInviters().stream()
+            .map(bd -> new InviterVO(bd.id(), bd.username(), bd.nickname()))
+            .toList());
   }
 
   @GetMapping("/{id}")

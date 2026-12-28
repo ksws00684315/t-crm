@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.tcrm.admin.product.api.ProductInventoryApi;
@@ -92,7 +93,7 @@ class ProductServiceTest {
 
   private static ProductFilterDTO filter() {
     return new ProductFilterDTO(
-        null, null, null, null, null, 1, 20, null, null, null, null, null, null, null, null);
+        null, null, null, null, null, 1, 20, null, null, null, null, null, null, null, null, null);
   }
 
   private static ProductDO product() {
@@ -120,6 +121,17 @@ class ProductServiceTest {
   }
 
   @Test
+  void adjustmentTimesUseChangeHistoryAndLeaveMissingHistoryBlank() {
+    stubPage(1, 5L, BigDecimal.ONE, BigDecimal.ONE);
+    var rows = service.page(filter()).items();
+    assertThat(service.adjustmentTimes(rows)).isEmpty();
+    var time = Instant.parse("2026-12-25T01:02:03Z");
+    when(products.adjustments(List.of(7L)))
+        .thenReturn(List.of(new ProductMapper.Adjustment(7L, time)));
+    assertThat(service.adjustmentTimes(rows)).containsEntry(7L, time);
+  }
+
+  @Test
   void childListIncludesPendingBindingsWithoutChangingSyncTotals() {
     stubPage(1, 5L, BigDecimal.ONE, BigDecimal.ONE);
     when(products.registryEnabled()).thenReturn(true);
@@ -134,6 +146,55 @@ class ProductServiceTest {
     assertThat(service.childCounts(rows)).containsEntry(7L, 1);
     assertThat(service.children(7L)).containsExactly(child);
     assertThat(rows.getFirst().copyTotal()).isZero();
+  }
+
+  @Test
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  void shouldOrderByLatestAdjustmentWithNullsLast_whenAdjustedOrderIsGiven() {
+    Page<ProductDO> empty = new Page<>(1, 20);
+    empty.setRecords(List.of());
+    when(products.selectPage(ArgumentMatchers.<Page<ProductDO>>any(), any())).thenReturn(empty);
+    org.mockito.ArgumentCaptor<Wrapper<ProductDO>> captor =
+        org.mockito.ArgumentCaptor.forClass(Wrapper.class);
+
+    service.page(filterWithAdjustedOrder("asc"));
+    service.page(filterWithAdjustedOrder("desc"));
+    service.page(filterWithAdjustedOrder(null));
+    service.page(filterWithAdjustedOrder(""));
+
+    org.mockito.Mockito.verify(products, org.mockito.Mockito.times(4))
+        .selectPage(ArgumentMatchers.<Page<ProductDO>>any(), captor.capture());
+    var sqls = captor.getAllValues().stream().map(Wrapper::getSqlSegment).toList();
+    String asc = sqls.get(0);
+    assertThat(asc)
+        .contains("ORDER BY (SELECT MAX(l.update_time) FROM crm_product_update_log l")
+        .contains("ASC NULLS LAST, id DESC")
+        .doesNotContain("create_time DESC");
+    String desc = sqls.get(1);
+    assertThat(desc).contains("DESC NULLS LAST, id DESC").doesNotContain("create_time DESC");
+    for (int i = 2; i < 4; i++) {
+      assertThat(sqls.get(i)).doesNotContain("crm_product_update_log").contains("create_time DESC");
+    }
+  }
+
+  private static ProductFilterDTO filterWithAdjustedOrder(String adjustedOrder) {
+    return new ProductFilterDTO(
+        null,
+        null,
+        null,
+        null,
+        null,
+        1,
+        20,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        adjustedOrder);
   }
 
   @Test

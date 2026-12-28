@@ -10,7 +10,7 @@ import {
   type ApplyPrepay,
   type PrepayDetail
 } from "@/api/commission/prepay";
-import { listKols } from "@/api/kol/kol";
+import { useKolSearch } from "@/composables/useKolSearch";
 import type { KolVO } from "@/api/types";
 import PrepayStatusTag from "./PrepayStatusTag.vue";
 import CopyText from "@/components/CopyText.vue";
@@ -40,8 +40,8 @@ const locked = ref(false);
 const errors = ref<Record<string, string>>({});
 const form = reactive({ kolId: "", amountCny: "" });
 const application = ref<PrepayDetail | null>(null);
-const kolOptions = ref<KolVO[]>([]);
-const kolSearching = ref(false);
+
+const { kolOptions, kolSearching, truncated, resetKols, searchKols } = useKolSearch(100);
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
 let attempt: ApplyPrepay | null = null;
 function beforeClose(done: () => void) {
@@ -65,7 +65,7 @@ watch(
     if (!open) return;
     application.value = null;
     Object.assign(form, { kolId: "", amountCny: "" });
-    kolOptions.value = [];
+    resetKols();
     attempt = null;
     locked.value = false;
     errors.value = {};
@@ -98,21 +98,7 @@ function scheduleRefresh() {
 }
 watch(() => pollingValue("poll.prepay-seconds"), scheduleRefresh);
 onBeforeUnmount(() => clearInterval(refreshTimer));
-async function searchKols(keyword: string) {
-  if (!keyword.trim()) {
-    kolOptions.value = [];
-    return;
-  }
-  kolSearching.value = true;
-  try {
-    const page = await listKols({ keyword: keyword.trim(), page: 1, size: 100 });
-    kolOptions.value = page.items;
-  } catch (error) {
-    notifyError(error);
-  } finally {
-    kolSearching.value = false;
-  }
-}
+
 function kolLabel(kol: KolVO): string {
   return formatNameWithCode(kol.name, kol.kolCode);
 }
@@ -195,6 +181,8 @@ async function save() {
         type="warning"
       />
       <el-form
+        scroll-to-error
+        :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
         ref="formRef"
         :model="form"
         :rules="rules"
@@ -222,6 +210,13 @@ async function save() {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
+            <el-option
+              v-if="truncated"
+              :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+              :value="''"
+              :disabled="true"
+              data-test="kol-search-truncated"
+            />
           </el-select>
         </el-form-item>
         <el-form-item prop="amountCny" :label="t('prepay.amount')" :error="errors.amountCny"

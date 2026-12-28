@@ -48,7 +48,9 @@ public class ProductController {
   public R<PageResult<ProductVO>> list(@Valid @ModelAttribute ProductQuery q) {
     var page = products.page(q.toFilter());
     var counts = products.childCounts(page.items());
-    return R.ok(page.map(p -> ProductVO.from(p, counts.getOrDefault(p.id(), 0))));
+    var times = products.adjustmentTimes(page.items());
+    return R.ok(
+        page.map(p -> ProductVO.from(p, counts.getOrDefault(p.id(), 0), times.get(p.id()))));
   }
 
   @GetMapping("/{id}/children")

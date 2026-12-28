@@ -111,6 +111,11 @@ describe("creator paid prepay projection", () => {
     await flushPromises();
     expect(wrapper.getComponent(DataTable).props("rows")).toEqual([]);
     expect(wrapper.get('[data-test="prepay-error"]').text()).not.toBe("");
+    expect(wrapper.find(".prepay-mobile .el-empty").exists()).toBe(false);
+    await wrapper.get('[data-test="prepay-mobile-retry"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="prepay-error"]').exists()).toBe(false);
+    expect(wrapper.get(".prepay-mobile").text()).toContain(result.prepayNo);
     wrapper.unmount();
   });
   it("does not describe missing deduction balance as an unchanged wallet", async () => {

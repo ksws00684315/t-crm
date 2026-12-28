@@ -10,6 +10,8 @@ import { routes } from "@/router/routes";
 import { useTabsStore } from "@/stores/tabs";
 import { saveSession } from "@/utils/session";
 import LibraryKolDetailPage from "../kol-detail/index.vue";
+import LibraryWeeklyDrawer from "../kol-detail/LibraryWeeklyDrawer.vue";
+import CopyText from "@/components/CopyText.vue";
 
 vi.mock("@/api/kol-library/kol");
 
@@ -156,6 +158,24 @@ describe("library creator detail", () => {
     expect(wrapper.get('[data-test="group-audience"]').text()).toContain("20-25（55%）");
     expect(wrapper.text().split("20-25（55%）")).toHaveLength(3);
     wrapper.unmount();
+  });
+
+  it("copies the unique kolUsername from the weekly drawer header instead of the nickname", async () => {
+    vi.mocked(libraryApi.listLibraryWeeklyData).mockResolvedValue([]);
+    const wrapper = mount(LibraryWeeklyDrawer, {
+      props: { modelValue: true, creator: profile, content, canEdit: false },
+      global: { plugins: [ElementPlus, i18n] },
+      attachTo: document.body
+    });
+    await flushPromises();
+    const heading = document.body.querySelector(".el-drawer__header .detail-heading");
+    expect(heading).not.toBeNull();
+    const copy = wrapper.findAllComponents(CopyText).at(0);
+    expect(copy?.props("value")).toBe("beautybyamy");
+    expect(heading!.textContent).toContain("beautybyamy");
+    expect(heading!.textContent).not.toContain("Beauty by Amy");
+    wrapper.unmount();
+    document.body.replaceChildren();
   });
 
   it("loads the contents after the profile, so the table is filled on a fresh page", async () => {

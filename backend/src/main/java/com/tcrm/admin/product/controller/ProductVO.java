@@ -28,6 +28,7 @@ public record ProductVO(
     Integer status,
     Instant createTime,
     Instant updateTime,
+    Instant adjustedAt,
     Long salesQuantity,
     List<String> images,
     Long stock,
@@ -42,10 +43,10 @@ public record ProductVO(
     String maxPrice,
     Integer childCount) {
   static ProductVO from(ProductDTO p) {
-    return from(p, null);
+    return from(p, null, null);
   }
 
-  static ProductVO from(ProductDTO p, Integer childCount) {
+  static ProductVO from(ProductDTO p, Integer childCount, Instant adjustedAt) {
     return new ProductVO(
         p.id(),
         p.productCode(),
@@ -62,6 +63,7 @@ public record ProductVO(
         p.status(),
         p.createTime(),
         p.updateTime(),
+        adjustedAt,
         p.salesQuantity(),
         p.images(),
         p.totalStock(),

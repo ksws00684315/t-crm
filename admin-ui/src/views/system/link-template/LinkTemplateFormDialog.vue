@@ -109,7 +109,15 @@ async function submit() {
     :close-on-click-modal="false"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
+    <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      label-position="top"
+      @submit.prevent
+    >
       <el-form-item
         :label="t('linkTemplate.code')"
         prop="templateCode"

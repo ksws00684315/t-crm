@@ -134,6 +134,11 @@ watch(
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        {{ t("finance.withdrawalDetailTitle")
+        }}<CopyText v-if="detail?.applicationNo" :value="detail?.applicationNo" /></h2
+    ></template>
     <div v-loading="loading" class="withdrawal-detail" data-test="withdrawal-detail">
       <el-result v-if="failed" icon="error" :title="t('finance.loadFailed')">
         <template #extra

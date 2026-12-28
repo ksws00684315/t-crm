@@ -194,6 +194,9 @@ describe("creator fund dialog (task 82)", () => {
     const wrapper = await openDialog([paypal]);
     const title = document.body.querySelector(".el-drawer__title")?.textContent ?? "";
     expect(title).toBe("资金信息 - Alice（KOL-ASD001）");
+    const heading = document.body.querySelector(".el-drawer__title");
+    expect(heading?.querySelector('[data-test="value"]')?.textContent).toBe(kol.kolCode);
+    expect(heading?.querySelector('[data-test="copy"]')).toBeInstanceOf(HTMLButtonElement);
     // A single account needs no selector, so neither the hint nor the box is shown.
     expect(document.body.querySelector('[data-test="fund-picker-hint"]')).toBeNull();
     expect(document.body.querySelector('[data-test="fund-account-select"]')).toBeNull();

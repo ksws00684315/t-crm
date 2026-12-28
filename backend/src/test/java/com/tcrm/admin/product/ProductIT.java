@@ -17,6 +17,7 @@ import com.tcrm.admin.task.api.ImportTaskApi;
 import java.io.ByteArrayOutputStream;
 import java.sql.Connection;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -367,6 +368,177 @@ class ProductIT {
     mvc.perform(get("/admin-api/task/tasks/" + taskId + "/error-file").header(TOKEN, adminToken))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.errorCode").value("TASK_FILE_EXPIRED"));
+  }
+
+  @Test
+  void shouldOrderByAdjustedTimeWithNullsLastTiesAndStablePages_whenAdjustedOrderGiven()
+      throws Exception {
+    var fixture = seedAdjustedProducts();
+    try {
+      assertThat(orderedProductIds(adminToken, fixture.shopId(), "asc", 1, 20))
+          .containsExactly("950001", "950004", "950002", "950003", "950005");
+      assertThat(orderedProductIds(adminToken, fixture.shopId(), "desc", 1, 20))
+          .containsExactly("950003", "950004", "950002", "950001", "950005");
+
+      List<String> paged = new ArrayList<>();
+      for (int page = 1; page <= 3; page++) {
+        var root = listProducts(adminToken, fixture.shopId(), "asc", page, 2);
+        assertThat(root.path("data").path("total").asLong()).isEqualTo(5);
+        root.path("data").path("items").forEach(item -> paged.add(item.path("id").asText()));
+      }
+      assertThat(paged)
+          .containsExactly("950001", "950004", "950002", "950003", "950005")
+          .doesNotHaveDuplicates();
+
+      // Explicit empty parameter falls back to default sorting without failing validation.
+      var defaultPage = listProducts(adminToken, fixture.shopId(), "", 1, 20);
+      assertThat(defaultPage.path("data").path("total").asLong()).isEqualTo(5);
+      assertThat(defaultPage.path("data").path("items").size()).isEqualTo(5);
+    } finally {
+      cleanupAdjustedProducts(fixture.shopId(), fixture.otherShopId());
+    }
+  }
+
+  @Test
+  void shouldIsolateProductsAndSortLogsByTenant_whenOtherCompanyHasNewerLogs() throws Exception {
+    var fixture = seedAdjustedProducts();
+    try {
+      assertThat(orderedProductIds(adminToken, null, "desc", 1, 50))
+          .containsExactly("950003", "950004", "950002", "950001", "950005");
+
+      var other = listProducts(fixture.otherToken(), fixture.otherShopId(), "asc", 1, 20);
+      assertThat(other.path("data").path("total").asLong()).isEqualTo(1);
+      assertThat(other.path("data").path("items").size()).isEqualTo(1);
+      var otherRow = other.path("data").path("items").get(0);
+      assertThat(otherRow.path("id").asText()).isEqualTo("960001");
+      assertThat(Instant.parse(otherRow.path("adjustedAt").asText()))
+          .isEqualTo(Instant.parse("2026-12-26T10:00:00Z"));
+
+      JsonNode first = null;
+      JsonNode withoutLog = null;
+      for (JsonNode row :
+          listProducts(adminToken, fixture.shopId(), "asc", 1, 20).path("data").path("items")) {
+        if ("950001".equals(row.path("id").asText())) {
+          first = row;
+        } else if ("950005".equals(row.path("id").asText())) {
+          withoutLog = row;
+        }
+      }
+      assertThat(first).isNotNull();
+      assertThat(Instant.parse(first.path("adjustedAt").asText()))
+          .isEqualTo(Instant.parse("2026-12-20T10:00:00Z"));
+      assertThat(withoutLog).isNotNull();
+      assertThat(withoutLog.path("adjustedAt").isNull()).isTrue();
+    } finally {
+      cleanupAdjustedProducts(fixture.shopId(), fixture.otherShopId());
+    }
+  }
+
+  private record AdjustedFixture(long shopId, long otherShopId, String otherToken) {}
+
+  private AdjustedFixture seedAdjustedProducts() throws Exception {
+    long shopId = createShop("t_adj_main", "963001");
+    long tenantId =
+        jdbc.queryForObject("SELECT tenant_id FROM crm_shop WHERE id = ?", Long.class, shopId);
+    String unique = UUID.randomUUID().toString().substring(0, 8);
+    var company =
+        CompanySessions.openCompany(mvc, json, PASSWORD, "tadj-" + unique, "tadj_" + unique);
+    MvcResult otherShop =
+        mvc.perform(
+                post("/admin-api/product/shops")
+                    .header(TOKEN, company.token())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        "{\"shopName\":\"t_adj_other\",\"channel\":\"WEIDIAN\","
+                            + "\"weidianShopId\":\"963002\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+    long otherShopId =
+        Long.parseLong(
+            json.readTree(otherShop.getResponse().getContentAsString())
+                .path("data")
+                .path("id")
+                .asText());
+
+    jdbc.update(
+        """
+        INSERT INTO crm_product (id, product_code, shop_id, tenant_id, weidian_item_id, name,
+          price, status, create_time, update_time)
+        VALUES (950001, 'PADJ001', ?, ?, '963101', 't_adj_p1', 10, 1, now(), now()),
+               (950002, 'PADJ002', ?, ?, '963102', 't_adj_p2', 10, 1, now(), now()),
+               (950003, 'PADJ003', ?, ?, '963103', 't_adj_p3', 10, 1, now(), now()),
+               (950004, 'PADJ004', ?, ?, '963104', 't_adj_p4', 10, 1, now(), now()),
+               (950005, 'PADJ005', ?, ?, '963105', 't_adj_p5', 10, 1, now(), now()),
+               (960001, 'PADJ006', ?, ?, '963106', 't_adj_p6', 10, 1, now(), now())
+        """,
+        shopId,
+        tenantId,
+        shopId,
+        tenantId,
+        shopId,
+        tenantId,
+        shopId,
+        tenantId,
+        shopId,
+        tenantId,
+        otherShopId,
+        company.tenantId());
+    jdbc.update(
+        """
+        INSERT INTO crm_product_update_log
+          (tenant_id, product_id, revision, origin, changed_fields, update_time)
+        VALUES (?, 950001, 1, 'MANUAL', 'price', '2026-12-19T10:00:00Z'),
+               (?, 950001, 2, 'MANUAL', 'price', '2026-12-20T10:00:00Z'),
+               (?, 950002, 1, 'MANUAL', 'price', '2026-12-21T10:00:00Z'),
+               (?, 950003, 1, 'MANUAL', 'price', '2026-12-22T10:00:00Z'),
+               (?, 950004, 1, 'MANUAL', 'price', '2026-12-21T10:00:00Z'),
+               (?, 950002, 1, 'MANUAL', 'price', '2026-12-25T10:00:00Z'),
+               (?, 960001, 1, 'MANUAL', 'price', '2026-12-26T10:00:00Z')
+        """,
+        tenantId,
+        tenantId,
+        tenantId,
+        tenantId,
+        tenantId,
+        company.tenantId(),
+        company.tenantId());
+    return new AdjustedFixture(shopId, otherShopId, company.token());
+  }
+
+  private void cleanupAdjustedProducts(long shopId, long otherShopId) {
+    jdbc.update(
+        "DELETE FROM crm_product_update_log WHERE product_id IN"
+            + " (950001, 950002, 950003, 950004, 950005, 960001)");
+    jdbc.update(
+        "DELETE FROM crm_product WHERE id IN (950001, 950002, 950003, 950004, 950005, 960001)");
+    jdbc.update("DELETE FROM crm_shop WHERE id IN (?, ?)", shopId, otherShopId);
+  }
+
+  private JsonNode listProducts(String token, Long shopId, String adjustedOrder, int page, int size)
+      throws Exception {
+    var request =
+        get("/admin-api/product/products")
+            .param("page", String.valueOf(page))
+            .param("size", String.valueOf(size))
+            .header(TOKEN, token);
+    if (shopId != null) {
+      request.param("shopId", String.valueOf(shopId));
+    }
+    if (adjustedOrder != null) {
+      request.param("adjustedOrder", adjustedOrder);
+    }
+    MvcResult result = mvc.perform(request).andExpect(status().isOk()).andReturn();
+    return json.readTree(result.getResponse().getContentAsString());
+  }
+
+  private List<String> orderedProductIds(
+      String token, Long shopId, String adjustedOrder, int page, int size) throws Exception {
+    List<String> ids = new ArrayList<>();
+    for (JsonNode item :
+        listProducts(token, shopId, adjustedOrder, page, size).path("data").path("items")) {
+      ids.add(item.path("id").asText());
+    }
+    return ids;
   }
 
   private long createShop(String name, String weidianId) throws Exception {
