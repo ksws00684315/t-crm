@@ -1978,6 +1978,7 @@ const enUS: MessageSchema = {
     handlePlaceholder: "e.g. {'@'}creator",
     inviteTime: "Invited at",
     inviter: "Invited by",
+    inviterPlaceholder: "Search name or username",
     sheetUrl: "Creator promo sheet URL",
     sheetUrlPlaceholder: "https://docs.google.com/spreadsheets/...",
     invite: "Send invite",

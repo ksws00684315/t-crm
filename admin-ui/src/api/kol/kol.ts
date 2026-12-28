@@ -3,7 +3,7 @@ import type { DownloadedFile } from "@/utils/http";
 import type { DisplayRelationStatus, KolDetailVO, KolVO, PageResult, ReviewStatus } from "../types";
 
 /**
- * `KolQuery`; omitted fields mean "no filter". The three search fields combine with AND
+ * `KolQuery`; omitted fields mean "no filter". The roster filters combine with AND
  * (1018 row 12, combined query per the 2026-10-20 review); `bdUserId` is ignored for a BD.
  */
 export interface KolQuery {
@@ -97,6 +97,17 @@ export const IMPORT_MAX_BYTES = 20 * 1024 * 1024;
 
 export function listKols(query: KolQuery): Promise<PageResult<KolVO>> {
   return http.request<PageResult<KolVO>>({ method: "get", url: "/kol/kols", params: query });
+}
+
+/** Current owners shown in the roster, including those no longer available for transfers. */
+export interface KolInviter {
+  id: string;
+  username: string;
+  nickname: string | null;
+}
+
+export function listKolInviters(): Promise<KolInviter[]> {
+  return http.request<KolInviter[]>({ method: "get", url: "/kol/kols/inviters" });
 }
 
 /** Remaining days for enabled automatic cleanup, keyed by creator id. */

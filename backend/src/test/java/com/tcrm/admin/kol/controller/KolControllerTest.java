@@ -33,6 +33,7 @@ import com.tcrm.admin.security.api.Role;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.PageResult;
+import com.tcrm.admin.system.api.BdUserDTO;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -127,6 +128,20 @@ class KolControllerTest {
             jsonPath("$.data.items[0].socialAccounts[0].followers").value("9007199254740993"))
         .andExpect(jsonPath("$.data.items[0].accountStatus").value(0))
         .andExpect(jsonPath("$.data.items[0].createTime").value("2026-10-05T00:00:00Z"));
+  }
+
+  @Test
+  void inviterOptionsExposeOnlyIdentityForFiltering() throws Exception {
+    when(kols.listInviters())
+        .thenReturn(List.of(new BdUserDTO(9007199254740993L, "bd5", "Alex", false)));
+    mvc.perform(
+            get(BASE + "/inviters")
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.SUPER_ADMIN, DataScope.ALL)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data[0].id").value("9007199254740993"))
+        .andExpect(jsonPath("$.data[0].username").value("bd5"))
+        .andExpect(jsonPath("$.data[0].nickname").value("Alex"))
+        .andExpect(jsonPath("$.data[0].usable").doesNotExist());
   }
 
   @Test

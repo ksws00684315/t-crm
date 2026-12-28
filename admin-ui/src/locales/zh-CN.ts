@@ -1883,6 +1883,7 @@ const zhCN = {
     handlePlaceholder: "如 {'@'}creator",
     inviteTime: "邀请时间",
     inviter: "邀请人",
+    inviterPlaceholder: "搜索昵称或账号",
     sheetUrl: "达人推广表格地址",
     sheetUrlPlaceholder: "https://docs.google.com/spreadsheets/...",
     invite: "发送邀请",

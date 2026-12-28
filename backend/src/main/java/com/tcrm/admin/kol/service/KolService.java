@@ -104,6 +104,16 @@ public class KolService {
             .lt(KolDO::getCreateTime, asOf));
   }
 
+  /** Transferred creators follow their current owner, even after a change in BD permissions. */
+  public List<BdUserDTO> listInviters() {
+    if (current.user().ownScope()) {
+      return List.of();
+    }
+    return bdUsers.listByIds(kols.listInviterIds()).stream()
+        .sorted(Comparator.comparing(BdUserDTO::username))
+        .toList();
+  }
+
   public PageResult<KolDTO> page(KolFilterDTO filter) {
     AccountDTO user = current.user();
     Long bd = user.ownScope() ? null : filter.bdUserId();

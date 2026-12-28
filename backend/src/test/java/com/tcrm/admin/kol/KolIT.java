@@ -258,6 +258,17 @@ class KolIT {
     String bd2Token = login("bd-two", PASSWORD);
     mvc.perform(get("/admin-api/kol/kols/" + kolId).header(TOKEN, bd2Token))
         .andExpect(status().isForbidden());
+    // The previous owner and unassigned period are absent from the current inviter filter.
+    mvc.perform(get("/admin-api/kol/kols/inviters").header(TOKEN, admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.length()").value(1))
+        .andExpect(jsonPath("$.data[0].id").value(bd1));
+    mvc.perform(get("/admin-api/kol/kols/inviters").header(TOKEN, bd2Token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").isEmpty());
+    mvc.perform(get("/admin-api/kol/kols").param("bdUserId", bd2).header(TOKEN, admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.total").value("0"));
     mvc.perform(get("/admin-api/kol/kols").param("bdUserId", bd1).header(TOKEN, bd2Token))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.total").value("0"));
