@@ -157,7 +157,7 @@ export interface Withdrawal {
   estimatedTotal?: string;
   availableTotal?: string;
   history: { action: string; at: string; actor: string; actorId?: string; note: string }[];
-  payment: PaymentRegistration | null;
+  payment: (PaymentRegistration & { operatorName?: string | null }) | null;
   previousId: string | null;
 }
 export interface WithdrawalQuery {

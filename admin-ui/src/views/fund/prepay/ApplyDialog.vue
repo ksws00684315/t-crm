@@ -41,17 +41,7 @@ const errors = ref<Record<string, string>>({});
 const form = reactive({ kolId: "", amountCny: "" });
 const application = ref<PrepayDetail | null>(null);
 
-const {
-  kolOptions,
-  kolSearching,
-  moreLoading,
-  loaded: kolLoaded,
-  total: kolTotal,
-  hasMore: hasMoreKols,
-  resetKols,
-  searchKols,
-  loadMoreKols
-} = useKolSearch(100);
+const { kolOptions, kolSearching, resetKols, searchKols } = useKolSearch(100);
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
 let attempt: ApplyPrepay | null = null;
 function beforeClose(done: () => void) {
@@ -220,18 +210,6 @@ async function save() {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
-            <template v-if="hasMoreKols" #footer>
-              <el-button
-                link
-                type="primary"
-                data-test="more-creators"
-                :loading="moreLoading"
-                @mousedown.prevent
-                @click.stop="loadMoreKols"
-              >
-                {{ t("common.moreCreators", { loaded: kolLoaded, total: kolTotal }) }}
-              </el-button>
-            </template>
           </el-select>
         </el-form-item>
         <el-form-item prop="amountCny" :label="t('prepay.amount')" :error="errors.amountCny"

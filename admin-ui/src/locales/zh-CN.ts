@@ -572,7 +572,6 @@ const zhCN = {
     titleSuffix: " 管理端"
   },
   common: {
-    moreCreators: "加载更多达人（已查 {loaded} / {total}）",
     language: "语言",
     required: "该项为必填",
     search: "查询",

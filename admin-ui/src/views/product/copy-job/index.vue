@@ -47,16 +47,7 @@ const query = reactive({
   status: ""
 });
 
-const {
-  kolOptions,
-  kolSearching,
-  moreLoading,
-  loaded: kolLoaded,
-  total: kolTotal,
-  hasMore: hasMoreKols,
-  searchKols,
-  loadMoreKols
-} = useKolSearch(20);
+const { kolOptions, kolSearching, searchKols } = useKolSearch(20);
 
 const detailStatus = ref("");
 const detailFilters = [
@@ -402,18 +393,6 @@ onMounted(() => {
               :label="formatNameWithCode(kol.name, kol.kolCode)"
               :value="kol.id"
             />
-            <template v-if="hasMoreKols" #footer>
-              <el-button
-                link
-                type="primary"
-                data-test="more-creators"
-                :loading="moreLoading"
-                @mousedown.prevent
-                @click.stop="loadMoreKols"
-              >
-                {{ t("common.moreCreators", { loaded: kolLoaded, total: kolTotal }) }}
-              </el-button>
-            </template>
           </el-select>
         </el-form-item>
         <el-form-item :label="t('copyJob.targetChannel')">

@@ -40,17 +40,7 @@ const preview = ref<OrderSplitVO | null>(null);
 const assignments = reactive<Record<string, string>>({});
 const reason = ref("");
 const kolOptions = ref<KolOption[]>([]);
-const {
-  kolOptions: matches,
-  kolSearching,
-  moreLoading,
-  loaded: kolLoaded,
-  total: kolTotal,
-  hasMore: hasMoreKols,
-  resetKols,
-  searchKols,
-  loadMoreKols
-} = useKolSearch(100);
+const { kolOptions: matches, kolSearching, resetKols, searchKols } = useKolSearch(100);
 const saving = ref(false);
 const formRef = ref<FormInstance>();
 
@@ -300,18 +290,6 @@ async function save() {
                   :value="NON_KOL"
                   data-test="split-target-non-kol"
                 />
-                <template v-if="hasMoreKols" #footer>
-                  <el-button
-                    link
-                    type="primary"
-                    data-test="more-creators"
-                    :loading="moreLoading"
-                    @mousedown.prevent
-                    @click.stop="loadMoreKols"
-                  >
-                    {{ t("common.moreCreators", { loaded: kolLoaded, total: kolTotal }) }}
-                  </el-button>
-                </template>
               </el-select>
             </div>
           </template>

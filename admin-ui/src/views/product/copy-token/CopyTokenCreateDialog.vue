@@ -33,13 +33,8 @@ const result = ref<CreatedCopyTokenVO | null>(null);
 const {
   kolOptions,
   kolSearching,
-  moreLoading,
-  loaded: kolLoaded,
-  total: kolTotal,
-  hasMore: hasMoreKols,
   resetKols,
-  searchKols: findKols,
-  loadMoreKols
+  searchKols: findKols
 } = useKolSearch(100, kol => kol.status === 1);
 const channels = ref<CopyChannelVO[]>([]);
 const channelLoading = ref(false);
@@ -266,18 +261,6 @@ function close() {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
-            <template v-if="hasMoreKols" #footer>
-              <el-button
-                link
-                type="primary"
-                data-test="more-creators"
-                :loading="moreLoading"
-                @mousedown.prevent
-                @click.stop="loadMoreKols"
-              >
-                {{ t("common.moreCreators", { loaded: kolLoaded, total: kolTotal }) }}
-              </el-button>
-            </template>
           </el-select>
         </el-form-item>
         <el-form-item :label="t('copyToken.channel')" required>

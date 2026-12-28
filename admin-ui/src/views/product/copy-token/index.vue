@@ -43,16 +43,7 @@ let listRequest = 0;
 const createVisible = ref(false);
 const revealing = ref<string | null>(null);
 
-const {
-  kolOptions,
-  kolSearching,
-  moreLoading,
-  loaded: kolLoaded,
-  total: kolTotal,
-  hasMore: hasMoreKols,
-  searchKols,
-  loadMoreKols
-} = useKolSearch(20);
+const { kolOptions, kolSearching, searchKols } = useKolSearch(20);
 
 const query = reactive<{
   page: number;
@@ -408,18 +399,6 @@ onMounted(() => {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
-            <template v-if="hasMoreKols" #footer>
-              <el-button
-                link
-                type="primary"
-                data-test="more-creators"
-                :loading="moreLoading"
-                @mousedown.prevent
-                @click.stop="loadMoreKols"
-              >
-                {{ t("common.moreCreators", { loaded: kolLoaded, total: kolTotal }) }}
-              </el-button>
-            </template>
           </el-select>
         </el-form-item>
         <el-form-item :label="t('copyToken.channel')">

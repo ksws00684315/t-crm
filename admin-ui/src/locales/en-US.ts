@@ -626,7 +626,6 @@ const enUS: MessageSchema = {
     titleSuffix: " Admin"
   },
   common: {
-    moreCreators: "Load more creators ({loaded} of {total} checked)",
     language: "Language",
     required: "This field is required",
     search: "Search",
