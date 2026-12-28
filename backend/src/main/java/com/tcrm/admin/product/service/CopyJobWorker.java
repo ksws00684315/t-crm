@@ -198,11 +198,6 @@ public class CopyJobWorker implements ApplicationRunner {
       markFailed(fresh.getId(), ProductLinkMessages.UNSUPPORTED_CHANNEL, null);
       return;
     }
-    // Hold the KOL row lock (FOR UPDATE on a live row) before any shop-item advisory lock and
-    // before Weidian copy, serializing with manual/auto cleanup and creator deletion (ADR-043).
-    if (!kols.lockKol(job.getKolId())) {
-      throw new BusinessException(ErrorCode.KOL_DISABLED, ProductLinkMessages.KOL_DELETED, null);
-    }
     if (shopService != null) {
       shopService.requireCopyEligible(job.getTargetShopId(), ProductLinkService.CHANNEL_WEIDIAN);
     }
@@ -254,6 +249,7 @@ public class CopyJobWorker implements ApplicationRunner {
       // on the original's key, or both pass the mapping check and the loser dies on
       // uk_crm_kol_item_kol_product with an unregistered Weidian copy (2026-11-10 incident shape,
       // fixed by #266 for the direct paths).
+      lockLiveKol(job.getKolId());
       if (original.getShopId() != null && original.getWeidianItemId() != null) {
         products.lockShopItem(
             ProductRules.shopItemLockKey(original.getShopId(), original.getWeidianItemId()));
@@ -262,7 +258,7 @@ public class CopyJobWorker implements ApplicationRunner {
       return;
     }
 
-    SourceLookup source = findSource(fresh.getSourceProductId());
+    SourceLookup source = findSource(job.getKolId(), fresh.getSourceProductId());
     if (source.conflict()) {
       markFailed(fresh.getId(), ProductLinkMessages.SOURCE_CONFLICT, null);
       return;
@@ -297,8 +293,20 @@ public class CopyJobWorker implements ApplicationRunner {
    * and registers the new mapping under {@code productId} (the original product, also for
    * copy-from-copy sources).
    */
+  /**
+   * Holds the live KOL row lock (FOR UPDATE) before any shop-item advisory lock and mapping write
+   * (ADR-043). Acquired after Weidian probe, never before: serializing same-KOL jobs across probe
+   * would block concurrent source probes and hold the row lock across external HTTP calls.
+   */
+  private void lockLiveKol(long kolId) {
+    if (!kols.lockKol(kolId)) {
+      throw new BusinessException(ErrorCode.KOL_DISABLED, ProductLinkMessages.KOL_DELETED, null);
+    }
+  }
+
   private void copyFor(
       CopyJobDO job, CopyJobItemDO row, long sourceShopId, String sourceItemId, long productId) {
+    lockLiveKol(job.getKolId());
     // Two jobs can carry the same source item (the spreadsheet was submitted again while the
     // first job was still running, production 2026-11-10). Hold the shop-item lock until this
     // transaction commits, so the second job sees the first one's registration and copy instead
@@ -349,7 +357,7 @@ public class CopyJobWorker implements ApplicationRunner {
   }
 
   /** Enabled source shops only. A product on any other shop is not a copy source. */
-  private SourceLookup findSource(String weidianItemId) {
+  private SourceLookup findSource(long kolId, String weidianItemId) {
     List<ShopDO> sources =
         shops.selectList(new LambdaQueryWrapper<ShopDO>().eq(ShopDO::getStatus, 1)).stream()
             .filter(shop -> Boolean.TRUE.equals(shop.getSource()))
@@ -392,6 +400,7 @@ public class CopyJobWorker implements ApplicationRunner {
     if (name == null || name.isBlank() || price == null) {
       return SourceLookup.lackingInfo();
     }
+    lockLiveKol(kolId);
     ProductDO registered =
         ensureProduct(shop.getId(), weidianItemId, name, price, imageOf(hitItem.imageUrl()));
     return SourceLookup.found(registered);

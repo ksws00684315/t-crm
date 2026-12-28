@@ -97,12 +97,15 @@ class CopyJobWorkerTest {
   @Test
   void shouldFailWithoutWeidianCopy_whenKolRowLockMissing() {
     stubJob(job(1L, 10L, 20L, 5L), pending(100L, "10001"));
+    when(shops.selectList(any())).thenReturn(List.of(shop(6L)));
+    when(products.selectList(any())).thenReturn(List.of(product(50L, 6L, "10001")));
     when(kols.lockKol(10L)).thenReturn(false);
 
     worker.processJob(1L);
 
     verifyFailedMessage(ProductLinkMessages.KOL_DELETED);
     verify(copies, never()).copy(anyLong(), any(), anyLong());
+    verify(products, never()).lockShopItem(any());
     verify(kolItems, never()).insert(any(KolItemDO.class));
     verify(tokens, never()).consume(anyLong(), anyInt());
   }
@@ -736,6 +739,40 @@ class CopyJobWorkerTest {
     InOrder order = inOrder(products);
     order.verify(products).lockShopItem(ProductRules.shopItemLockKey(5L, "10001"));
     order.verify(products).insert(org.mockito.ArgumentMatchers.<ProductDO>any());
+  }
+
+  @Test
+  void shouldAcquireKolLock_afterProbeAndBeforeShopItemLock() {
+    CopyJobDO job = job(1L, 10L, 20L, 5L);
+    CopyJobItemDO row = pending(100L, "10001");
+    stubJob(job, row);
+    when(kolItems.findCurrentByWeidianItem("10001")).thenReturn(null);
+    when(shops.selectList(any())).thenReturn(List.of(shop(5L)));
+    when(products.selectList(any())).thenReturn(List.of());
+    when(copies.probe(5L, "10001"))
+        .thenReturn(Optional.of(new ProbedItem("10001", "Src", new BigDecimal("9.9"), null, true)));
+    when(products.selectOne(any())).thenReturn(null);
+    when(products.findDeletedShopItemId(anyLong(), any())).thenReturn(null);
+    when(codes.next()).thenReturn("P000001");
+    when(products.insert(org.mockito.ArgumentMatchers.<ProductDO>any()))
+        .thenAnswer(
+            inv -> {
+              ProductDO p = inv.getArgument(0);
+              p.setId(50L);
+              return 1;
+            });
+    when(products.selectById(50L)).thenAnswer(inv -> product(50L, 5L, "10001"));
+    when(kolItems.findCurrentByKolProduct(10L, 50L)).thenReturn(null);
+    when(tokens.consume(20L, 1)).thenReturn(true);
+    when(copies.copy(5L, "10001", 5L)).thenReturn(new CopyResult("90001", null));
+    when(kolItems.insert(org.mockito.ArgumentMatchers.<KolItemDO>any())).thenReturn(1);
+
+    worker.processJob(1L);
+
+    InOrder order = inOrder(copies, kols, products);
+    order.verify(copies).probe(5L, "10001");
+    order.verify(kols).lockKol(10L);
+    order.verify(products).lockShopItem(ProductRules.shopItemLockKey(5L, "10001"));
   }
 
   @Test

@@ -17,6 +17,7 @@ import com.tcrm.admin.product.api.KolItemApi;
 import com.tcrm.admin.security.api.KolAccountStore;
 import com.tcrm.admin.shared.TenantScope;
 import java.io.ByteArrayOutputStream;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -619,7 +620,7 @@ class PromoSheetIT {
     jdbc.update("UPDATE crm_product SET is_deleted = true WHERE id = 99");
     jdbc.update(
         "UPDATE crm_kol_item SET create_time = ? WHERE kol_id = ? AND weidian_item_id = ?",
-        Instant.parse("2026-12-01T00:00:00Z"),
+        Timestamp.from(Instant.parse("2026-12-01T00:00:00Z")),
         kolA,
         "6666666666");
 
