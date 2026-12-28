@@ -121,6 +121,8 @@ async function restore(): Promise<void> {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
       v-if="item"
       ref="formRef"
       :model="form"

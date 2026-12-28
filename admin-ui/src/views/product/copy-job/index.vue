@@ -8,8 +8,7 @@ import {
   type CopyJobItemVO,
   type CopyJobVO
 } from "@/api/product/copy-job";
-import { listKols } from "@/api/kol/kol";
-import type { KolVO } from "@/api/types";
+import { useKolSearch } from "@/composables/useKolSearch";
 import CopyText from "@/components/CopyText.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
@@ -48,20 +47,7 @@ const query = reactive({
   status: ""
 });
 
-const kolOptions = ref<KolVO[]>([]);
-const kolSearching = ref(false);
-
-async function searchKols(keyword: string) {
-  if (!keyword.trim()) return;
-  kolSearching.value = true;
-  try {
-    kolOptions.value = (await listKols({ keyword: keyword.trim(), page: 1, size: 20 })).items;
-  } catch (error) {
-    notifyError(error);
-  } finally {
-    kolSearching.value = false;
-  }
-}
+const { kolOptions, kolSearching, truncated, searchKols } = useKolSearch(20);
 
 const detailStatus = ref("");
 const detailFilters = [
@@ -406,6 +392,13 @@ onMounted(() => {
               :key="kol.id"
               :label="formatNameWithCode(kol.name, kol.kolCode)"
               :value="kol.id"
+            />
+            <el-option
+              v-if="truncated"
+              :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+              :value="''"
+              :disabled="true"
+              data-test="kol-search-truncated"
             />
           </el-select>
         </el-form-item>

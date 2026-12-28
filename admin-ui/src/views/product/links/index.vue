@@ -65,6 +65,12 @@ const form = reactive(blankFilters());
 const filters = ref(blankFilters());
 const rows = ref<SourceProduct[]>([]);
 const page = ref(1);
+const adjustedOrder = ref<"asc" | "desc">();
+function sortAdjusted({ order }: { order: "ascending" | "descending" | null }): void {
+  adjustedOrder.value = order === "ascending" ? "asc" : order === "descending" ? "desc" : undefined;
+  page.value = 1;
+  void load();
+}
 const size = ref(readPageSize("source-product-catalogue", 20));
 const total = ref(0);
 const loading = ref(false);
@@ -214,8 +220,8 @@ const columns = computed<DataColumn[]>(() => [
   { key: "price", label: t("productLinks.price"), minWidth: 124, amount: true, align: "right" },
   { key: "sales", label: t("productLinks.sales"), minWidth: 65 },
   { key: "stock", label: t("productLinks.stock"), minWidth: 72 },
-  { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
-  { key: "status", label: t("common.status"), minWidth: 72 },
+  { key: "createTime", label: t("productLinks.createdAt"), minWidth: 195 },
+  { key: "status", label: t("common.status"), minWidth: 90 },
   { key: "syncStatus", label: t("productLinks.syncStatus"), minWidth: 112 },
   { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 138 },
   {
@@ -225,7 +231,8 @@ const columns = computed<DataColumn[]>(() => [
     interactive: true,
     tooltip: false
   },
-  { key: "actions", label: t("common.actions"), minWidth: 175 }
+  { key: "adjustedAt", label: t("productLinks.updatedAt"), minWidth: 180, sortable: true },
+  { key: "actions", label: t("common.actions"), minWidth: 232 }
 ]);
 
 const SOURCE_SYNC_STATE_KEYS: Record<string, string> = {
@@ -503,6 +510,7 @@ async function load(): Promise<void> {
     maxPrice: edit.maxPrice ?? undefined,
     minSales: edit.minSales ?? undefined,
     maxSales: edit.maxSales ?? undefined,
+    adjustedOrder: adjustedOrder.value,
     page: page.value,
     size: size.value
   };
@@ -813,6 +821,7 @@ onActivated(() => {
       :size="size"
       :total="total"
       :filter-count="filterCount"
+      @sort-change="sortAdjusted"
       @update:page="onPage"
       @update:size="onSize"
       @refresh="load"
@@ -876,6 +885,9 @@ onActivated(() => {
       </template>
       <template #cell-sales="{ row }">{{ asProduct(row).salesQuantity ?? "—" }}</template>
       <template #cell-stock="{ row }">{{ asProduct(row).stock ?? "—" }}</template>
+      <template #cell-adjustedAt="{ row }">{{
+        asProduct(row).adjustedAt ? formatInstant(asProduct(row).adjustedAt, "Asia/Shanghai") : "—"
+      }}</template>
       <template #cell-createTime="{ row }">{{ formatInstant(asProduct(row).createTime) }}</template>
       <template #cell-status="{ row }">
         <el-tag :type="asProduct(row).status === 1 ? 'success' : 'info'" effect="light">
@@ -931,6 +943,11 @@ onActivated(() => {
       destroy-on-close
       :title="t('productLinks.childList')"
     >
+      <template #header="{ titleId, titleClass }">
+        <h2 :id="titleId" class="detail-heading" :class="titleClass">
+          {{ t("productLinks.childList")
+          }}<CopyText v-if="childProduct?.weidianItemId" :value="childProduct?.weidianItemId" /></h2
+      ></template>
       <p class="child-parent">{{ childProduct?.name }} · {{ childProduct?.weidianItemId }}</p>
       <el-table v-loading="childLoading" :data="childRows" stripe max-height="calc(100dvh - 185px)">
         <el-table-column

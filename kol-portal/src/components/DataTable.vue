@@ -753,6 +753,7 @@ function canMove(index: number, delta: -1 | 1): boolean {
   color: var(--tcrm-color-text-secondary);
 }
 .data-table:not(.is-legacy-order) :deep(.el-table) {
+  --el-table-font-size: var(--tcrm-font-size-table);
   --el-table-text-color: var(--tcrm-color-table-text);
   --el-table-header-text-color: var(--tcrm-color-table-text);
   --el-table-border-color: var(--tcrm-color-table-border);
@@ -801,10 +802,13 @@ function canMove(index: number, delta: -1 | 1): boolean {
    left shadow — without it a clipped column reads as a rendering bug. */
 .data-table :deep(.el-scrollbar__bar.is-horizontal) {
   display: block !important;
-  height: 6px;
+  height: 9px;
   opacity: 1 !important;
   /* Body cells paint a stacking context. Keep the bar above overflowing cell content. */
   z-index: calc(var(--el-table-index, 1) + 4);
+}
+.data-table :deep(.el-table:not(.is-scrolling-none) .el-scrollbar__view) {
+  padding-bottom: var(--tcrm-space-3);
 }
 .data-table :deep(.el-scrollbar__bar.is-horizontal > div) {
   background: color-mix(in srgb, var(--tcrm-color-text-secondary) 40%, transparent);

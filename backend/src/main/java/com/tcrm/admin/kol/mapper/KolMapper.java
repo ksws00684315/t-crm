@@ -61,6 +61,14 @@ public interface KolMapper extends BaseMapper<KolDO> {
       @Param("from") Instant from,
       @Param("until") Instant until);
 
+  /** Current roster only. The tenant interceptor scopes the query to the active company. */
+  @Select(
+      """
+      SELECT DISTINCT bd_user_id FROM crm_kol
+      WHERE NOT is_deleted AND bd_user_id IS NOT NULL
+      """)
+  List<Long> listInviterIds();
+
   /** Next KOL code number from crm_kol_code_seq; numbers are never returned twice. */
   @Select("SELECT nextval('crm_kol_code_seq')")
   long nextCodeNumber();

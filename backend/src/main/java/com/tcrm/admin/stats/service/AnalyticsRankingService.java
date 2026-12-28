@@ -134,7 +134,14 @@ public class AnalyticsRankingService {
         board == Board.PRODUCT
             ? products(scope, productKeyword == null ? keyword : productKeyword)
             : people(board, scope, keyword, income);
-    var ranking = sorting.slice(data.rows(), comparator);
+    var candidates = data.rows();
+    if (board == Board.PRODUCT) {
+      // Product rows already have their business rank in descending sales order.
+      candidates = candidates.stream().limit(100).toList();
+    } else if (board == Board.CREATOR && income == null) {
+      candidates = candidates.stream().sorted(comparator).limit(100).toList();
+    }
+    var ranking = sorting.slice(candidates, comparator);
     if (board == Board.CREATOR && overview.canViewCommission() && !ranking.items().isEmpty()) {
       ranking = withCreatorCommissions(ranking, scope, income != null);
     }
@@ -619,6 +626,14 @@ public class AnalyticsRankingService {
                 ? List.of(scope.kolId())
                 : List.of();
       }
+      var paidCommissions =
+          canSeeInviterCommission
+              ? orders.inviterCommissionExpenses(scoped, period.from(), period.until()).stream()
+                  .collect(
+                      Collectors.toMap(
+                          OrderStatsApi.InviterExpense::inviterId,
+                          OrderStatsApi.InviterExpense::amount))
+              : Map.<Long, BigDecimal>of();
       var prepayByApplicant =
           showPrepay
               ? prepays.paidByApplicant(applicants, creatorFilter, period.from(), period.until())
@@ -639,6 +654,10 @@ public class AnalyticsRankingService {
                                 best.netSalesAmount(),
                                 creator == null ? null : creator.kolCode()),
                         commission == null ? null : commission.estimated().add(commission.actual()),
+                        canSeeInviterCommission && matchedIds.contains(row.entityId())
+                            ? paidCommissions.getOrDefault(
+                                row.entityId(), BigDecimal.ZERO.setScale(2))
+                            : null,
                         showPrepay && matchedIds.contains(row.entityId())
                             ? prepayByApplicant.getOrDefault(
                                 row.entityId(), BigDecimal.ZERO.setScale(2))
@@ -705,8 +724,11 @@ public class AnalyticsRankingService {
     var fields = new ArrayList<UnavailableDTO>();
     if (!authorized) {
       fields.add(new UnavailableDTO("prepayExpense", "COMMISSION_FORBIDDEN"));
+      fields.add(new UnavailableDTO("totalExpense", "COMMISSION_FORBIDDEN"));
     }
-    fields.add(new UnavailableDTO("totalExpense", "INVITER_FINANCE_DASHBOARD_PENDING"));
+    // Shop/product scope leaves prepayExpense and totalExpense null without an unavailable entry:
+    // the dashboard renders dash for plain nulls and "in development" for listed unavailable
+    // fields.
     if (!authorized || cards.totalCommission() == null) {
       fields.add(
           new UnavailableDTO(
@@ -1081,6 +1103,7 @@ public class AnalyticsRankingService {
       BestCreator bestCreator,
       BigDecimal totalEstimatedCommission,
       BigDecimal prepayExpense,
+      BigDecimal totalExpense,
       Long onSaleShopCount,
       Long linkedCreatorCount,
       CreatorMoney creatorMoney) {
@@ -1135,6 +1158,7 @@ public class AnalyticsRankingService {
           null,
           null,
           null,
+          null,
           null);
     }
 
@@ -1165,12 +1189,14 @@ public class AnalyticsRankingService {
           bestCreator,
           totalEstimatedCommission,
           prepayExpense,
+          totalExpense,
           onSaleShopCount,
           linkedCreatorCount,
           money);
     }
 
-    Row withInviterMetrics(BestCreator best, BigDecimal commission, BigDecimal prepay) {
+    Row withInviterMetrics(
+        BestCreator best, BigDecimal commission, BigDecimal paid, BigDecimal prepay) {
       return new Row(
           id,
           name,
@@ -1197,6 +1223,9 @@ public class AnalyticsRankingService {
           best,
           commission,
           prepay,
+          // totalExpense is paid commission plus applicant prepayments by payment date; when prepay
+          // cannot be attributed (shop/product filter) report null rather than commission-only.
+          paid == null || prepay == null ? null : paid.add(prepay),
           onSaleShopCount,
           linkedCreatorCount,
           creatorMoney);
@@ -1226,6 +1255,7 @@ public class AnalyticsRankingService {
           linkCount,
           commissionRate,
           relationStatus,
+          null,
           null,
           null,
           null,

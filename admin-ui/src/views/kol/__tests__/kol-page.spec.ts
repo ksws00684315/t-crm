@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
-import ElementPlus, { ElMessage, ElMessageBox } from "element-plus";
+import ElementPlus, { ElMessage, ElMessageBox, ElSelect } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import QRCode from "qrcode";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +25,7 @@ vi.mock("qrcode", () => ({
 }));
 
 /**
- * The creator list after task 32 §2.2: three query conditions, the 04.01 columns in order,
+ * The creator list after task 32 §2.2: combined query conditions, the 04.01 columns in order,
  * the row actions with their enable rules, and the super-administrator transfer tab.
  */
 const row: KolVO = {
@@ -130,11 +130,60 @@ describe("creator list page (task 32 §2.2)", () => {
     setActivePinia(createPinia());
   });
 
-  it("offers exactly the three 03.02 query conditions", async () => {
+  it("offers the current inviter alongside the three creator fields", async () => {
     signIn("SUPER_ADMIN", "ALL", SUPER);
     const wrapper = await mountPage();
     const labels = wrapper.findAll(".list-search .el-form-item__label").map(item => item.text());
-    expect(labels).toEqual(["达人ID", "达人名称", "邮箱"]);
+    expect(labels).toEqual(["达人ID", "达人名称", "邮箱", "邀请人"]);
+    wrapper.unmount();
+  });
+
+  it("does not offer or request inviter choices to an own-scoped BD", async () => {
+    signIn("STAFF", "OWN", BD);
+    vi.mocked(kolApi.listKolInviters).mockClear();
+    const wrapper = await mountPage();
+    expect(wrapper.find('[data-test="filter-inviter"]').exists()).toBe(false);
+    expect(kolApi.listKolInviters).not.toHaveBeenCalled();
+    expect(vi.mocked(kolApi.listKols).mock.lastCall?.[0]).not.toHaveProperty("bdUserId");
+    wrapper.unmount();
+  });
+
+  it("uses the chosen inviter ID across pages, chip removal and reset", async () => {
+    signIn("STAFF", "ALL", ["kol:view"]);
+    const inviter = { id: "9007199254740995", nickname: "Alex", username: "alex2" };
+    vi.mocked(kolApi.listKolInviters).mockResolvedValue([inviter]);
+    const wrapper = await mountPage("42");
+    const select = wrapper.getComponent(ElSelect);
+    select.vm.$emit("visible-change", true);
+    await flushPromises();
+    expect(kolApi.listKolInviters).toHaveBeenCalled();
+    select.vm.$emit("update:modelValue", inviter);
+    await element("filter-name").setValue("Alice");
+    const filters = wrapper.getComponent({ name: "ListSearch" });
+    filters.vm.$emit("search");
+    await flushPromises();
+    expect(kolApi.listKols).toHaveBeenLastCalledWith(
+      expect.objectContaining({ bdUserId: inviter.id, page: 1, name: "Alice" })
+    );
+    expect(wrapper.get(".list-search__chips").text()).toContain("Alex（alex2）");
+    wrapper.getComponent({ name: "DataTable" }).vm.$emit("update:page", 2);
+    await flushPromises();
+    expect(kolApi.listKols).toHaveBeenLastCalledWith(
+      expect.objectContaining({ bdUserId: inviter.id, page: 2 })
+    );
+    filters.vm.$emit("remove", "inviter");
+    await flushPromises();
+    expect(vi.mocked(kolApi.listKols).mock.lastCall?.[0]).not.toHaveProperty("bdUserId");
+    expect(kolApi.listKols).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, name: "Alice" })
+    );
+    select.vm.$emit("update:modelValue", inviter);
+    filters.vm.$emit("search");
+    await flushPromises();
+    filters.vm.$emit("reset");
+    await flushPromises();
+    expect(vi.mocked(kolApi.listKols).mock.lastCall?.[0]).not.toHaveProperty("bdUserId");
+    expect(wrapper.find(".list-search__chips").exists()).toBe(false);
     wrapper.unmount();
   });
 

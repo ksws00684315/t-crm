@@ -31,6 +31,7 @@ const columns = computed<DataColumn[]>(() => [
 ]);
 
 async function loadItems() {
+  if (loading.value) return;
   loading.value = true;
   error.value = false;
   try {
@@ -118,7 +119,15 @@ onMounted(loadItems);
       type="error"
       :title="t('items.loadFailed')"
       :closable="false"
-    />
+      ><el-button
+        class="items-retry"
+        data-test="items-mobile-retry"
+        :loading="loading"
+        :disabled="loading"
+        @click="loadItems"
+        >{{ t("table.retry") }}</el-button
+      ></el-alert
+    >
 
     <DataTable
       table-id="kol-items"
@@ -236,6 +245,7 @@ onMounted(loadItems);
   text-align: center;
 }
 /* Shown only where the card list replaces the table (see the media query below). */
+.items-retry,
 .items-empty-mobile {
   display: none;
   background: var(--tcrm-color-card);
@@ -361,6 +371,7 @@ onMounted(loadItems);
   .item-list {
     display: grid;
   }
+  .items-retry,
   .items-empty-mobile {
     display: block;
   }

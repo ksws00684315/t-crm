@@ -4,7 +4,12 @@ import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import FinancePreviewNotice from "@/components/FinancePreviewNotice.vue";
 import FinanceUnavailable from "@/components/FinanceUnavailable.vue";
-import { exportWithdrawals, getWithdrawal, listFinanceTasks } from "@/api/commission/finance";
+import {
+  downloadWithdrawalVoucher,
+  exportWithdrawals,
+  getWithdrawal,
+  listFinanceTasks
+} from "@/api/commission/finance";
 import type { FinanceTask, Withdrawal, WithdrawalQuery } from "@/api/commission/finance-types";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
@@ -53,6 +58,30 @@ const detailId = ref("");
 const viewOpen = ref(false);
 const reviewOpen = ref(false);
 const paymentOpen = ref(false);
+const paidDetail = ref<Withdrawal | null>(null);
+const payment = computed(() => paidDetail.value?.payment);
+const hasPayAccess = computed(() => accessOf(user.user).can("withdrawal:pay"));
+
+const downloading = ref(false);
+watch(hasPayAccess, allowed => {
+  if (!allowed) paidDetail.value = null;
+});
+
+async function downloadVoucher() {
+  const id = payment.value?.voucher;
+  if (!id || !hasPayAccess.value || downloading.value) return;
+  downloading.value = true;
+  try {
+    const file = await downloadWithdrawalVoucher(id);
+    if (hasPayAccess.value && payment.value?.voucher === id) {
+      saveBlob(file.blob, file.fileName || id);
+    }
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    downloading.value = false;
+  }
+}
 
 const columns = computed<DataColumn[]>(() =>
   ["applicationNo", "kolIdentity", "requestedAmount", "status", "createdAt", "actions"].map(
@@ -130,7 +159,7 @@ function canReview(row: FinanceTask) {
   return abilities.value.review && row.status === "PENDING_REVIEW";
 }
 function canPay(row: FinanceTask) {
-  return row.status === "PENDING_PAYMENT" && accessOf(user.user).can("withdrawal:pay");
+  return row.status === "PENDING_PAYMENT" && hasPayAccess.value;
 }
 function processLabel(row: FinanceTask) {
   return row.status === "PENDING_REVIEW" ? t("finance.operationsReview") : t("finance.financePay");
@@ -139,10 +168,11 @@ function actions(row: FinanceTask) {
   if (!row.id) return [];
   const actionLabel = processLabel(row);
   const action =
-    canReview(row) || canPay(row)
+    canReview(row) || canPay(row) || (row.status === "PAID" && hasPayAccess.value)
       ? {
           key: "progress",
-          testId: "withdrawal-progress-action",
+          testId:
+            row.status === "PAID" ? "withdrawal-payment-details" : "withdrawal-progress-action",
           label: actionLabel,
           disabled: row.status === "PENDING_PAYMENT" && row.paused === true,
           tooltip:
@@ -167,7 +197,16 @@ function actions(row: FinanceTask) {
 }
 async function openCommissionAction(row: FinanceTask) {
   try {
-    selected.value = await getWithdrawal(row.id);
+    const detail = await getWithdrawal(row.id);
+    if (detail.status === "PAID" && hasPayAccess.value) {
+      paidDetail.value = detail;
+      return;
+    }
+    if (detail.status !== row.status || (!canPay(row) && !canReview(row))) {
+      await load();
+      return;
+    }
+    selected.value = detail;
     if (row.status === "PENDING_PAYMENT") paymentOpen.value = true;
     else reviewOpen.value = true;
   } catch (error) {
@@ -302,6 +341,64 @@ onMounted(load);
       </DataTable>
       <WithdrawalDrawer v-model="viewOpen" :id="detailId" />
       <ReviewDialog v-model="reviewOpen" :withdrawal="selected" @saved="reviewSaved" />
+      <el-dialog
+        v-if="paidDetail && hasPayAccess"
+        :model-value="true"
+        :title="t('finance.paymentDetails')"
+        width="min(560px, 94vw)"
+        @close="paidDetail = null"
+      >
+        <template #header="{ titleId, titleClass }">
+          <h2 :id="titleId" class="detail-heading" :class="titleClass">
+            {{ t("finance.paymentDetails") }}
+            <CopyText :value="paidDetail.applicationNo" />
+          </h2>
+        </template>
+        <el-descriptions
+          v-if="payment"
+          :column="1"
+          border
+          data-test="paid-details"
+          class="paid-details"
+        >
+          <el-descriptions-item :label="t('finance.actualAmount')">{{
+            formatAmountWithCurrency(payment.actualAmount, payment.actualCurrency) || "-"
+          }}</el-descriptions-item><el-descriptions-item :label="t('finance.writeOff')">{{
+            formatAmountWithCurrency(payment.amountCny, "CNY") || "-"
+          }}</el-descriptions-item
+          ><el-descriptions-item :label="t('finance.method')">{{
+            payment.method || "-"
+          }}</el-descriptions-item
+          ><el-descriptions-item :label="t('finance.paidAt')">{{
+            formatInstant(payment.paidAt) || "-"
+          }}</el-descriptions-item
+          ><el-descriptions-item :label="t('finance.paymentOperator')">{{
+            payment.operatorName || "-"
+          }}</el-descriptions-item
+          ><el-descriptions-item :label="t('finance.conversionNote')">{{
+            payment.conversionNote || "-"
+          }}</el-descriptions-item
+          ><el-descriptions-item :label="t('finance.financeNote')">{{
+            payment.financeNote || "-"
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('finance.voucher')">
+            <el-button
+              v-if="payment.voucher"
+              data-test="download-voucher"
+              :loading="downloading"
+              link
+              type="primary"
+              @click="downloadVoucher"
+              >{{ t("finance.downloadVoucher") }}</el-button
+            >
+            <span v-else>-</span>
+          </el-descriptions-item>
+        </el-descriptions>
+        <el-empty v-else :description="t('finance.missingPayment')" />
+        <template #footer
+          ><el-button @click="paidDetail = null">{{ t("finance.close") }}</el-button></template
+        >
+      </el-dialog>
       <PaymentDialog v-model="paymentOpen" :withdrawal="selected" @saved="load" />
     </div>
   </div>
@@ -323,6 +420,9 @@ onMounted(load);
   flex-direction: column;
   gap: var(--tcrm-space-4);
   min-width: 0;
+}
+.paid-details {
+  overflow-wrap: anywhere;
 }
 .creator-name {
   color: var(--el-text-color-primary);

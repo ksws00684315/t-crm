@@ -92,6 +92,29 @@ public interface OrderStatsApi {
   List<CreatorCommissionExpense> creatorCommissionExpenses(
       ScopeDTO scope, Instant from, Instant until);
 
+  /**
+   * Sums CNY withdrawal allocations by the order's inviter snapshot ({@code bd_user_id}) for
+   * withdrawals in {@code PAID} status whose payment time {@code paid_at} falls in the half-open
+   * interval {@code [from, until)}.
+   *
+   * <p>Only orders within {@code scope} (tenant and optional business-owner, shop, creator,
+   * inviter, product-keyword and shop-visibility filters) are counted; allocations on orders
+   * without an inviter ({@code bd_user_id} is null) and cross-tenant payments are excluded.
+   * Inviters with no matching paid allocations are omitted rather than returned with zero. Callers
+   * must pass a non-null scope and non-null instants with {@code from} before {@code until}.
+   */
+  List<InviterExpense> inviterCommissionExpenses(ScopeDTO scope, Instant from, Instant until);
+
+  /**
+   * Inviter's paid commission expense in CNY yuan.
+   *
+   * @param inviterId inviter user ID taken from the order's {@code bd_user_id} snapshot (never
+   *     null)
+   * @param amount sum of allocation {@code occupied_cny} amounts attributed to the inviter in the
+   *     payment window, in CNY yuan
+   */
+  record InviterExpense(long inviterId, BigDecimal amount) {}
+
   record CreatorCommissionExpense(long creatorId, BigDecimal amount) {}
 
   List<InviterCommissionDTO> inviterCommissions(ScopeDTO scope, Instant from, Instant until);

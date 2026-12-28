@@ -7,6 +7,8 @@ const enUS: MessageSchema = {
   prepay,
   finance,
   workbench: {
+    abnormalFailed: "Could not check for abnormal orders. Please retry.",
+    abnormalStale: "Could not refresh abnormal orders. Showing the previous result.",
     abnormalAlert: "{count} abnormal orders · Review orders",
     timezone: "China Standard Time",
     updated: "Updated {time}",
@@ -200,6 +202,7 @@ const enUS: MessageSchema = {
     keyword: "Search",
     optionsFailed: "Filter options could not be loaded. Refresh to retry.",
     applied: "Applied filters",
+    lastRefresh: "Last refreshed successfully (Beijing time) {time}",
     beijing: "Beijing time",
     all: "All",
     updated: "Data updated {time}",
@@ -231,7 +234,7 @@ const enUS: MessageSchema = {
     ordersAndUnitsHint:
       "Distinct orders paid in the selected period / total item quantity in those orders.",
     completedRefundAmount: "Refund amount",
-    amountRefundRate: "Amount refund rate",
+    amountRefundRate: "Successful refund rate",
     periodRefundedOrderRate: "Period refunded order ratio",
     averageOrderAmount: "Average order amount",
     conversion: "Invitation conversion",
@@ -590,7 +593,7 @@ const enUS: MessageSchema = {
         prepayExpense:
           "Prepayments are counted on the payment date and attributed to the applicant. They are not allocated to shops or products.",
         totalExpense:
-          "Commission and prepayments with completed payment. Dashboard integration is pending.",
+          "Paid commissions and prepayments by payment date. Shop or product filters include only attributable commissions.",
         activeInviters: "Inviter accounts currently enabled and eligible for business development.",
         totalInviters:
           "Visible inviters, including inactive accounts with visible invitation or sales history.",
@@ -875,7 +878,7 @@ const enUS: MessageSchema = {
     allStatuses: "All statuses",
     itemId: "Original product ID",
     originalUrl: "Source Weidian link",
-    updatedAt: "Last updated",
+    updatedAt: "Updated (Beijing)",
     mainImage: "Main image",
     imageUrl: "Main image URL",
     imageUrlInvalid: "Enter a valid HTTPS image URL",
@@ -1944,6 +1947,7 @@ const enUS: MessageSchema = {
   },
   kol: {
     /** Query area (03.02): creator ID, name, email. */
+    searchTruncatedHint: "Showing first {count} matches. Enter a more specific name or ID.",
     kolId: "Creator ID",
     kolName: "Creator name",
     email: "Email",
@@ -1975,6 +1979,7 @@ const enUS: MessageSchema = {
     handlePlaceholder: "e.g. {'@'}creator",
     inviteTime: "Invited at",
     inviter: "Invited by",
+    inviterPlaceholder: "Search name or username",
     sheetUrl: "Creator promo sheet URL",
     sheetUrlPlaceholder: "https://docs.google.com/spreadsheets/...",
     invite: "Send invite",

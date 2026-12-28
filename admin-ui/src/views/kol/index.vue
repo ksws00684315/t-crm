@@ -4,7 +4,13 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { getCleanupRemaining, updateKolStatus } from "@/api/kol/kol";
+import {
+  getCleanupRemaining,
+  listKolInviters,
+  listKols,
+  updateKolStatus,
+  type KolInviter
+} from "@/api/kol/kol";
 import type { DisplayRelationStatus, KolVO, ReviewStatus } from "@/api/types";
 import ListSearch, { type SearchChip } from "@/components/ListSearch.vue";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
@@ -12,7 +18,7 @@ import CopyText from "@/components/CopyText.vue";
 import RowActions, { type RowAction } from "@/components/RowActions.vue";
 import { useLocaleStore } from "@/stores/locale";
 import { useUserStore } from "@/stores/user";
-import { formatInstantToMinute } from "@/utils/format";
+import { formatInstantToMinute, formatNameWithCode } from "@/utils/format";
 import { notifyError } from "@/utils/notify";
 import { accessOf, kolAbilities } from "@/utils/permission";
 import { prepayAbilities } from "@/utils/prepay";
@@ -20,7 +26,6 @@ import { relationStatusLabelKey, relationTagType } from "@/utils/promotion";
 import { formatRate } from "@/utils/rate";
 import { readPageSize } from "@/utils/table-prefs";
 import ApplyDialog from "@/views/fund/prepay/ApplyDialog.vue";
-import { listKols } from "@/api/kol/kol";
 import CleanupConfigDialog from "./CleanupConfigDialog.vue";
 import CommissionDialog from "./CommissionDialog.vue";
 import InviteKolDialog from "./InviteKolDialog.vue";
@@ -55,18 +60,34 @@ const total = ref(0);
 const cleanupRemaining = ref<Record<string, number>>({});
 const activeTab = ref("list");
 
-/**
- * 03.02 combined query: creator ID, name and email, ANDed by the backend (2026-10-20 review).
- */
-const query = reactive({
-  page: 1,
-  size: readPageSize("kol", 20),
-  kolId: "",
-  name: "",
-  email: ""
-});
+const inviters = ref<KolInviter[]>([]);
+const loadingInviters = ref(false);
 
-const applied = ref({ kolId: "", name: "", email: "" });
+function inviterLabel(inviter: KolInviter) {
+  const name = inviter.nickname?.trim();
+  return name && name !== inviter.username
+    ? formatNameWithCode(name, inviter.username)
+    : inviter.username;
+}
+
+async function loadInviters(open: boolean) {
+  if (!open || loadingInviters.value || !abilities.value.canFilterBd) return;
+  loadingInviters.value = true;
+  try {
+    inviters.value = await listKolInviters();
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    loadingInviters.value = false;
+  }
+}
+
+function emptyFilters() {
+  return { kolId: "", name: "", email: "", inviter: undefined as KolInviter | undefined };
+}
+
+const query = reactive({ page: 1, size: readPageSize("kol", 20), ...emptyFilters() });
+const applied = ref(emptyFilters());
 const tableRef = ref<InstanceType<typeof DataTable>>();
 
 const chips = computed<SearchChip[]>(() => {
@@ -83,10 +104,14 @@ const chips = computed<SearchChip[]>(() => {
   if (current.kolId) list.push({ key: "kolId", label: t("kol.kolId"), text: current.kolId });
   if (current.name) list.push({ key: "name", label: t("kol.kolName"), text: current.name });
   if (current.email) list.push({ key: "email", label: t("kol.email"), text: current.email });
+  if (current.inviter && abilities.value.canFilterBd)
+    list.push({ key: "inviter", label: t("kol.inviter"), text: inviterLabel(current.inviter) });
   return list;
 });
 
+let listRequest = 0;
 async function load() {
+  const request = ++listRequest;
   loading.value = true;
   loadFailed.value = false;
   try {
@@ -96,20 +121,26 @@ async function load() {
       kolCode: applied.value.kolId || undefined,
       name: applied.value.name || undefined,
       email: applied.value.email || undefined,
+      ...(abilities.value.canFilterBd && applied.value.inviter
+        ? { bdUserId: applied.value.inviter.id }
+        : {}),
       ...(promotingOnly.value ? { relationStatus: "PROMOTING" as const } : {}),
       ...(pendingOnly.value ? { reviewStatus: "PENDING" as const } : {})
     });
+    if (request !== listRequest) return;
     rows.value = page.items;
     total.value = Number(page.total);
     const configured = page.items.filter(row => row.autoCleanupDays != null).map(row => row.id);
-    cleanupRemaining.value = configured.length
+    const remaining = configured.length
       ? await getCleanupRemaining(configured).catch(() => ({}))
       : {};
+    if (request === listRequest) cleanupRemaining.value = remaining;
   } catch (error) {
+    if (request !== listRequest) return;
     loadFailed.value = true;
     notifyError(error);
   } finally {
-    loading.value = false;
+    if (request === listRequest) loading.value = false;
   }
 }
 
@@ -117,7 +148,8 @@ function search() {
   applied.value = {
     kolId: query.kolId.trim(),
     name: query.name.trim(),
-    email: query.email.trim()
+    email: query.email.trim(),
+    inviter: abilities.value.canFilterBd ? query.inviter : undefined
   };
   query.page = 1;
   void load();
@@ -126,9 +158,7 @@ function search() {
 function reset() {
   pendingOnly.value = false;
   promotingOnly.value = false;
-  query.kolId = "";
-  query.name = "";
-  query.email = "";
+  Object.assign(query, emptyFilters());
   search();
 }
 
@@ -138,6 +168,7 @@ function removeChip(key: string): void {
   if (key === "kolId") query.kolId = "";
   if (key === "name") query.name = "";
   if (key === "email") query.email = "";
+  if (key === "inviter") query.inviter = undefined;
   search();
 }
 
@@ -410,9 +441,7 @@ watch(
     pendingOnly.value = route.query.reviewStatus === "PENDING";
     promotingOnly.value = route.query.relationStatus === "PROMOTING";
     activeTab.value = "list";
-    query.kolId = "";
-    query.name = "";
-    query.email = "";
+    Object.assign(query, emptyFilters());
     search();
   }
 );
@@ -455,6 +484,25 @@ onMounted(async () => {
                 data-test="filter-email"
                 :placeholder="t('kol.emailPlaceholder')"
               />
+            </el-form-item>
+            <el-form-item v-if="abilities.canFilterBd" :label="t('kol.inviter')">
+              <el-select
+                v-model="query.inviter"
+                value-key="id"
+                filterable
+                clearable
+                data-test="filter-inviter"
+                :placeholder="t('kol.inviterPlaceholder')"
+                :loading="loadingInviters"
+                @visible-change="loadInviters"
+              >
+                <el-option
+                  v-for="inviter in inviters"
+                  :key="inviter.id"
+                  :label="inviterLabel(inviter)"
+                  :value="inviter"
+                />
+              </el-select>
             </el-form-item>
           </template>
           <template v-if="abilities.canInviteKol || canApplyPrepay" #actions>

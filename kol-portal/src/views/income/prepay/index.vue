@@ -163,7 +163,14 @@ onMounted(load);
       type="error"
       :closable="false"
       data-test="prepay-error"
-    />
+      ><el-button
+        v-if="tableFailed"
+        class="prepay-retry"
+        data-test="prepay-mobile-retry"
+        @click="load"
+        >{{ t("table.retry") }}</el-button
+      ></el-alert
+    >
     <el-alert
       v-if="downloadState.errorText.value"
       :title="downloadState.errorText.value"
@@ -243,7 +250,7 @@ onMounted(load);
       <template #empty><el-empty :description="t('prepay.empty')" /></template>
     </DataTable>
     <!-- Preserve the existing small-screen cards; desktop rows and paging belong to DataTable. -->
-    <section v-loading="busy" class="prepay-mobile">
+    <section v-if="!tableFailed" v-loading="busy" class="prepay-mobile">
       <el-empty
         v-if="!busy && !(tab === 'payments' ? rows.length : ledger.length)"
         :description="t('prepay.empty')"
@@ -346,6 +353,7 @@ onMounted(load);
 .prepay-results > p {
   margin: 0;
 }
+.prepay-retry,
 .prepay-mobile {
   display: none;
 }
@@ -367,6 +375,9 @@ h2 {
   .prepay-results :deep(.data-table__tools) {
     min-width: 0;
     flex-wrap: wrap;
+  }
+  .prepay-retry {
+    display: inline-flex;
   }
   .prepay-mobile {
     display: block;

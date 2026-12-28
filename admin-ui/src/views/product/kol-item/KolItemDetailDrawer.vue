@@ -68,6 +68,11 @@ function label(group: "channels" | "statuses" | "cleanups", value: string | null
     data-test="detail-drawer"
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        {{ t("mapping.detailTitle")
+        }}<CopyText v-if="detail?.linkCode" :value="detail?.linkCode" /></h2
+    ></template>
     <div v-loading="loading">
       <el-descriptions v-if="detail" :column="1" border>
         <el-descriptions-item :label="t('mapping.linkCode')">

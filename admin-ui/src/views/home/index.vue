@@ -94,13 +94,24 @@ function resetRanks() {
 }
 
 const abnormalCount = ref(0);
-async function refreshAbnormal(id: number) {
+const abnormalFailed = ref(false);
+const abnormalUpdated = ref("");
+const checkingOrders = ref(false);
+let orderRequest = 0;
+async function refreshAbnormal() {
   if (!user.can("order:view")) return;
+  const id = ++orderRequest;
+  checkingOrders.value = true;
   try {
     const page = await listOrders({ page: 1, size: 1, abnormal: true });
-    if (id === request) abnormalCount.value = Number(page.total);
+    if (id !== orderRequest) return;
+    abnormalCount.value = Number(page.total);
+    abnormalUpdated.value = new Date().toISOString();
+    abnormalFailed.value = false;
   } catch {
-    // Preserve the last count on transient failures without blocking the workbench.
+    if (id === orderRequest) abnormalFailed.value = true;
+  } finally {
+    if (id === orderRequest) checkingOrders.value = false;
   }
 }
 
@@ -110,7 +121,7 @@ async function load() {
   loading.value = true;
   failed.value = false;
   try {
-    void refreshAbnormal(id);
+    void refreshAbnormal();
     const result = await getWorkbench();
     if (id === request) {
       data.value = result;
@@ -132,7 +143,11 @@ watch(
   () => user.user,
   () => {
     request++;
+    orderRequest++;
     abnormalCount.value = 0;
+    abnormalUpdated.value = "";
+    abnormalFailed.value = false;
+    checkingOrders.value = false;
     data.value = undefined;
     resetRanks();
     loading.value = false;
@@ -153,6 +168,7 @@ function restartHomeTimer() {
 onMounted(restartHomeTimer);
 watch(() => pollingValue("poll.home-seconds"), restartHomeTimer);
 onUnmounted(() => {
+  orderRequest++;
   request++;
   resetRanks();
   window.clearInterval(timer);
@@ -307,43 +323,17 @@ const operations = computed(() => {
   ].filter(operation => operation.visible);
 });
 
-const rankWidths = reactive({ SHOP: 0, CREATOR: 0 });
-const rankTables = new Map<RankBoard, HTMLElement>();
-const rankTableObserver =
-  typeof ResizeObserver === "undefined"
-    ? undefined
-    : new ResizeObserver(() => {
-        for (const [board, table] of rankTables) rankWidths[board] = table.clientWidth;
-      });
-
-function setRankTable(board: RankBoard, element: unknown) {
-  const previous = rankTables.get(board);
-  if (previous === element) return;
-  if (previous) rankTableObserver?.unobserve(previous);
-  if (element instanceof HTMLElement) {
-    rankTables.set(board, element);
-    rankWidths[board] = element.clientWidth;
-    rankTableObserver?.observe(element);
-  } else {
-    rankTables.delete(board);
-  }
-}
-onUnmounted(() => rankTableObserver?.disconnect());
-
-function rankColumns(board: RankBoard, quantity: string): DataColumn[] {
-  const tableWidth = rankWidths[board];
-  const wide = tableWidth >= 560;
-  const compact = tableWidth > 0 && tableWidth < 452;
+function rankColumns(quantity: string): DataColumn[] {
   const widths = {
-    rank: compact ? Math.round(tableWidth * 0.14) : 72,
-    quantity: wide ? Math.round(tableWidth * 0.22) : compact ? Math.round(tableWidth * 0.23) : 110,
-    amount: wide ? Math.round(tableWidth * 0.45) : compact ? Math.round(tableWidth * 0.38) : 150
+    rank: 64,
+    quantity: quantity === "units" || locale.value === "en-US" ? 110 : 96,
+    amount: 154
   };
   return ["rank", "name", quantity, "amount"].map(key => ({
     key,
     label: key === "rank" ? t("analytics.rank") : label(key),
     ...(key === "name"
-      ? { minWidth: compact ? 1 : 120 }
+      ? { minWidth: 128 }
       : {
           width: key === "rank" ? widths.rank : key === "amount" ? widths.amount : widths.quantity,
           stretch: false
@@ -370,7 +360,7 @@ const rankPeriods = computed(() => [
   { value: "LAST_30_DAYS", label: label("rankLast30Days") },
   { value: "ALL_TIME", label: label("rankAllTime") }
 ]);
-const medals = ["🥇", "🥈", "🥉"];
+
 const rankings = computed(() => {
   const overview = data.value;
   if (!overview) return [];
@@ -399,7 +389,7 @@ const rankings = computed(() => {
       return {
         ...panel,
         state,
-        columns: rankColumns(panel.board, panel.quantity),
+        columns: rankColumns(panel.quantity),
         rows: rows?.map((row, index) => ({
           id: row.id,
           rank: offset + index + 1,
@@ -447,6 +437,23 @@ const hasContent = computed(
         </template>
       </el-alert>
 
+      <el-alert
+        v-if="abnormalFailed && user.can('order:view')"
+        data-test="abnormal-failed"
+        type="warning"
+        :closable="false"
+        show-icon
+      >
+        <template #title>
+          {{ label(abnormalUpdated ? "abnormalStale" : "abnormalFailed") }}
+          <time v-if="abnormalUpdated" :datetime="abnormalUpdated"
+            >{{ formatUpdatedAt(abnormalUpdated) }} {{ label("timezone") }}</time
+          >
+          <el-button link type="primary" :loading="checkingOrders" @click="refreshAbnormal">{{
+            t("table.retry")
+          }}</el-button>
+        </template>
+      </el-alert>
       <el-alert v-if="failed" :title="label('loadFailed')" type="error" :closable="false" />
       <el-skeleton v-if="loading && !data" :rows="4" animated />
       <p v-else-if="data && !hasContent">{{ t("home.body") }}</p>
@@ -489,7 +496,8 @@ const hasContent = computed(
               :class="{ 'workbench__capacity--warning': capacity >= 80 }"
             >
               <strong class="workbench__operation-number">
-                {{ count(data?.shops?.used) }} / {{ count(data?.shops?.limit) }}
+                {{ count(data?.shops?.used) }}
+                <span class="workbench__capacity-limit">/ {{ count(data?.shops?.limit) }}</span>
               </strong>
               <el-progress
                 :percentage="Math.min(100, capacity)"
@@ -578,7 +586,6 @@ const hasContent = computed(
           <p v-else-if="missing(panel.key) && !panel.state.result">{{ label("unavailable") }}</p>
           <div
             v-else-if="panel.rows?.length"
-            :ref="element => setRankTable(panel.board, element)"
             class="workbench__rank-table"
             :aria-busy="panel.state.loading"
           >
@@ -592,16 +599,28 @@ const hasContent = computed(
             >
               <template #cell-rank="{ row }">
                 <span
-                  v-if="medals[Number(row.rank) - 1]"
+                  v-if="Number(row.rank) <= 3"
                   class="workbench__rank-medal"
-                  role="img"
-                  :aria-label="count(Number(row.rank))"
-                  >{{ medals[Number(row.rank) - 1] }}</span
+                  :data-rank="row.rank"
+                  ><svg width="24" height="28" viewBox="0 0 24 28" aria-hidden="true">
+                    <path d="M5 15h14l2 12-9-4-9 4z" fill="currentColor" opacity=".65" />
+                    <circle cx="12" cy="11" r="10" fill="currentColor" />
+                    <circle
+                      cx="12"
+                      cy="11"
+                      r="8"
+                      fill="none"
+                      stroke="white"
+                      stroke-opacity=".6"
+                    /></svg
+                  ><b>{{ row.rank }}</b></span
                 >
                 <span v-else>{{ count(Number(row.rank)) }}</span>
               </template>
               <template #cell-name="{ row }">
-                <span class="workbench__rank-name">{{ row.name || "—" }}</span>
+                <span class="workbench__rank-name" :title="row.name || undefined">{{
+                  row.name || "—"
+                }}</span>
                 <small v-if="row.code" class="workbench__secondary">{{ row.code }}</small>
               </template>
             </DataTable>
@@ -649,19 +668,10 @@ const hasContent = computed(
   container-type: inline-size;
   display: grid;
   gap: var(--tcrm-space-5);
-  --tcrm-font-size-section: 18px;
-  --tcrm-line-height-section: 26px;
-  /* Page exception recorded in spec 13 section 3.6: today 19 px, board labels 18 px, numbers 23 px. */
-  --workbench-font-size-root: 15px;
-  --workbench-font-size-toolbar: 14px;
-  --workbench-font-size-today: 19px;
-  --workbench-font-size-note: 13px;
-  --workbench-font-size-number: 23px;
-  --workbench-font-size-metric-icon: 30px;
-  --workbench-font-size-chevron: 12px;
-  --workbench-font-size-rank-icon: 17px;
-  font-size: var(--workbench-font-size-root);
-  line-height: 1.55;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: var(--tcrm-font-size-body);
+  line-height: var(--tcrm-line-height-body);
 }
 .workbench__toolbar,
 .workbench__refresh {
@@ -672,7 +682,7 @@ const hasContent = computed(
 }
 .workbench__toolbar {
   justify-content: space-between;
-  font-size: var(--workbench-font-size-toolbar);
+  font-size: var(--tcrm-font-size-help);
   font-variant-numeric: tabular-nums;
 }
 .workbench__refresh {
@@ -697,6 +707,7 @@ const hasContent = computed(
 .workbench__metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   padding-block: var(--tcrm-space-5);
 }
 .workbench__metric {
@@ -709,11 +720,11 @@ const hasContent = computed(
   border-inline-start: 0;
 }
 .workbench__metric-icon {
-  flex: 0 0 52px;
-  width: 52px;
-  height: 52px;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--tcrm-radius-control);
-  font-size: var(--workbench-font-size-metric-icon);
+  font-size: var(--tcrm-font-size-brand);
 }
 .workbench__metric-icon--blue {
   color: var(--el-color-primary);
@@ -733,28 +744,31 @@ const hasContent = computed(
 }
 .workbench__metric-copy {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 .workbench__metric h2 {
   margin: 0;
-  --tcrm-font-size-section: 19px;
-  --tcrm-line-height-section: 28px;
-  font-weight: 600;
+  font-weight: 500;
+  color: var(--tcrm-color-text-secondary);
 }
 .workbench__total {
   display: block;
   margin-block: 6px;
-  font-size: clamp(25px, 2.7cqw, 35px);
-  line-height: 1.2;
+  font-size: var(--tcrm-font-size-dashboard-metric);
+  line-height: var(--tcrm-line-height-dashboard-metric);
+  font-weight: 600;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .workbench__today {
-  font-size: var(--workbench-font-size-today);
+  font-size: var(--tcrm-font-size-body);
   overflow-wrap: anywhere;
 }
 .workbench__today strong {
-  white-space: nowrap;
-  color: var(--el-color-primary);
+  font-weight: 500;
+  color: var(--tcrm-color-text);
 }
 .workbench__board {
   padding: clamp(16px, 2cqw, 24px);
@@ -766,7 +780,6 @@ const hasContent = computed(
   margin: 0 0 var(--tcrm-space-4);
   padding-inline-start: var(--tcrm-space-2);
   border-inline-start: 3px solid var(--tcrm-color-primary);
-  --tcrm-font-size-section: 20px;
 }
 .workbench__operations,
 .workbench__rankings {
@@ -799,7 +812,8 @@ const hasContent = computed(
   gap: var(--tcrm-space-2);
   margin: 0;
   font-size: var(--tcrm-font-size-section);
-  font-weight: 700;
+  line-height: var(--tcrm-line-height-section);
+  font-weight: 600;
 }
 .workbench__operation h3 .el-icon:not(.workbench__detail-arrow) {
   color: var(--tcrm-color-primary);
@@ -812,7 +826,13 @@ const hasContent = computed(
   display: grid;
   gap: var(--tcrm-space-2);
   overflow-wrap: anywhere;
-  font-size: var(--workbench-font-size-note);
+  font-size: var(--tcrm-font-size-help);
+}
+.workbench__capacity-limit {
+  display: inline-block;
+  font-size: var(--tcrm-font-size-section);
+  font-weight: 500;
+  line-height: var(--tcrm-line-height-section);
 }
 .workbench__capacity--warning {
   --workbench-capacity-color: var(--tcrm-color-warning);
@@ -847,12 +867,13 @@ const hasContent = computed(
 .workbench__detail-arrow {
   flex: none;
   color: #94a3b8;
-  font-size: var(--workbench-font-size-chevron);
+  font-size: var(--tcrm-font-size-body);
 }
 .workbench__operation-number {
   color: var(--el-text-color-primary);
-  font-size: var(--workbench-font-size-number);
-  line-height: 1.2;
+  font-size: var(--tcrm-font-size-amount-detail);
+  line-height: var(--tcrm-line-height-amount-detail);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .workbench__number--exception {
@@ -892,7 +913,7 @@ const hasContent = computed(
   font-size: var(--tcrm-font-size-section);
 }
 .workbench__rank h2 .el-icon {
-  font-size: var(--workbench-font-size-rank-icon);
+  font-size: var(--tcrm-font-size-section);
 }
 .workbench__rank-icon--shop {
   color: var(--el-color-primary);
@@ -936,12 +957,7 @@ const hasContent = computed(
   white-space: nowrap;
 }
 .workbench__rank-table :deep(.el-table .tcrm-amount .cell) {
-  padding-inline-end: 24px;
-}
-@container (min-width: 560px) {
-  .workbench__rank-table :deep(.el-table .tcrm-amount .cell) {
-    padding-inline-end: 15cqi;
-  }
+  padding-inline-end: 16px;
 }
 @container (width < 452px) {
   .workbench__rank-table :deep(.el-table .cell) {
@@ -954,10 +970,25 @@ const hasContent = computed(
     white-space: normal;
   }
 }
-.workbench__rank-table :deep(.el-table .cell .workbench__rank-medal) {
-  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
-  --tcrm-font-size-table: 24px;
-  --tcrm-line-height-table: 1;
+.workbench__rank-medal {
+  color: #efb333;
+  display: inline-grid;
+  vertical-align: middle;
+}
+.workbench__rank-medal[data-rank="2"] {
+  color: #b7c6d9;
+}
+.workbench__rank-medal[data-rank="3"] {
+  color: #e6a47a;
+}
+.workbench__rank-medal svg,
+.workbench__rank-medal b {
+  grid-area: 1 / 1;
+}
+.workbench__rank-medal b {
+  color: #263348;
+  font-weight: 600;
+  transform: translateY(-1px);
 }
 .workbench__rank-footer {
   display: flex;

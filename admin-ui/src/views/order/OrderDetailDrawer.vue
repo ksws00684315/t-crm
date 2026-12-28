@@ -100,6 +100,11 @@ const columns = computed<DataColumn[]>(() => [
     size="min(var(--tcrm-order-detail-width), calc(100vw - 24px))"
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        {{ t("order.detail.title")
+        }}<CopyText v-if="detail?.orderNo" :value="detail?.orderNo" /></h2
+    ></template>
     <div ref="detailRegion" v-loading="loading" class="drawer-detail">
       <template v-if="detail">
         <el-descriptions

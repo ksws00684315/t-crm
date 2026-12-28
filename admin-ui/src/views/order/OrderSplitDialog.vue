@@ -2,7 +2,7 @@
 import { ElMessage, ElMessageBox, type FormInstance } from "element-plus";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { listKols } from "@/api/kol/kol";
+import { useKolSearch } from "@/composables/useKolSearch";
 import { getOrderSplit, resplitOrder, splitOrder } from "@/api/order/order";
 import type { KolVO, OrderSplitLineVO, OrderSplitVO } from "@/api/types";
 import CopyText from "@/components/CopyText.vue";
@@ -40,7 +40,8 @@ const preview = ref<OrderSplitVO | null>(null);
 const assignments = reactive<Record<string, string>>({});
 const reason = ref("");
 const kolOptions = ref<KolOption[]>([]);
-const kolSearching = ref(false);
+const lineKolSeeds = ref<KolOption[]>([]);
+const { kolOptions: matches, kolSearching, truncated, resetKols, searchKols } = useKolSearch(100);
 const saving = ref(false);
 const formRef = ref<FormInstance>();
 
@@ -66,7 +67,9 @@ async function load() {
   loadFailed.value = false;
   preview.value = null;
   for (const key of Object.keys(assignments)) delete assignments[key];
+  resetKols();
   kolOptions.value = [];
+  lineKolSeeds.value = [];
   try {
     const data = await getOrderSplit(props.orderId);
     preview.value = data;
@@ -85,28 +88,21 @@ async function load() {
 }
 
 function seedKol(option: KolOption) {
-  if (kolOptions.value.some(item => item.id === option.id)) return;
-  kolOptions.value.push(option);
+  if (lineKolSeeds.value.some(item => item.id === option.id)) return;
+  lineKolSeeds.value.push(option);
+  if (!kolOptions.value.some(item => item.id === option.id)) kolOptions.value.push(option);
 }
 
-/**
- * Keyword search over the company's creators, the same remote pattern as the prepay dialog.
- * Results join the shared option pool so lines keep their selected label after re-searches.
- */
-async function searchKols(keyword: string) {
-  if (!keyword.trim()) return;
-  kolSearching.value = true;
-  try {
-    const page = await listKols({ keyword: keyword.trim(), page: 1, size: 100 });
-    for (const kol of page.items) {
-      seedKol(toKolOption(kol));
-    }
-  } catch (error) {
-    notifyError(error);
-  } finally {
-    kolSearching.value = false;
+watch(matches, rows => {
+  // Only line seeds plus the current keyword batch stay in the dropdown; keeping old
+  // search batches here inflated both the option list and the truncation hint count.
+  const next = [...lineKolSeeds.value];
+  for (const row of rows) {
+    const option = toKolOption(row);
+    if (!next.some(item => item.id === option.id)) next.push(option);
   }
-}
+  kolOptions.value = next;
+});
 
 function toKolOption(kol: KolVO): KolOption {
   return { id: kol.id, name: kol.name, code: kol.kolCode };
@@ -304,6 +300,13 @@ async function save() {
                   :value="NON_KOL"
                   data-test="split-target-non-kol"
                 />
+                <el-option
+                  v-if="truncated"
+                  :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+                  :value="''"
+                  :disabled="true"
+                  data-test="kol-search-truncated"
+                />
               </el-select>
             </div>
           </template>
@@ -339,7 +342,14 @@ async function save() {
           </DataTable>
         </template>
 
-        <el-form ref="formRef" class="split-reason-form" :model="{ reason }" label-position="top">
+        <el-form
+          scroll-to-error
+          :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
+          ref="formRef"
+          class="split-reason-form"
+          :model="{ reason }"
+          label-position="top"
+        >
           <el-form-item :label="t('order.split.reason')" prop="reason">
             <el-input
               v-model="reason"

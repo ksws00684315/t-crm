@@ -242,6 +242,8 @@ async function submitReset() {
 
   <el-dialog v-model="createVisible" :title="t('tenantAdmin.createTitle')" width="500px">
     <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
       ref="createFormRef"
       :model="createForm"
       :rules="createRules"
@@ -281,6 +283,8 @@ async function submitReset() {
 
   <el-dialog v-model="resetVisible" :title="resetTitle" width="460px">
     <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
       ref="resetFormRef"
       :model="resetForm"
       :rules="resetRules"

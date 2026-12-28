@@ -59,6 +59,11 @@ const columns = computed<DataColumn[]>(() => [
     size="min(var(--tcrm-refund-detail-width), calc(100vw - 24px))"
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        {{ t("order.refund.detailTitle")
+        }}<CopyText v-if="detail?.refundNo" :value="detail?.refundNo" /></h2
+    ></template>
     <div ref="detailRegion" v-loading="loading">
       <template v-if="detail">
         <el-descriptions :column="detailColumns" border data-test="refund-detail">

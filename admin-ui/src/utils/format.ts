@@ -9,11 +9,12 @@ function currentLocale(): LocaleId {
 }
 
 /** Formats an ISO 8601 instant for display in the operator's local time zone and language. */
-export function formatInstant(value: string | null | undefined): string {
+export function formatInstant(value: string | null | undefined, timeZone?: string): string {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
   return new Intl.DateTimeFormat(currentLocale(), {
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -49,6 +50,15 @@ export function formatCodeWithName(
   return translate("common.codeWithName", { code: code ?? "", name: name ?? "" });
 }
 
+/** Round the display only, without converting arbitrary-length amounts to floats. */
+function yuan(whole: string, fraction = ""): string {
+  const cents =
+    BigInt((whole || "0") + fraction.padEnd(2, "0").slice(0, 2)) +
+    (fraction.charAt(2) >= "5" ? 1n : 0n);
+  const digits = cents.toString().padStart(3, "0");
+  return digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + digits.slice(-2);
+}
+
 const CURRENCY_SYMBOLS: Record<string, string> = { CNY: "¥", USD: "$", EUR: "€", GBP: "£" };
 
 const AMOUNT_PATTERN = /^([+-]?)(\d*)(?:\.(\d+))?$/;
@@ -74,6 +84,10 @@ export function formatAmountWithCurrency(
   if (!match) return text;
   const [, sign = "", rawInteger = "", fraction] = match;
   const integerPart = groupIntegerPart(rawInteger.replace(/^0+(?=\d)/, "") || "0");
+  if (code === "CNY" && (rawInteger || fraction)) {
+    const value = yuan(rawInteger, fraction);
+    return (value === "0.00" ? "" : sign) + "¥" + value;
+  }
   const value = fraction === undefined ? integerPart : `${integerPart}.${fraction}`;
   const symbol = CURRENCY_SYMBOLS[code];
   return symbol ? `${sign}${symbol}${value}` : `${sign}${value} ${code}`;

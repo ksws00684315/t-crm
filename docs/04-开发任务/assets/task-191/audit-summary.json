@@ -1,0 +1,450 @@
+[
+  {
+    "label": "商品详情",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "商品详情",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "商品详情",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "商品详情",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理",
+    "width": 2560,
+    "height": 1000,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理",
+    "width": 2560,
+    "height": 1000,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人列表",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人列表",
+    "width": 2560,
+    "height": 1000,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人列表",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人列表",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人列表",
+    "width": 2560,
+    "height": 1000,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人列表",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人库周数据抽屉",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人库周数据抽屉",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人库周数据抽屉",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人库周数据抽屉",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理子商品抽屉",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理子商品抽屉",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理子商品抽屉",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理子商品抽屉",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "工作台",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "工作台",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "工作台",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "工作台",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜",
+    "width": 2560,
+    "height": 1000,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜",
+    "width": 2560,
+    "height": 1000,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜店铺筛选",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜商品筛选",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜店铺筛选",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "邀请人榜商品筛选",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "畅销商品榜",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "畅销商品榜",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "畅销商品榜",
+    "width": 2560,
+    "height": 1000,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人榜",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "畅销商品榜",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "畅销商品榜",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "畅销商品榜",
+    "width": 2560,
+    "height": 1000,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人榜",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人榜佣金无权限",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "达人榜佣金无权限",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "已支付提现详情",
+    "width": 1280,
+    "height": 800,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "已支付提现详情",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "已支付提现详情",
+    "width": 1280,
+    "height": 800,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理长名称",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "链接管理长名称",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "已支付提现详情",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "订单拆分弹窗",
+    "width": 1440,
+    "height": 900,
+    "lang": "zh",
+    "count": 0,
+    "file": null
+  },
+  {
+    "label": "订单拆分弹窗",
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "count": 0,
+    "file": null
+  }
+]

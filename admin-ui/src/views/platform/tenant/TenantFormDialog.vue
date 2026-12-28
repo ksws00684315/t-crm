@@ -104,7 +104,15 @@ async function submit() {
     width="500px"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="90px" @submit.prevent>
+    <el-form
+      scroll-to-error
+      :scroll-into-view-options="{ block: 'center', inline: 'nearest' }"
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      label-width="90px"
+      @submit.prevent
+    >
       <el-form-item :label="t('tenant.code')" prop="tenantCode" :error="serverErrors.tenantCode">
         <el-input
           v-model="form.tenantCode"

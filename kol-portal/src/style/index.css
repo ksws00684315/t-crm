@@ -41,6 +41,7 @@ body {
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - var(--tcrm-space-6));
+  max-height: calc(100dvh - var(--tcrm-space-6));
   max-width: calc(100vw - var(--tcrm-space-5));
   min-width: 0;
   margin: auto;
@@ -258,6 +259,37 @@ body {
   .el-overlay .el-message-box__headerbtn {
     min-width: var(--tcrm-control-height-mobile);
     min-height: var(--tcrm-control-height-mobile);
+  }
+}
+
+/* Keep the controls reachable in short windows and when a mobile keyboard opens. */
+.el-overlay .el-drawer__header,
+.el-overlay .el-drawer__footer {
+  flex: none;
+}
+.el-overlay .el-drawer__body,
+.el-overlay-dialog .el-dialog__body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--tcrm-space-4);
+}
+.el-overlay-dialog .el-dialog__footer {
+  overflow-wrap: anywhere;
+}
+@media (max-height: 720px) {
+  .el-overlay-dialog .el-dialog:not(.is-fullscreen) {
+    max-height: calc(100dvh - 24px);
+    padding-block: var(--tcrm-space-3);
+  }
+  .el-overlay-dialog .el-dialog__header {
+    padding-bottom: var(--tcrm-space-3);
+  }
+  .el-overlay-dialog .el-dialog__footer {
+    padding-top: var(--tcrm-space-3);
+  }
+  .el-overlay .el-drawer__header {
+    margin-bottom: var(--tcrm-space-2);
   }
 }
 

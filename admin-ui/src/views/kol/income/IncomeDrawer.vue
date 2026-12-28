@@ -66,6 +66,11 @@ const paymentColumns = computed<DataColumn[]>(() =>
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
+    <template #header="{ titleId, titleClass }">
+      <h2 :id="titleId" class="detail-heading" :class="titleClass">
+        {{ t("finance.ledger")
+        }}<CopyText v-if="detail?.income.code" :value="detail?.income.code" /></h2
+    ></template>
     <div v-loading="loading" class="income-detail" data-test="income-detail">
       <el-result v-if="failed" icon="error" :title="t('finance.loadFailed')"
         ><template #extra

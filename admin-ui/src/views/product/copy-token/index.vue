@@ -11,8 +11,8 @@ import {
 } from "@/api/kol/copy-token";
 import { listJobsByToken, type TokenJobVO } from "@/api/product/copy-job";
 import CopyText from "@/components/CopyText.vue";
-import { listKols } from "@/api/kol/kol";
-import type { CopyTokenVO, KolVO } from "@/api/types";
+import { useKolSearch } from "@/composables/useKolSearch";
+import type { CopyTokenVO } from "@/api/types";
 import DataTable, { type DataColumn } from "@/components/DataTable.vue";
 import ListSearch, { type SearchChip } from "@/components/ListSearch.vue";
 import NameCode from "@/components/NameCode.vue";
@@ -42,8 +42,8 @@ const total = ref(0);
 let listRequest = 0;
 const createVisible = ref(false);
 const revealing = ref<string | null>(null);
-const kolOptions = ref<KolVO[]>([]);
-const kolSearching = ref(false);
+
+const { kolOptions, kolSearching, truncated, searchKols } = useKolSearch(20);
 
 const query = reactive<{
   page: number;
@@ -219,22 +219,6 @@ function onSize(size: number) {
   query.size = size;
   query.page = 1;
   void load();
-}
-
-async function searchKols(keyword: string) {
-  if (!keyword.trim()) {
-    kolOptions.value = [];
-    return;
-  }
-  kolSearching.value = true;
-  try {
-    const page = await listKols({ keyword: keyword.trim(), page: 1, size: 20 });
-    kolOptions.value = page.items;
-  } catch (error) {
-    notifyError(error);
-  } finally {
-    kolSearching.value = false;
-  }
 }
 
 function clickReveal(id: string) {
@@ -415,6 +399,13 @@ onMounted(() => {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
+            <el-option
+              v-if="truncated"
+              :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+              :value="''"
+              :disabled="true"
+              data-test="kol-search-truncated"
+            />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('copyToken.channel')">

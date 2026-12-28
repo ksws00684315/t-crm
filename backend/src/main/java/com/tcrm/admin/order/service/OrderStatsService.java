@@ -135,6 +135,12 @@ public class OrderStatsService implements OrderStatsApi {
   }
 
   @Override
+  public List<InviterExpense> inviterCommissionExpenses(
+      ScopeDTO scope, Instant from, Instant until) {
+    return mapper.inviterCommissionExpenses(scope, from, until);
+  }
+
+  @Override
   public List<InviterCommissionDTO> inviterCommissions(
       ScopeDTO scope, Instant from, Instant until) {
     return mapper.inviterCommissions(scope, from, until);

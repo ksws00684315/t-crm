@@ -42,16 +42,16 @@ describe("formatMoney", () => {
     ["1234", "JPY", "1,234 JPY"],
     ["-1234.5", "JPY", "-1,234.5 JPY"],
     ["1234.50", "AUD", "1,234.50 AUD"],
-    ["1234.5000", "CNY", "¥1,234.5000"],
+    ["1234.5000", "CNY", "¥1,234.50"],
     ["0001234.50", "CNY", "¥1,234.50"]
   ])("formats %s as %s in %s", (amount, currency, expected) => {
     expect(formatMoney(amount, currency)).toBe(expected);
   });
 
-  it("defaults to CNY and keeps the backend precision", () => {
+  it("defaults to CNY and displays two decimal places", () => {
     expect(formatMoney("128.00")).toBe("¥128.00");
-    expect(formatMoney("128")).toBe("¥128");
-    expect(formatMoney("12.3456")).toBe("¥12.3456");
+    expect(formatMoney("128")).toBe("¥128.00");
+    expect(formatMoney("12.3456")).toBe("¥12.35");
   });
 
   it("renders empty and invalid input as a dash", () => {
