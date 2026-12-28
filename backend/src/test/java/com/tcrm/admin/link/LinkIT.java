@@ -850,6 +850,44 @@ class LinkIT {
         .anyMatch(frame -> frame.getClassName().contains("redisson"));
   }
 
+  @Test
+  void shouldDeleteLinkHashAndItemFields_whenAllMappingsClosedAndRefreshed() throws Exception {
+    long shopId = createShop("店Close", "1041");
+    String kolCode = createKol("Close", "close@example.com");
+    String productCode = importProduct(shopId, "2441", "裤");
+    importMapping("1041", "9441", kolCode, productCode);
+    syncIndex();
+    assertThat(field(kolCode, productCode)).isNotNull();
+    assertThat(itemField("9441")).isNotNull();
+
+    long kolId = id("SELECT id FROM crm_kol WHERE kol_code = ?", kolCode);
+    jdbc.update(
+        "UPDATE crm_kol_item SET valid_to = now(), update_time = now()"
+            + " WHERE kol_id = ? AND valid_to IS NULL",
+        kolId);
+    TenantScope.runCompany(1L, () -> index.refreshKol(kolId));
+
+    assertThat(redis.hasKey("link:" + kolCode)).isFalse();
+    assertThat(itemField("9441")).isNull();
+  }
+
+  @Test
+  void shouldDeleteLinkHashAndItemFields_whenKolSoftDeletedAndRefreshed() throws Exception {
+    long shopId = createShop("店Del", "1042");
+    String kolCode = createKol("Del", "del@example.com");
+    String productCode = importProduct(shopId, "2442", "帽");
+    importMapping("1042", "9442", kolCode, productCode);
+    syncIndex();
+    assertThat(field(kolCode, productCode)).isNotNull();
+
+    long kolId = id("SELECT id FROM crm_kol WHERE kol_code = ?", kolCode);
+    jdbc.update("UPDATE crm_kol SET is_deleted = true, update_time = now() WHERE id = ?", kolId);
+    TenantScope.runCompany(1L, () -> index.refreshKol(kolId));
+
+    assertThat(redis.hasKey("link:" + kolCode)).isFalse();
+    assertThat(itemField("9442")).isNull();
+  }
+
   private String field(String kolCode, String productCode) {
     return (String) redis.opsForHash().get("link:" + kolCode, productCode);
   }

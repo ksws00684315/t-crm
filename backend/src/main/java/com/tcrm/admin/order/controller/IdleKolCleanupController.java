@@ -1,6 +1,7 @@
 package com.tcrm.admin.order.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.tcrm.admin.order.service.IdleKolCleanupService;
 import com.tcrm.admin.shared.AuditLog;
 import com.tcrm.admin.shared.R;
@@ -32,10 +33,8 @@ public class IdleKolCleanupController {
     return R.ok(cleanup.remainingDays(ids));
   }
 
-  public record DeleteCreatorRequest(@jakarta.validation.constraints.NotBlank String kolCode) {}
-
   @PostMapping("/{id}/delete")
-  @SaCheckPermission("kol:edit")
+  @SaCheckRole("SUPER_ADMIN")
   @AuditLog(module = "KOL", action = "Delete creator")
   public R<Void> deleteCreator(
       @PathVariable @Min(1) Long id, @Valid @RequestBody DeleteCreatorRequest request) {

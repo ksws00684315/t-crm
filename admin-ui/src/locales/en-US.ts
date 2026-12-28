@@ -1165,8 +1165,12 @@ const enUS: MessageSchema = {
     KOL_REGISTER_TOO_FREQUENT: "Too many registration attempts. Please try again later.",
     KOL_MULTIPLE_PRIMARY: "At most one social account can be the primary one.",
     KOL_DELETE_ACTIVE_LINKS: "Resolve active product links before deleting this creator",
+    KOL_DELETE_CODE_MISMATCH: "Creator code does not match; enter the exact creator code",
+    KOL_DELETE_IN_FLIGHT_FUNDS:
+      "This creator still has in-flight withdrawals or unfinished prepay applications",
     KOL_CLEANUP_COMMISSION_UNRELEASED:
       "This creator still has unreleased commission; wait until it is released before cleaning up.",
+    KOL_CLEANUP_NO_LINKS: "This creator has no current product links to clean up",
     KOL_REVIEW_ALREADY_DONE: "This creator has already been reviewed.",
     KOL_REVIEW_REQUIRED: "Review this creator before saving promotion settings.",
     KOL_NOT_ACTIVATED: "This creator has not activated the account yet; send the invitation first.",

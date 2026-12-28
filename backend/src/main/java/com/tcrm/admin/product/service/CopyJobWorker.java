@@ -3,6 +3,7 @@ package com.tcrm.admin.product.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.tcrm.admin.kol.api.CopyTokenApi;
+import com.tcrm.admin.kol.api.KolApi;
 import com.tcrm.admin.product.api.KolItemChangedEvent;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemCopyApi.CopyResult;
@@ -17,6 +18,7 @@ import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.shared.BusinessException;
+import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TenantScope;
 import com.tcrm.admin.shared.TransactionalEvents;
 import jakarta.annotation.PreDestroy;
@@ -56,6 +58,7 @@ public class CopyJobWorker implements ApplicationRunner {
   private final KolItemMapper kolItems;
   private final ProductCodeGenerator codes;
   private final CopyTokenApi tokens;
+  private final KolApi kols;
   private final WeidianItemCopyApi copies;
   private final CopyJobProgress progress;
   private final ApplicationEventPublisher events;
@@ -72,6 +75,7 @@ public class CopyJobWorker implements ApplicationRunner {
       KolItemMapper kolItems,
       ProductCodeGenerator codes,
       CopyTokenApi tokens,
+      KolApi kols,
       WeidianItemCopyApi copies,
       CopyJobProgress progress,
       ApplicationEventPublisher events,
@@ -86,6 +90,7 @@ public class CopyJobWorker implements ApplicationRunner {
     this.kolItems = kolItems;
     this.codes = codes;
     this.tokens = tokens;
+    this.kols = kols;
     this.copies = copies;
     this.progress = progress;
     this.events = events;
@@ -110,6 +115,7 @@ public class CopyJobWorker implements ApplicationRunner {
       KolItemMapper kolItems,
       ProductCodeGenerator codes,
       CopyTokenApi tokens,
+      KolApi kols,
       WeidianItemCopyApi copies,
       CopyJobProgress progress,
       ApplicationEventPublisher events,
@@ -123,6 +129,7 @@ public class CopyJobWorker implements ApplicationRunner {
     this.kolItems = kolItems;
     this.codes = codes;
     this.tokens = tokens;
+    this.kols = kols;
     this.copies = copies;
     this.progress = progress;
     this.events = events;
@@ -190,6 +197,11 @@ public class CopyJobWorker implements ApplicationRunner {
     if (!ProductLinkService.CHANNEL_WEIDIAN.equals(fresh.getSourceChannel())) {
       markFailed(fresh.getId(), ProductLinkMessages.UNSUPPORTED_CHANNEL, null);
       return;
+    }
+    // Hold the KOL row lock (FOR UPDATE on a live row) before any shop-item advisory lock and
+    // before Weidian copy, serializing with manual/auto cleanup and creator deletion (ADR-043).
+    if (!kols.lockKol(job.getKolId())) {
+      throw new BusinessException(ErrorCode.KOL_DISABLED, ProductLinkMessages.KOL_DELETED, null);
     }
     if (shopService != null) {
       shopService.requireCopyEligible(job.getTargetShopId(), ProductLinkService.CHANNEL_WEIDIAN);

@@ -163,7 +163,9 @@ function rowOwned(row: KolVO): boolean {
  * the rest). Every 04.01 column shows by default (owner decision 2026-10-24, task 59 review); at
  * 1440 the roster overflows the card (zh 1558px, en 1492px measured against ~1158px) and scrolls
  * horizontally inside it — pinned first and action columns cast the DataTable fixed-column shadow.
- * Reserve extra space for the separate administrator delete action.
+ * The ADR-029 non-super action column width (344/476) is unchanged. Super admins see one extra
+ * delete-creator action inline (6th button): about 56px text + 8px gap in zh and ~100px in en,
+ * so this allowance keeps it out of a More menu per ADR-029.
  */
 const zhWidth = computed(() => useLocaleStore().locale === "zh-CN");
 const px = (zh: number, en: number): number => (zhWidth.value ? zh : en);
@@ -221,7 +223,7 @@ const columns = computed<DataColumn[]>(() => [
   {
     key: "actions",
     label: t("common.actions"),
-    width: isSuperAdmin.value ? px(426, 592) : px(344, 476)
+    width: isSuperAdmin.value ? px(412, 576) : px(344, 476)
   }
 ]);
 
@@ -296,30 +298,42 @@ function openCleanup(row: KolVO) {
 
 function cleanupLabel(row: KolVO): string {
   if (row.autoCleanupDays == null) return t("kol.actionCleanup");
-  const remaining = cleanupRemaining.value[row.id] ?? row.autoCleanupDays;
+  // Backend omits KOLs without current mappings from cleanup-remaining; show the generic
+  // cleanup-config label instead of a misleading 0-days-remaining or raw autoCleanupDays.
+  const remaining = cleanupRemaining.value[row.id];
+  if (remaining == null) return t("kol.actionCleanup");
   return t("kol.cleanupRemaining", { days: remaining });
 }
 
+const deletingCreator = ref(false);
+
 async function confirmDeleteCreator(row: KolVO) {
+  if (deletingCreator.value) return;
+  deletingCreator.value = true;
   try {
-    await ElMessageBox.prompt(
-      t("cleanup.deleteHint", { name: row.name, code: row.kolCode }),
-      t("cleanup.deleteCreator"),
-      {
-        type: "warning",
-        inputValidator: value => value === row.kolCode || t("cleanup.codeMismatch"),
-        confirmButtonText: t("cleanup.deleteCreator")
-      }
-    );
-  } catch {
-    return;
-  }
-  try {
-    await deleteCreator(row.id, row.kolCode);
-    ElMessage.success(t("cleanup.deleted"));
-    await load();
-  } catch (error) {
-    notifyError(error);
+    try {
+      await ElMessageBox.prompt(
+        t("cleanup.deleteHint", { name: row.name, code: row.kolCode }),
+        t("cleanup.deleteCreator"),
+        {
+          type: "warning",
+          inputValidator: value => value === row.kolCode || t("cleanup.codeMismatch"),
+          confirmButtonText: t("cleanup.deleteCreator"),
+          confirmButtonClass: "el-button--danger"
+        }
+      );
+    } catch {
+      return;
+    }
+    try {
+      await deleteCreator(row.id, row.kolCode);
+      ElMessage.success(t("cleanup.deleted"));
+      await load();
+    } catch (error) {
+      notifyError(error);
+    }
+  } finally {
+    deletingCreator.value = false;
   }
 }
 

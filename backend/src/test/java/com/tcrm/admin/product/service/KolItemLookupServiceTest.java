@@ -144,4 +144,42 @@ class KolItemLookupServiceTest {
     assertThat(service.closeCurrentMappingsForKol(10L, null, 7L)).isZero();
     verify(items).closeCurrentByKol(10L, INSTANT, 7L);
   }
+
+  @Test
+  void shouldMapLatestCurrentMappingTimes_whenKolsGiven() {
+    com.tcrm.admin.product.model.KolLatestMappingRow row1 =
+        new com.tcrm.admin.product.model.KolLatestMappingRow();
+    row1.setKolId(10L);
+    row1.setLatestCreateTime(INSTANT);
+    com.tcrm.admin.product.model.KolLatestMappingRow row2 =
+        new com.tcrm.admin.product.model.KolLatestMappingRow();
+    row2.setKolId(11L);
+    row2.setLatestCreateTime(INSTANT.plusSeconds(60));
+    when(items.maxCurrentCreateTimeByKol(List.of(10L, 11L))).thenReturn(List.of(row1, row2));
+
+    assertThat(service.latestCurrentMappingTimeByKol(List.of(10L, 11L)))
+        .containsOnly(
+            org.assertj.core.data.MapEntry.entry(10L, INSTANT),
+            org.assertj.core.data.MapEntry.entry(11L, INSTANT.plusSeconds(60)));
+  }
+
+  @Test
+  void shouldSkipQuery_whenLatestMappingTimeRequestedForEmptyIds() {
+    assertThat(service.latestCurrentMappingTimeByKol(List.of())).isEmpty();
+    assertThat(service.latestCurrentMappingTimeByKol(null)).isEmpty();
+    verifyNoInteractions(items);
+  }
+
+  @Test
+  void shouldListOpenItemsIncludingDeletedProductOrShop_whenQueryingOpenItems() {
+    KolItemDO item = new KolItemDO();
+    item.setId(5L);
+    item.setShopId(1L);
+    item.setWeidianItemId("9001");
+    when(items.selectList(any())).thenReturn(List.of(item));
+
+    assertThat(service.listOpenItemsByKol(10L))
+        .extracting(KolItemDO::getId, KolItemDO::getShopId, KolItemDO::getWeidianItemId)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple(5L, 1L, "9001"));
+  }
 }

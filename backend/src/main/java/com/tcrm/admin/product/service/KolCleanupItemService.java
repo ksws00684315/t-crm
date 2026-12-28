@@ -4,10 +4,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.tcrm.admin.product.api.KolCleanupItemApi;
-import com.tcrm.admin.product.api.KolItemLinkDTO;
 import com.tcrm.admin.product.mapper.KolCleanupItemMapper;
 import com.tcrm.admin.product.mapper.ShopMapper;
 import com.tcrm.admin.product.model.KolCleanupItemDO;
+import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.ShopDO;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
@@ -52,16 +52,18 @@ public class KolCleanupItemService implements KolCleanupItemApi {
       String reason,
       Instant cleanupTime,
       Long actorId) {
-    List<KolItemLinkDTO> mappings = links.listCurrentLinksByKol(kolId);
+    // Detail rows must cover every row closeCurrentByKol closes (valid_to IS NULL), including
+    // mappings whose original product or shop was soft-deleted (ADR-043).
+    List<KolItemDO> mappings = links.listOpenItemsByKol(kolId);
     List<Long> ids = new ArrayList<>(mappings.size());
-    for (KolItemLinkDTO link : mappings) {
+    for (KolItemDO link : mappings) {
       KolCleanupItemDO row = new KolCleanupItemDO();
       row.setKolId(kolId);
       row.setKolCode(kolCode);
       row.setBdUserId(bdUserId);
-      row.setKolItemId(link.kolItemId());
-      row.setShopId(link.shopId());
-      row.setWeidianItemId(link.weidianItemId());
+      row.setKolItemId(link.getId());
+      row.setShopId(link.getShopId());
+      row.setWeidianItemId(link.getWeidianItemId());
       row.setStatus("PENDING");
       row.setTriggerType(triggerType);
       row.setReason(reason);

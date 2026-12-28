@@ -18,6 +18,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.Update;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.tcrm.admin.kol.api.CopyTokenApi;
+import com.tcrm.admin.kol.api.KolApi;
 import com.tcrm.admin.product.api.WeidianItemCopyApi;
 import com.tcrm.admin.product.api.WeidianItemCopyApi.CopyResult;
 import com.tcrm.admin.product.api.WeidianItemCopyApi.ProbedItem;
@@ -56,6 +57,7 @@ class CopyJobWorkerTest {
   private final KolItemMapper kolItems = mock(KolItemMapper.class);
   private final ProductCodeGenerator codes = mock(ProductCodeGenerator.class);
   private final CopyTokenApi tokens = mock(CopyTokenApi.class);
+  private final KolApi kols = mock(KolApi.class);
   private final WeidianItemCopyApi copies = mock(WeidianItemCopyApi.class);
   private final CopyJobProgress progress = mock(CopyJobProgress.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
@@ -81,6 +83,7 @@ class CopyJobWorkerTest {
             kolItems,
             codes,
             tokens,
+            kols,
             copies,
             progress,
             events,
@@ -88,6 +91,20 @@ class CopyJobWorkerTest {
             new DirectExecutor());
     // Happy-path inserts bump target-shop capacity (task 37); mock default int is 0.
     when(shops.incrementCurrentItems(anyLong(), any())).thenReturn(1);
+    when(kols.lockKol(anyLong())).thenReturn(true);
+  }
+
+  @Test
+  void shouldFailWithoutWeidianCopy_whenKolRowLockMissing() {
+    stubJob(job(1L, 10L, 20L, 5L), pending(100L, "10001"));
+    when(kols.lockKol(10L)).thenReturn(false);
+
+    worker.processJob(1L);
+
+    verifyFailedMessage(ProductLinkMessages.KOL_DELETED);
+    verify(copies, never()).copy(anyLong(), any(), anyLong());
+    verify(kolItems, never()).insert(any(KolItemDO.class));
+    verify(tokens, never()).consume(anyLong(), anyInt());
   }
 
   @Test

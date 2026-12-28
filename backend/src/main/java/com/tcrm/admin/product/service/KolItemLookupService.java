@@ -11,6 +11,7 @@ import com.tcrm.admin.product.mapper.KolItemMapper;
 import com.tcrm.admin.product.mapper.ProductMapper;
 import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.KolItemLinkRow;
+import com.tcrm.admin.product.model.KolLatestMappingRow;
 import com.tcrm.admin.product.model.ProductDO;
 import com.tcrm.admin.shared.PageResult;
 import java.time.Instant;
@@ -173,6 +174,30 @@ public class KolItemLookupService implements KolItemApi {
   public boolean hasOpenMappings(Long kolId) {
     return items.exists(
         new LambdaQueryWrapper<KolItemDO>()
+            .eq(KolItemDO::getKolId, kolId)
+            .isNull(KolItemDO::getValidTo));
+  }
+
+  @Override
+  public Map<Long, Instant> latestCurrentMappingTimeByKol(Collection<Long> kolIds) {
+    if (kolIds == null || kolIds.isEmpty()) {
+      return Map.of();
+    }
+    return items.maxCurrentCreateTimeByKol(kolIds).stream()
+        .collect(
+            Collectors.toMap(
+                KolLatestMappingRow::getKolId, KolLatestMappingRow::getLatestCreateTime));
+  }
+
+  /**
+   * Every open mapping ({@code valid_to IS NULL}) of the KOL, including mappings whose original
+   * product or shop was soft-deleted. Package-private: used by cleanup detail creation so the
+   * detail rows match {@link #closeCurrentMappingsForKol} one-to-one.
+   */
+  List<KolItemDO> listOpenItemsByKol(long kolId) {
+    return items.selectList(
+        new LambdaQueryWrapper<KolItemDO>()
+            .select(KolItemDO::getId, KolItemDO::getShopId, KolItemDO::getWeidianItemId)
             .eq(KolItemDO::getKolId, kolId)
             .isNull(KolItemDO::getValidTo));
   }

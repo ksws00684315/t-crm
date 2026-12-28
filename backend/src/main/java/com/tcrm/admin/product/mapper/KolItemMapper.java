@@ -7,6 +7,7 @@ import com.tcrm.admin.product.model.KolItemDO;
 import com.tcrm.admin.product.model.KolItemLinkRow;
 import com.tcrm.admin.product.model.KolItemOwnerRow;
 import com.tcrm.admin.product.model.KolItemShopRow;
+import com.tcrm.admin.product.model.KolLatestMappingRow;
 import com.tcrm.admin.product.model.KolPortalItemRow;
 import com.tcrm.admin.product.model.ProductChildRow;
 import com.tcrm.admin.product.model.ProductCopyTotal;
@@ -320,4 +321,14 @@ public interface KolItemMapper extends BaseMapper<KolItemDO> {
       """)
   int closeCurrentByKol(
       @Param("kolId") Long kolId, @Param("at") Instant at, @Param("actorId") Long actorId);
+
+  /** Max create_time of current mappings ({@code valid_to IS NULL}) per KOL. */
+  @Select(
+      "<script>"
+          + "SELECT kol_id, MAX(create_time) AS latest_create_time FROM crm_kol_item"
+          + " WHERE valid_to IS NULL AND kol_id IN "
+          + "<foreach collection='kolIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>"
+          + " GROUP BY kol_id"
+          + "</script>")
+  List<KolLatestMappingRow> maxCurrentCreateTimeByKol(@Param("kolIds") Collection<Long> kolIds);
 }

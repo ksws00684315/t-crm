@@ -2,6 +2,8 @@ package com.tcrm.admin.product.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -65,6 +67,7 @@ class MappingImportProcessorTest {
     when(products.findByCode("P000001")).thenReturn(product);
     kol = new KolRefDTO(10L, "KOL0001", "Alice", true, null);
     when(kols.getByCode("KOL0001")).thenReturn(kol);
+    when(kols.lockKol(anyLong())).thenReturn(true);
     doAnswer(
             inv -> {
               KolItemDO row = inv.getArgument(0);
@@ -95,6 +98,18 @@ class MappingImportProcessorTest {
   void shouldPublishMappingChangedEvent_whenMappingInserted() {
     processor.process(row("100", "9001", "KOL0001", "P000001"));
     verify(events).publishEvent(new KolItemChangedEvent(10L, 20L));
+  }
+
+  @Test
+  void shouldReturnKolMissingWithoutInserting_whenKolLockMissingInsideTx() {
+    when(kols.lockKol(10L)).thenReturn(false);
+
+    List<ImportReason> reasons = processor.process(row("100", "9001", "KOL0001", "P000001"));
+
+    assertThat(reasons).hasSize(1);
+    assertThat(reasons.getFirst().key()).isEqualTo(MappingImportProcessor.KOL_MISSING);
+    verify(items, never()).insert(any(KolItemDO.class));
+    verify(productMapper, never()).lockShopItem(anyString());
   }
 
   @Test

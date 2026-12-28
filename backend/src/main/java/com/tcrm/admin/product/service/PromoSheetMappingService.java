@@ -21,6 +21,8 @@ import com.tcrm.admin.product.model.KolItemOwnerRow;
 import com.tcrm.admin.product.model.KolItemShopRow;
 import com.tcrm.admin.product.model.PromoProductRow;
 import com.tcrm.admin.security.api.CurrentUserContext;
+import com.tcrm.admin.shared.BusinessException;
+import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TransactionalEvents;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -157,6 +159,11 @@ public class PromoSheetMappingService implements PromoSheetItemApi {
     Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     return tx.execute(
         status -> {
+          // Lock the live KOL row before shop-item locks so cleanup/deletion (same KOL lock)
+          // cannot close mappings while this confirm is inserting new ones (ADR-043).
+          if (!kols.lockKol(kolId)) {
+            throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
+          }
           // Hold every shop-item lock before re-reading, so the checks below are stable against a
           // racing import or another sheet upload for the same items.
           for (Candidate candidate : parsed.candidates()) {

@@ -161,6 +161,11 @@ class MappingImportProcessor implements ImportRowProcessor {
     try {
       tx.executeWithoutResult(
           status -> {
+            // Lock the live KOL row before shop-item advisory locks to serialize with cleanup
+            // and creator deletion and avoid lock-order inversion (ADR-043).
+            if (!kols.lockKol(kol.id())) {
+              throw new KolMissingClaim();
+            }
             productMapper.lockShopItem(ProductRules.shopItemLockKey(shop.getId(), exclusiveId));
             // Recheck after the lock and before closing a previous mapping, so a collision writes
             // nothing.
@@ -191,10 +196,15 @@ class MappingImportProcessor implements ImportRowProcessor {
           });
     } catch (OriginalProductClaim claimed) {
       return List.of(ImportReason.of(IS_ORIGINAL));
+    } catch (KolMissingClaim missing) {
+      return List.of(ImportReason.of(KOL_MISSING));
     }
     return List.of();
   }
 
   /** Signals that the shop item became an original product after the advisory lock was taken. */
   private static final class OriginalProductClaim extends RuntimeException {}
+
+  /** Signals that the KOL was soft-deleted before the row lock inside the write transaction. */
+  private static final class KolMissingClaim extends RuntimeException {}
 }
