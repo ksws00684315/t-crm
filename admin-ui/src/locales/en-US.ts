@@ -202,7 +202,7 @@ const enUS: MessageSchema = {
     keyword: "Search",
     optionsFailed: "Filter options could not be loaded. Refresh to retry.",
     applied: "Applied filters",
-    lastRefresh: "Last refreshed successfully at {time}",
+    lastRefresh: "Last refreshed successfully (Beijing time) {time}",
     beijing: "Beijing time",
     all: "All",
     updated: "Data updated {time}",
@@ -878,7 +878,7 @@ const enUS: MessageSchema = {
     allStatuses: "All statuses",
     itemId: "Original product ID",
     originalUrl: "Source Weidian link",
-    updatedAt: "Last updated",
+    updatedAt: "Updated (Beijing)",
     mainImage: "Main image",
     imageUrl: "Main image URL",
     imageUrlInvalid: "Enter a valid HTTPS image URL",
@@ -1947,6 +1947,7 @@ const enUS: MessageSchema = {
   },
   kol: {
     /** Query area (03.02): creator ID, name, email. */
+    searchTruncatedHint: "Showing first {count} matches. Enter a more specific name or ID.",
     kolId: "Creator ID",
     kolName: "Creator name",
     email: "Email",

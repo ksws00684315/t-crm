@@ -145,6 +145,19 @@ class KolControllerTest {
   }
 
   @Test
+  void shouldReturn403WithoutCallingService_whenInviterOptionsLackKolView() throws Exception {
+    String allToken =
+        AdminMvcSupport.actAs(current, 1L, Role.STAFF, DataScope.ALL, java.util.Set.of());
+    mvc.perform(get(BASE + "/inviters").header(AdminMvcSupport.TOKEN_HEADER, allToken))
+        .andExpect(status().isForbidden());
+    String ownToken =
+        AdminMvcSupport.actAs(current, 1L, Role.STAFF, DataScope.OWN, java.util.Set.of());
+    mvc.perform(get(BASE + "/inviters").header(AdminMvcSupport.TOKEN_HEADER, ownToken))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(kols);
+  }
+
+  @Test
   void shouldPassFiltersAndDefaults_whenListing() throws Exception {
     when(kols.page(any())).thenReturn(new PageResult<>(List.of(), 0, 1, 20));
     mvc.perform(

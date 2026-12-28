@@ -47,7 +47,7 @@ const query = reactive({
   status: ""
 });
 
-const { kolOptions, kolSearching, searchKols } = useKolSearch(20);
+const { kolOptions, kolSearching, truncated, searchKols } = useKolSearch(20);
 
 const detailStatus = ref("");
 const detailFilters = [
@@ -392,6 +392,13 @@ onMounted(() => {
               :key="kol.id"
               :label="formatNameWithCode(kol.name, kol.kolCode)"
               :value="kol.id"
+            />
+            <el-option
+              v-if="truncated"
+              :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+              :value="''"
+              :disabled="true"
+              data-test="kol-search-truncated"
             />
           </el-select>
         </el-form-item>

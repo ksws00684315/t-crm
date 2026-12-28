@@ -43,7 +43,7 @@ let listRequest = 0;
 const createVisible = ref(false);
 const revealing = ref<string | null>(null);
 
-const { kolOptions, kolSearching, searchKols } = useKolSearch(20);
+const { kolOptions, kolSearching, truncated, searchKols } = useKolSearch(20);
 
 const query = reactive<{
   page: number;
@@ -399,6 +399,13 @@ onMounted(() => {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
+            <el-option
+              v-if="truncated"
+              :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+              :value="''"
+              :disabled="true"
+              data-test="kol-search-truncated"
+            />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('copyToken.channel')">

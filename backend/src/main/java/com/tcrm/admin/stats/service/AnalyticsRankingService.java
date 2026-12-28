@@ -726,6 +726,9 @@ public class AnalyticsRankingService {
       fields.add(new UnavailableDTO("prepayExpense", "COMMISSION_FORBIDDEN"));
       fields.add(new UnavailableDTO("totalExpense", "COMMISSION_FORBIDDEN"));
     }
+    // Shop/product scope leaves prepayExpense and totalExpense null without an unavailable entry:
+    // the dashboard renders dash for plain nulls and "in development" for listed unavailable
+    // fields.
     if (!authorized || cards.totalCommission() == null) {
       fields.add(
           new UnavailableDTO(
@@ -1220,7 +1223,9 @@ public class AnalyticsRankingService {
           best,
           commission,
           prepay,
-          paid == null ? null : paid.add(prepay == null ? BigDecimal.ZERO : prepay),
+          // totalExpense is paid commission plus applicant prepayments by payment date; when prepay
+          // cannot be attributed (shop/product filter) report null rather than commission-only.
+          paid == null || prepay == null ? null : paid.add(prepay),
           onSaleShopCount,
           linkedCreatorCount,
           creatorMoney);

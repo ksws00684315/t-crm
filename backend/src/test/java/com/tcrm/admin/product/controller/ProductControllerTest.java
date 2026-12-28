@@ -331,6 +331,30 @@ class ProductControllerTest {
   }
 
   @Test
+  void shouldTreatEmptyAdjustedOrderAsNull_whenListing() throws Exception {
+    when(products.page(any())).thenReturn(new PageResult<>(List.of(), 0, 1, 20));
+    mvc.perform(
+            get(BASE)
+                .param("adjustedOrder", "")
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL)))
+        .andExpect(status().isOk());
+    ArgumentCaptor<com.tcrm.admin.product.service.ProductFilterDTO> captor =
+        ArgumentCaptor.forClass(com.tcrm.admin.product.service.ProductFilterDTO.class);
+    verify(products).page(captor.capture());
+    assertThat(captor.getValue().adjustedOrder()).isNull();
+  }
+
+  @Test
+  void shouldRejectInvalidAdjustedOrderBeforeQuerying() throws Exception {
+    mvc.perform(
+            get(BASE)
+                .param("adjustedOrder", "ascending")
+                .header(AdminMvcSupport.TOKEN_HEADER, as(Role.STAFF, DataScope.ALL)))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(products);
+  }
+
+  @Test
   void shouldRejectInvertedSalesRangeBeforeQuerying() throws Exception {
     mvc.perform(
             get(BASE)

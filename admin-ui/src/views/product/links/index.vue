@@ -220,8 +220,8 @@ const columns = computed<DataColumn[]>(() => [
   { key: "price", label: t("productLinks.price"), minWidth: 124, amount: true, align: "right" },
   { key: "sales", label: t("productLinks.sales"), minWidth: 65 },
   { key: "stock", label: t("productLinks.stock"), minWidth: 72 },
-  { key: "createTime", label: t("productLinks.createdAt"), minWidth: 155 },
-  { key: "status", label: t("common.status"), minWidth: 72 },
+  { key: "createTime", label: t("productLinks.createdAt"), minWidth: 195 },
+  { key: "status", label: t("common.status"), minWidth: 90 },
   { key: "syncStatus", label: t("productLinks.syncStatus"), minWidth: 112 },
   { key: "weidianItemId", label: t("productLinks.catalogueItemId"), minWidth: 138 },
   {
@@ -232,7 +232,7 @@ const columns = computed<DataColumn[]>(() => [
     tooltip: false
   },
   { key: "adjustedAt", label: t("productLinks.updatedAt"), minWidth: 180, sortable: true },
-  { key: "actions", label: t("common.actions"), minWidth: 175 }
+  { key: "actions", label: t("common.actions"), minWidth: 232 }
 ]);
 
 const SOURCE_SYNC_STATE_KEYS: Record<string, string> = {

@@ -194,7 +194,7 @@ const zhCN = {
     keyword: "搜索词",
     optionsFailed: "筛选选项加载失败，可刷新重试。",
     applied: "已生效条件",
-    lastRefresh: "上次刷新成功 {time}",
+    lastRefresh: "上次刷新成功（北京时间） {time}",
     beijing: "北京时间",
     all: "全部",
     updated: "数据更新于 {time}",
@@ -824,7 +824,7 @@ const zhCN = {
     allStatuses: "全部状态",
     itemId: "原商品ID",
     originalUrl: "微店母链接",
-    updatedAt: "更新时间",
+    updatedAt: "更新时间（北京）",
     mainImage: "商品主图",
     imageUrl: "主图地址",
     imageUrlInvalid: "请输入有效的 HTTPS 图片地址",
@@ -1852,6 +1852,7 @@ const zhCN = {
   },
   kol: {
     /** Query area (03.02): creator ID, name, email. */
+    searchTruncatedHint: "仅显示前 {count} 条匹配结果，请输入更完整的昵称或编号",
     kolId: "达人ID",
     kolName: "达人名称",
     email: "邮箱",

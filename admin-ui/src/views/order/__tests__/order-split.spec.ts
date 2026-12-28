@@ -1,7 +1,8 @@
 import { flushPromises, mount, DOMWrapper } from "@vue/test-utils";
-import ElementPlus, { ElMessageBox, ElSelect } from "element-plus";
+import ElementPlus, { ElMessageBox, ElOption, ElSelect } from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as orderApi from "@/api/order/order";
+import * as kolApi from "@/api/kol/kol";
 import type { OrderSplitVO } from "@/api/types";
 import { i18n } from "@/locales";
 import { notifyError } from "@/utils/notify";
@@ -137,6 +138,73 @@ describe("order split dialog (task 186)", () => {
     // The line's existing creator is the prefilled candidate; the other line starts empty.
     expect(targetSelect("601")?.props("modelValue")).toBe("201");
     expect(targetSelect("602")?.props("modelValue")).toBe("");
+  });
+
+  it("renders a disabled creator search truncation hint when matches exceed the batch", async () => {
+    vi.mocked(kolApi.listKols).mockResolvedValue({
+      items: [{ id: "202", kolCode: "KOL-K2", name: "Yan" } as never],
+      total: "40",
+      page: 1,
+      size: 100
+    });
+    wrapper = await open();
+    const select = targetSelect("602")!;
+    // Open first: Element Plus runs an initial empty remote search on dropdown open.
+    await select.get(".el-select__wrapper").trigger("click");
+    await flushPromises();
+    const remote = select.props("remoteMethod") as (keyword: string) => Promise<void>;
+    await remote("yan");
+    await flushPromises();
+
+    const options = select.findAllComponents(ElOption);
+    const hint = options.at(-1)!;
+    expect(hint.attributes("data-test")).toBe("kol-search-truncated");
+    expect(hint.props("value")).toBe("");
+    expect(hint.props("disabled")).toBe(true);
+    const optionCount = options.filter(option => option.props("value") !== NON_KOL).length - 1;
+    expect(optionCount).toBe(2);
+    expect(hint.props("label")).toBe(
+      i18n.global.t("kol.searchTruncatedHint", { count: optionCount })
+    );
+    await hint.trigger("click");
+    await flushPromises();
+    expect(targetSelect("602")?.props("modelValue")).toBe("");
+    expect(wrapper.emitted("saved")).toBeUndefined();
+  });
+
+  it("replaces old search batches and keeps truncation count equal to visible creators", async () => {
+    vi.mocked(kolApi.listKols)
+      .mockResolvedValueOnce({
+        items: [{ id: "203", kolCode: "KOL-K3", name: "FirstBatch" } as never],
+        total: "30",
+        page: 1,
+        size: 100
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: "204", kolCode: "KOL-K4", name: "SecondBatch" } as never],
+        total: "5",
+        page: 1,
+        size: 100
+      });
+    wrapper = await open();
+    const select = targetSelect("602")!;
+    await select.get(".el-select__wrapper").trigger("click");
+    await flushPromises();
+    const remote = select.props("remoteMethod") as (keyword: string) => Promise<void>;
+    await remote("first");
+    await flushPromises();
+    await remote("second");
+    await flushPromises();
+
+    const options = select
+      .findAllComponents(ElOption)
+      .filter(option => option.props("value") !== NON_KOL && option.props("value") !== "");
+    expect(options.map(option => option.props("value"))).toEqual(["201", "204"]);
+    const hint = select
+      .findAllComponents(ElOption)
+      .find(option => option.attributes("data-test") === "kol-search-truncated")!
+      .props("label");
+    expect(hint).toBe(i18n.global.t("kol.searchTruncatedHint", { count: 2 }));
   });
 
   it("blocks the submission until every line has a target and allows an empty reason", async () => {

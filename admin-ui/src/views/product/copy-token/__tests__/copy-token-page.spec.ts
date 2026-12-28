@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import ElementPlus, { ElMessage, ElMessageBox, ElSelect } from "element-plus";
+import ElementPlus, { ElMessage, ElMessageBox, ElOption, ElSelect } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as copyTokenApi from "@/api/kol/copy-token";
@@ -233,6 +233,81 @@ describe("Copy token page", () => {
     await flushPromises();
     expect(document.body.querySelector('[data-test="copy-token-create-dialog"]')).toBeTruthy();
     wrapper.unmount();
+  });
+
+  it("shows a disabled truncation hint at the bottom of creator options without changing selection", async () => {
+    i18n.global.locale.value = "zh-CN";
+    vi.mocked(kolApi.listKols).mockResolvedValue({
+      items: [
+        {
+          id: "101",
+          kolCode: "KOL0101",
+          name: "Alice",
+          status: 1
+        } as never,
+        {
+          id: "102",
+          kolCode: "KOL0102",
+          name: "Inactive Bob",
+          status: 0
+        } as never
+      ],
+      total: "25",
+      page: 1,
+      size: 100
+    });
+    vi.mocked(shopApi.listCopyChannels).mockResolvedValue([]);
+    const dialog = mount(CopyTokenCreateDialog, {
+      props: { modelValue: true },
+      global: { plugins: [ElementPlus, i18n] },
+      attachTo: document.body
+    });
+    await flushPromises();
+    const createSelect = dialog
+      .findAllComponents(ElSelect)
+      .find(select => select.attributes("data-test") === "create-kol")!;
+    await createSelect.get(".el-select__wrapper").trigger("click");
+    await flushPromises();
+    await createSelect.props("remoteMethod")?.("ali");
+    await flushPromises();
+    await nextTick();
+
+    const createOptions = createSelect.findAllComponents(ElOption);
+    const createHint = createOptions.at(-1)!;
+    expect(createHint.attributes("data-test")).toBe("kol-search-truncated");
+    expect(createHint.props("disabled")).toBe(true);
+    expect(createHint.props("label")).toBe(
+      i18n.global.t("kol.searchTruncatedHint", { count: createOptions.length - 1 })
+    );
+    expect(createHint.classes()).toContain("is-disabled");
+    await createHint.trigger("click");
+    await flushPromises();
+    expect(createSelect.props("modelValue")).toBeNull();
+    dialog.unmount();
+
+    vi.mocked(kolApi.listKols).mockResolvedValue({
+      items: [{ id: "101", kolCode: "KOL0101", name: "Alice" } as never],
+      total: "30",
+      page: 1,
+      size: 20
+    });
+    const page = await open();
+    const filterSelect = page
+      .findAllComponents(ElSelect)
+      .find(select => select.attributes("data-test") === "filter-kol")!;
+    await filterSelect.get(".el-select__wrapper").trigger("click");
+    await flushPromises();
+    await filterSelect.props("remoteMethod")?.("ali");
+    await flushPromises();
+    await nextTick();
+    const filterOptions = filterSelect.findAllComponents(ElOption);
+    const filterHint = filterOptions.at(-1)!;
+    expect(filterHint.attributes("data-test")).toBe("kol-search-truncated");
+    expect(filterHint.props("disabled")).toBe(true);
+    expect(filterHint.props("label")).toBe(
+      i18n.global.t("kol.searchTruncatedHint", { count: filterOptions.length - 1 })
+    );
+    page.unmount();
   });
 
   it("loads configured defaults and omits an automatic target shop from the request", async () => {

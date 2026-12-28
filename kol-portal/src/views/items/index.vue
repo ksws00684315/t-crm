@@ -31,6 +31,7 @@ const columns = computed<DataColumn[]>(() => [
 ]);
 
 async function loadItems() {
+  if (loading.value) return;
   loading.value = true;
   error.value = false;
   try {
@@ -118,9 +119,14 @@ onMounted(loadItems);
       type="error"
       :title="t('items.loadFailed')"
       :closable="false"
-      ><el-button class="items-retry" data-test="items-mobile-retry" @click="loadItems">{{
-        t("table.retry")
-      }}</el-button></el-alert
+      ><el-button
+        class="items-retry"
+        data-test="items-mobile-retry"
+        :loading="loading"
+        :disabled="loading"
+        @click="loadItems"
+        >{{ t("table.retry") }}</el-button
+      ></el-alert
     >
 
     <DataTable

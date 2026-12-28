@@ -445,12 +445,19 @@ const columnMinWidth = (column: DataColumn) =>
   resolveWidth(isFlexColumn(column) ? (column.minWidth ?? column.width) : column.minWidth);
 
 // Reserve room for at least one scrollable column between pinned edges, even inside a drawer.
+// Budget the actual right-pinned action column width (narrow screens do not pin it); without a
+// right-pinned action column keep only a 24px buffer so pinned columns do not touch the right edge.
 const pinnedColumns = computed(() => {
   const pinned = new Map<string, "left" | "right">();
   if (!props.fixedColumns) return pinned;
+  const actions = visibleColumns.value.find(column => column.key === "actions");
+  const rightReserve =
+    actions && !narrowViewport.value
+      ? Number.parseFloat(String(columnMinWidth(actions) ?? actions.width ?? 100))
+      : 24;
   let space = tableWidth.value
     ? tableWidth.value -
-      168 -
+      rightReserve -
       (props.expandable ? 40 : 0) -
       (props.selectable && !props.plain ? 44 : 0)
     : Infinity;

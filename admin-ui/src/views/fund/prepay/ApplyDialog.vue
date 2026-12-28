@@ -41,7 +41,7 @@ const errors = ref<Record<string, string>>({});
 const form = reactive({ kolId: "", amountCny: "" });
 const application = ref<PrepayDetail | null>(null);
 
-const { kolOptions, kolSearching, resetKols, searchKols } = useKolSearch(100);
+const { kolOptions, kolSearching, truncated, resetKols, searchKols } = useKolSearch(100);
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
 let attempt: ApplyPrepay | null = null;
 function beforeClose(done: () => void) {
@@ -210,6 +210,13 @@ async function save() {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
+            <el-option
+              v-if="truncated"
+              :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+              :value="''"
+              :disabled="true"
+              data-test="kol-search-truncated"
+            />
           </el-select>
         </el-form-item>
         <el-form-item prop="amountCny" :label="t('prepay.amount')" :error="errors.amountCny"

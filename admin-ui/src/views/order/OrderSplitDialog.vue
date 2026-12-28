@@ -40,7 +40,8 @@ const preview = ref<OrderSplitVO | null>(null);
 const assignments = reactive<Record<string, string>>({});
 const reason = ref("");
 const kolOptions = ref<KolOption[]>([]);
-const { kolOptions: matches, kolSearching, resetKols, searchKols } = useKolSearch(100);
+const lineKolSeeds = ref<KolOption[]>([]);
+const { kolOptions: matches, kolSearching, truncated, resetKols, searchKols } = useKolSearch(100);
 const saving = ref(false);
 const formRef = ref<FormInstance>();
 
@@ -68,6 +69,7 @@ async function load() {
   for (const key of Object.keys(assignments)) delete assignments[key];
   resetKols();
   kolOptions.value = [];
+  lineKolSeeds.value = [];
   try {
     const data = await getOrderSplit(props.orderId);
     preview.value = data;
@@ -86,12 +88,20 @@ async function load() {
 }
 
 function seedKol(option: KolOption) {
-  if (kolOptions.value.some(item => item.id === option.id)) return;
-  kolOptions.value.push(option);
+  if (lineKolSeeds.value.some(item => item.id === option.id)) return;
+  lineKolSeeds.value.push(option);
+  if (!kolOptions.value.some(item => item.id === option.id)) kolOptions.value.push(option);
 }
 
 watch(matches, rows => {
-  for (const row of rows) seedKol(toKolOption(row));
+  // Only line seeds plus the current keyword batch stay in the dropdown; keeping old
+  // search batches here inflated both the option list and the truncation hint count.
+  const next = [...lineKolSeeds.value];
+  for (const row of rows) {
+    const option = toKolOption(row);
+    if (!next.some(item => item.id === option.id)) next.push(option);
+  }
+  kolOptions.value = next;
 });
 
 function toKolOption(kol: KolVO): KolOption {
@@ -289,6 +299,13 @@ async function save() {
                   :label="t('order.split.nonKol')"
                   :value="NON_KOL"
                   data-test="split-target-non-kol"
+                />
+                <el-option
+                  v-if="truncated"
+                  :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+                  :value="''"
+                  :disabled="true"
+                  data-test="kol-search-truncated"
                 />
               </el-select>
             </div>

@@ -349,7 +349,11 @@ class AnalyticsRankingServiceTest {
     assertThat(result.summary().inviterCards().totalCommission()).isEqualByComparingTo("8");
     assertThat(result.unavailable())
         .noneMatch(field -> field.field().equals("totalEstimatedCommission"));
-    assertThat(result.ranking().items())
+    when(orders.inviterCommissionExpenses(any(), eq(FROM), eq(until)))
+        .thenReturn(List.of(new OrderStatsApi.InviterExpense(9L, new BigDecimal("25.10"))));
+    var scopedResult =
+        service.query(Board.INVITER, filter, null, 1, 20, "totalEstimatedCommission", "desc");
+    assertThat(scopedResult.ranking().items())
         .singleElement()
         .satisfies(
             row -> {
@@ -358,6 +362,59 @@ class AnalyticsRankingServiceTest {
               assertThat(row.bestCreator().netSalesAmount()).isEqualByComparingTo("10");
               assertThat(row.totalEstimatedCommission()).isEqualByComparingTo("8");
               assertThat(row.prepayExpense()).isNull();
+              assertThat(row.totalExpense()).isNull();
+            });
+    assertThat(scopedResult.unavailable())
+        .noneMatch(
+            field -> field.field().equals("prepayExpense") || field.field().equals("totalExpense"));
+  }
+
+  @Test
+  void shouldReturnNullPrepayAndTotalExpense_whenShopOrProductFilterCannotAttributePrepay() {
+    var bd = new BdUserDTO(9L, "bd1", "First", true);
+    when(inviters.listUsable()).thenReturn(List.of(bd));
+    when(inviters.listByIds(any())).thenReturn(List.of(bd));
+    when(creators.listAll()).thenReturn(List.of(new KolRefDTO(11L, "K1", "Alice", true, 9L)));
+    when(orders.rankFacts(any(), eq(RankDimension.INVITER), eq(FROM), any()))
+        .thenReturn(List.of(person(9, 1)));
+    when(current.effectivePermissions(account)).thenReturn(List.of("commission:view"));
+    var until = new StatsPeriod(DAY, DAY).until();
+    when(orders.inviterCommissionExpenses(any(), eq(FROM), eq(until)))
+        .thenReturn(List.of(new OrderStatsApi.InviterExpense(9L, new BigDecimal("25.10"))));
+    when(prepays.paidByApplicant(any(), any(), eq(FROM), eq(until)))
+        .thenReturn(Map.of(9L, new BigDecimal("75.00")));
+
+    for (var scopedFilter :
+        List.of(
+            new FilterDTO(DAY, DAY, 1L, null, null, null),
+            new FilterDTO(DAY, DAY, null, null, null, null, null, null, "Source"))) {
+      var result = service.query(Board.INVITER, scopedFilter, null, 1, 20, null, null);
+      assertThat(result.ranking().items())
+          .isNotEmpty()
+          .allSatisfy(
+              row -> {
+                assertThat(row.prepayExpense()).isNull();
+                assertThat(row.totalExpense()).isNull();
+              });
+      // Without an unavailable entry the frontend renders its dash fallback rather than pending
+      // text.
+      assertThat(result.unavailable())
+          .noneMatch(
+              field ->
+                  field.field().equals("prepayExpense") || field.field().equals("totalExpense"));
+    }
+    org.mockito.Mockito.verify(prepays, org.mockito.Mockito.never())
+        .paidByApplicant(any(), any(), any(), any());
+
+    // Unfiltered scope keeps totalExpense = paid commission + applicant prepayments (25.10 +
+    // 75.00).
+    var unfiltered = service.query(Board.INVITER, FILTER, null, 1, 20, null, null);
+    assertThat(unfiltered.ranking().items())
+        .isNotEmpty()
+        .allSatisfy(
+            row -> {
+              assertThat(row.prepayExpense()).isEqualByComparingTo("75.00");
+              assertThat(row.totalExpense()).isEqualByComparingTo("100.10");
             });
   }
 

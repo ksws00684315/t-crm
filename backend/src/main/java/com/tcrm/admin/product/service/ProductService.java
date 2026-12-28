@@ -105,6 +105,10 @@ public class ProductService {
     String name = ProductRules.blankToNull(filter.name());
     String itemId = ProductRules.blankToNull(filter.itemId());
     Long ownerId = current.user().ownScope() ? current.id() : null;
+    String adjustedOrder =
+        filter.adjustedOrder() == null || filter.adjustedOrder().isBlank()
+            ? null
+            : filter.adjustedOrder();
     var query =
         new LambdaQueryWrapper<ProductDO>()
             .apply(
@@ -131,13 +135,12 @@ public class ProductService {
                 filter.createdTo() == null ? null : startOfDay(filter.createdTo().plusDays(1)))
             .ge(filter.minPrice() != null, ProductDO::getPrice, filter.minPrice())
             .le(filter.maxPrice() != null, ProductDO::getPrice, filter.maxPrice())
-            .orderByDesc(
-                filter.adjustedOrder() == null, ProductDO::getCreateTime, ProductDO::getId);
-    if (filter.adjustedOrder() != null) {
+            .orderByDesc(adjustedOrder == null, ProductDO::getCreateTime, ProductDO::getId);
+    if (adjustedOrder != null) {
       query.last(
           "ORDER BY (SELECT MAX(l.update_time) FROM crm_product_update_log l "
               + "WHERE l.product_id = crm_product.id AND l.tenant_id = crm_product.tenant_id) "
-              + ("asc".equals(filter.adjustedOrder()) ? "ASC" : "DESC")
+              + ("asc".equals(adjustedOrder) ? "ASC" : "DESC")
               + " NULLS LAST, id DESC");
     }
     if (filter.minSales() != null || filter.maxSales() != null) {

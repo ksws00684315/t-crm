@@ -468,7 +468,100 @@ class OrderStatsIT {
     checkFirstShopSpu(jdbc, factory);
     checkRankingInventory(jdbc, factory);
     checkCreatorCommissionExpenses(jdbc, factory);
+    checkInviterCommissionExpenses(jdbc, factory);
     checkHistoricalOrigin(jdbc, factory);
+  }
+
+  private static void checkInviterCommissionExpenses(JdbcTemplate jdbc, SqlSessionFactory factory) {
+    jdbc.execute(
+        """
+        INSERT INTO crm_shop (id, tenant_id, shop_name, weidian_shop_id, shop_code, status, create_time, update_time)
+        VALUES (13, 4, 't144_INV_A', '14413', 'SHOP-014413', 1, now(), now()),
+               (14, 5, 't144_INV_B', '14414', 'SHOP-014414', 1, now(), now());
+        INSERT INTO crm_order (
+          id, tenant_id, shop_id, weidian_order_id, bd_user_id, kol_id, settled_time,
+          attribution_status, order_status, raw_status, order_time, pay_time, total_amount,
+          pay_amount, freight, discount, source, last_sync_time, create_time, update_time
+        ) VALUES (980, 4, 13, 't144-inv-980', 77, 11, NULL,
+                  'ATTRIBUTED', 'PAID', '1', '2026-11-03T00:00:00Z', '2026-11-03T00:00:00Z',
+                  150, 150, 0, 0, 1, now(), now(), now()),
+                 (981, 4, 13, 't144-inv-981', NULL, 11, NULL,
+                  'ATTRIBUTED', 'PAID', '1', '2026-11-03T00:00:00Z', '2026-11-03T00:00:00Z',
+                  60, 60, 0, 0, 1, now(), now(), now()),
+                 (982, 4, 13, 't144-inv-982', 77, 11, NULL,
+                  'ATTRIBUTED', 'PAID', '1', '2026-11-03T00:00:00Z', '2026-11-03T00:00:00Z',
+                  40, 40, 0, 0, 1, now(), now(), now()),
+                 (983, 5, 14, 't144-inv-983', 77, 11, NULL,
+                  'ATTRIBUTED', 'PAID', '1', '2026-11-03T00:00:00Z', '2026-11-03T00:00:00Z',
+                  70, 70, 0, 0, 1, now(), now(), now());
+        INSERT INTO crm_order_item (
+          id, tenant_id, order_id, sub_order_id, weidian_item_id, sku_id, item_name, sku_name,
+          quantity, pay_amount, refund_amount, attribution_type, kol_id, create_time, update_time
+        ) VALUES (980, 4, 980, 't144-inv-i980a', 'A', '', 'Item A', '', 2, 100, 0, 1, 11, now(), now()),
+                 (981, 4, 980, 't144-inv-i980b', 'B', '', 'Item B', '', 1, 50, 0, 1, 11, now(), now()),
+                 (982, 4, 982, 't144-inv-i982', 'C', '', 'Item C', '', 1, 40, 0, 1, 11, now(), now()),
+                 (983, 4, 981, 't144-inv-i981', 'D', '', 'Item D', '', 1, 60, 0, 1, 11, now(), now()),
+                 (984, 5, 983, 't144-inv-i983', 'E', '', 'Item E', '', 1, 70, 0, 1, 11, now(), now());
+        INSERT INTO crm_commission_withdrawal (
+          id, tenant_id, kol_id, application_no, request_id, request_fingerprint, amount_cny,
+          status, account_type, account_cipher, account_masked, account_currency, account_holder,
+          actor_id, create_time, update_time
+        ) VALUES (980, 4, 11, 't144-inv-w980', gen_random_uuid(), repeat('c', 64), 35,
+                  'PAID', 'PAYPAL', 'v1:fixture', 'masked', 'USD', 'Fixture', 11, now(), now()),
+                 (981, 4, 11, 't144-inv-w981', gen_random_uuid(), repeat('d', 64), 30,
+                  'PAID', 'PAYPAL', 'v1:fixture', 'masked', 'USD', 'Fixture', 11, now(), now()),
+                 (982, 5, 11, 't144-inv-w982', gen_random_uuid(), repeat('e', 64), 70,
+                  'PAID', 'PAYPAL', 'v1:fixture', 'masked', 'USD', 'Fixture', 11, now(), now());
+        INSERT INTO crm_commission_withdrawal_allocation (
+          id, tenant_id, withdrawal_id, order_item_id, order_no, item_name, occupied_cny,
+          remaining_snapshot_cny, source_released_cny, create_time
+        ) VALUES (990, 4, 980, 980, 't144-inv-980', 'Item A', 10, 0, 10, now()),
+                 (991, 4, 980, 981, 't144-inv-980', 'Item B', 5, 0, 5, now()),
+                 (993, 4, 980, 982, 't144-inv-982', 'Item C', 20, 0, 20, now()),
+                 (994, 4, 981, 983, 't144-inv-981', 'Item D', 30, 0, 30, now()),
+                 (995, 5, 982, 984, 't144-inv-983', 'Item E', 70, 0, 70, now());
+        INSERT INTO crm_commission_withdrawal_payment (
+          id, tenant_id, withdrawal_id, request_id, request_fingerprint, amount_cny,
+          actual_amount, actual_currency, paid_at, method, voucher_file_id, operator_id,
+          operator_role, create_time
+        ) VALUES (983, 4, 980, gen_random_uuid(), repeat('f', 64), 35, 35, 'CNY',
+                  '2026-11-03T00:00:00Z', 'Fixture', 1, 1, 'SUPER_ADMIN', now()),
+                 (984, 4, 981, gen_random_uuid(), repeat('0', 64), 30, 30, 'CNY',
+                  '2026-11-03T00:00:00Z', 'Fixture', 1, 1, 'SUPER_ADMIN', now()),
+                 (985, 5, 982, gen_random_uuid(), repeat('1', 64), 70, 70, 'CNY',
+                  '2026-11-03T00:00:00Z', 'Fixture', 1, 1, 'SUPER_ADMIN', now());
+        """);
+    Instant paidAt = Instant.parse("2026-11-03T00:00:00Z");
+    try (var session = factory.openSession()) {
+      var orders = session.getMapper(OrderStatsMapper.class);
+      var tenantA = new ScopeDTO(4, null, 13L, null, null);
+      // Hand sum for inviter 77: 10 (item 980) + 5 (item 981, same order 980)
+      // + 20 (item 982, order 982) = 35. The 30 on null bd_user_id and tenant 5's 70 are excluded.
+      assertThat(orders.inviterCommissionExpenses(tenantA, FROM, UNTIL))
+          .singleElement()
+          .satisfies(
+              row -> {
+                assertThat(row.inviterId()).isEqualTo(77L);
+                assertThat(row.amount()).isEqualByComparingTo("35");
+              });
+      // from is inclusive: a payment exactly at from is included.
+      assertThat(orders.inviterCommissionExpenses(tenantA, paidAt, paidAt.plusSeconds(1)))
+          .singleElement()
+          .satisfies(row -> assertThat(row.amount()).isEqualByComparingTo("35"));
+      // until is exclusive: a payment exactly at until is excluded.
+      assertThat(orders.inviterCommissionExpenses(tenantA, paidAt.minusSeconds(1), paidAt))
+          .isEmpty();
+      // Cross-tenant payment belongs only to its own tenant's result.
+      assertThat(
+              orders.inviterCommissionExpenses(
+                  new ScopeDTO(5, null, 14L, null, null), paidAt, paidAt.plusSeconds(1)))
+          .singleElement()
+          .satisfies(
+              row -> {
+                assertThat(row.inviterId()).isEqualTo(77L);
+                assertThat(row.amount()).isEqualByComparingTo("70");
+              });
+    }
   }
 
   private static void checkHistoricalOrigin(JdbcTemplate jdbc, SqlSessionFactory factory) {

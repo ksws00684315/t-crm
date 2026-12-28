@@ -27,6 +27,7 @@ import {
 } from "@/api/product/source-product";
 import { listShops } from "@/api/product/shop";
 import { i18n } from "@/locales";
+import DataTable from "@/components/DataTable.vue";
 import { useUserStore } from "@/stores/user";
 import LinksPage from "../index.vue";
 import SourceProductPage from "../SourceProductPage.vue";
@@ -152,7 +153,7 @@ describe("Link management", () => {
       }
     ]);
     const page = await openPage(["product:view", "product:edit", "product:status"]);
-    expect(page.text()).toContain("更新时间");
+    expect(page.text()).toContain("更新时间（北京）");
     expect(page.text()).toContain("10:34:56");
     expect(listProductChildren).not.toHaveBeenCalled();
     expect(page.findAll(".listing-actions button").map(b => b.text())).toEqual([
@@ -169,6 +170,68 @@ describe("Link management", () => {
     expect(document.body.textContent).toContain("达人甲（K001）");
     expect(document.body.textContent).toContain("分店甲（S002）");
     expect(document.body.textContent).toContain("998811");
+    page.unmount();
+  });
+
+  it("labels the adjusted-at column with Beijing timezone and sorts via adjustedOrder from page 1", async () => {
+    const page = await openPage(["product:view"]);
+    const table = page.getComponent(DataTable);
+    const adjustedColumn = table
+      .props("columns")
+      .find((column: { key: string }) => column.key === "adjustedAt") as {
+      label: string;
+      minWidth: number;
+      sortable: boolean;
+    };
+    expect(adjustedColumn).toMatchObject({
+      label: "更新时间（北京）",
+      minWidth: 180,
+      sortable: true
+    });
+
+    i18n.global.locale.value = "en-US";
+    await flushPromises();
+    expect(
+      page
+        .getComponent(DataTable)
+        .props("columns")
+        .find((column: { key: string }) => column.key === "adjustedAt")?.label
+    ).toBe("Updated (Beijing)");
+    i18n.global.locale.value = "zh-CN";
+    await flushPromises();
+
+    page.getComponent(DataTable).vm.$emit("update:page", 3);
+    await flushPromises();
+    expect(listSourceProducts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 3 }));
+
+    page.getComponent(DataTable).vm.$emit("sortChange", {
+      prop: "adjustedAt",
+      order: "ascending"
+    });
+    await flushPromises();
+    expect(listSourceProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ adjustedOrder: "asc", page: 1 })
+    );
+
+    page.getComponent(DataTable).vm.$emit("sortChange", {
+      prop: "adjustedAt",
+      order: "descending"
+    });
+    await flushPromises();
+    expect(listSourceProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ adjustedOrder: "desc", page: 1 })
+    );
+
+    page.getComponent(DataTable).vm.$emit("update:page", 2);
+    await flushPromises();
+    page.getComponent(DataTable).vm.$emit("sortChange", {
+      prop: "adjustedAt",
+      order: null
+    });
+    await flushPromises();
+    expect(listSourceProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ adjustedOrder: undefined, page: 1 })
+    );
     page.unmount();
   });
 

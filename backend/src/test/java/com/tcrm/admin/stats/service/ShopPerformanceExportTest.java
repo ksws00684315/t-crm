@@ -190,6 +190,93 @@ class ShopPerformanceExportTest {
   }
 
   @Test
+  void shouldLeavePrepayAndTotalExpenseCellsBlank_whenInviterExpensesAreNull() throws Exception {
+    var day = LocalDate.of(2026, 11, 3);
+    var period = new StatsPeriod(day, day);
+    var meta =
+        new MetaDTO(
+            period,
+            period.previous(),
+            "Asia/Shanghai",
+            new AppliedFiltersDTO(1L, null, null, "WEIDIAN"),
+            DataScope.ALL,
+            null);
+    var m =
+        new StatsOverviewService.MetricsDTO(
+            1,
+            3,
+            new BigDecimal("100.00"),
+            BigDecimal.ZERO,
+            new BigDecimal("10.00"),
+            new BigDecimal("90.00"),
+            0,
+            null,
+            null,
+            null);
+    var row =
+        new AnalyticsRankingService.Row(
+            "9",
+            "BD",
+            "BD-9",
+            null,
+            true,
+            List.of(),
+            9L,
+            null,
+            1,
+            2L,
+            1L,
+            1L,
+            1L,
+            null,
+            null,
+            m,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            new BigDecimal("8.25"),
+            null,
+            null,
+            null,
+            null,
+            null);
+    var result =
+        new AnalyticsRankingService.Result(
+            meta,
+            null,
+            null,
+            null,
+            new PageResult<>(List.of(row), 1, 1, 20),
+            List.of(),
+            "netSalesAmount",
+            "desc",
+            null);
+    var messages = new ResourceBundleMessageSource();
+    messages.setBasename("messages");
+    messages.setDefaultEncoding("UTF-8");
+    LocaleContextHolder.setLocale(Locale.ENGLISH);
+    byte[] bytes;
+    try {
+      bytes =
+          new ShopPerformanceExport(new ExcelFiles(), messages)
+              .currentPage(AnalyticsRankingService.Board.INVITER, result);
+    } finally {
+      LocaleContextHolder.resetLocaleContext();
+    }
+    try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+      var sheet = book.getSheetAt(0);
+      var data = sheet.getRow(sheet.getLastRowNum());
+      assertThat(data.getCell(10).getStringCellValue()).isEmpty();
+      assertThat(data.getCell(11).getStringCellValue()).isEmpty();
+      assertThat(data.getCell(9).getStringCellValue()).isEqualTo("8.25");
+    }
+  }
+
+  @Test
   void writesFilterMetadataAboveEscapedRowsAndDoesNotIncludeOtherPages() throws Exception {
     var day = LocalDate.of(2026, 11, 3);
     var period = new StatsPeriod(day, day);

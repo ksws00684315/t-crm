@@ -33,6 +33,7 @@ const result = ref<CreatedCopyTokenVO | null>(null);
 const {
   kolOptions,
   kolSearching,
+  truncated,
   resetKols,
   searchKols: findKols
 } = useKolSearch(100, kol => kol.status === 1);
@@ -261,6 +262,13 @@ function close() {
               :value="kol.id"
               ><NameCode :name="kol.name" :code="kol.kolCode"
             /></el-option>
+            <el-option
+              v-if="truncated"
+              :label="t('kol.searchTruncatedHint', { count: kolOptions.length })"
+              :value="''"
+              :disabled="true"
+              data-test="kol-search-truncated"
+            />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('copyToken.channel')" required>

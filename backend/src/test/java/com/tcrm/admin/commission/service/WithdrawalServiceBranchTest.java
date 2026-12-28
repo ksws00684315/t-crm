@@ -339,6 +339,17 @@ class WithdrawalServiceBranchTest {
             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.COMMON_NOT_FOUND));
   }
 
+  @Test
+  void shouldRunVoucherDownloadOutsideReadOnlyTransactionSoAuditInsertIsAllowed()
+      throws NoSuchMethodException {
+    var tx =
+        WithdrawalService.class
+            .getMethod("voucherFile", AccountDTO.class, long.class)
+            .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+    assertThat(tx).isNotNull();
+    assertThat(tx.readOnly()).isFalse();
+  }
+
   // ------------------------------------------------------------------ finance tasks
 
   @Test

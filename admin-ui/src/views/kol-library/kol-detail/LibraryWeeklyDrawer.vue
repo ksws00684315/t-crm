@@ -219,8 +219,12 @@ async function submit(row: object) {
   >
     <template #header="{ titleId, titleClass }">
       <h2 :id="titleId" class="detail-heading" :class="titleClass">
-        {{ t("library.weekly.title")
-        }}<CopyText v-if="creator.displayName" :value="creator.displayName" /></h2
+        {{ t("library.weekly.title") }}<span v-if="creator.kolUsername"> · </span
+        ><CopyText
+          v-if="creator.kolUsername"
+          :value="creator.kolUsername"
+          data-test="weekly-kol-username"
+        /></h2
     ></template>
     <div v-loading="loading" class="weekly">
       <section class="weekly__info">
