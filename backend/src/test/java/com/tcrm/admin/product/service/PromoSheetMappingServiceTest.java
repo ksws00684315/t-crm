@@ -74,6 +74,7 @@ class PromoSheetMappingServiceTest {
     current = mock(CurrentUserContext.class);
     events = mock(ApplicationEventPublisher.class);
     when(current.id()).thenReturn(7L);
+    when(kols.lockKol(anyLong())).thenReturn(true);
     when(shops.listShops())
         .thenReturn(
             List.of(
@@ -94,6 +95,19 @@ class PromoSheetMappingServiceTest {
     service =
         new PromoSheetMappingService(
             items, products, shops, kols, current, new TransactionTemplate(noopManager()), events);
+  }
+
+  @Test
+  void shouldRejectConfirmWithoutWritingMappings_whenKolRowLockMissing() {
+    when(kols.lockKol(5L)).thenReturn(false);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> service.confirm(5L, List.of(row(KAKOBUY_A, "Silver Ring"))))
+        .isInstanceOf(com.tcrm.admin.shared.BusinessException.class)
+        .extracting(e -> ((com.tcrm.admin.shared.BusinessException) e).getErrorCode())
+        .isEqualTo(com.tcrm.admin.shared.ErrorCode.COMMON_NOT_FOUND);
+    verify(items, never()).insert(any(KolItemDO.class));
+    verify(products, never()).lockShopItem(any());
   }
 
   private PromoSheetRowDTO row(String link, String name) {

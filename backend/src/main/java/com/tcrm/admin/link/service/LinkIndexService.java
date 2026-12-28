@@ -80,23 +80,30 @@ public class LinkIndexService {
   }
 
   /**
-   * Rewrites every current field of the KOL after it, one of its products, one of its shops, its
-   * template or its invite code changed (task 11 §4.4). The item index first drops every exclusive
-   * item ID the KOL ever had — the database history, a superset of what the old {@code
-   * link:{kolCode}} held — then writes the current ones. Callers that share the index with a
-   * rebuild must hold {@link #kolLock}.
+   * Replaces the whole {@code link:{kolCode}} hash with the current fields after the KOL, one of
+   * its products, one of its shops, its template or its invite code changed (task 11 §4.4). Full
+   * replacement (never {@code putAll}) removes fields of mappings closed since the previous write,
+   * and deletes the hash entirely when no current link remains. The item index first drops every
+   * exclusive item ID the KOL ever had — the database history, a superset of what the old {@code
+   * link:{kolCode}} held — then writes the current ones. A soft-deleted KOL (absent from active
+   * lookups but present in {@code listByIdsIncludingDeleted}) also has its {@code link} hash
+   * deleted and its historical {@code linkitem} fields removed, as does an unknown KOL with item
+   * history. Callers that share the index with a rebuild must hold {@link #kolLock}.
    */
   public int refreshKol(Long kolId) {
-    KolRefDTO kol = kol(kolId);
-    if (kol == null) {
-      return 0;
-    }
-    List<KolItemLinkDTO> links = items.listCurrentLinksByKol(kolId);
     List<String> history = items.listItemIdsByKol(kolId);
     if (!history.isEmpty()) {
       store.removeItemFields(history);
     }
-    store.putAll(kol.kolCode(), fields(kol, links));
+    KolRefDTO kol = kol(kolId);
+    if (kol == null) {
+      for (KolRefDTO deleted : kols.listByIdsIncludingDeleted(List.of(kolId))) {
+        store.replace(deleted.kolCode(), Map.of());
+      }
+      return 0;
+    }
+    List<KolItemLinkDTO> links = items.listCurrentLinksByKol(kolId);
+    store.replace(kol.kolCode(), fields(kol, links));
     store.putItemFields(itemFields(kol, links));
     return links.size();
   }

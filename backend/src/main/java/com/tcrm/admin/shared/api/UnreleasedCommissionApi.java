@@ -12,4 +12,13 @@ public interface UnreleasedCommissionApi {
    * item state with {@code accrued_commission_cny > released_commission_cny}, settled or not.
    */
   boolean hasUnreleasedCommission(long kolId);
+
+  /**
+   * True when the creator has a non-terminal withdrawal application ({@code PENDING_REVIEW}, {@code
+   * PENDING_PAYMENT}) or an unfinished prepay application ({@code WAITING_DETAILS}, {@code
+   * PENDING_OPERATIONS_REVIEW}, {@code PENDING_FINANCE_REVIEW}, {@code APPROVED}). Used by creator
+   * archive deletion to avoid soft-deleting a creator while funds applications are still moving
+   * (ADR-043).
+   */
+  boolean hasInFlightFunds(long kolId);
 }

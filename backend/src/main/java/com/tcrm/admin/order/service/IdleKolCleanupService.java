@@ -6,12 +6,15 @@ import com.tcrm.admin.kol.api.PromotingKolDTO;
 import com.tcrm.admin.order.mapper.OrderMapper;
 import com.tcrm.admin.product.api.KolCleanupItemApi;
 import com.tcrm.admin.product.api.KolItemApi;
+import com.tcrm.admin.product.api.KolMappingsChangedEvent;
 import com.tcrm.admin.security.api.AccountDTO;
 import com.tcrm.admin.security.api.CurrentUserContext;
+import com.tcrm.admin.security.api.Role;
 import com.tcrm.admin.shared.AuditSanitizer;
 import com.tcrm.admin.shared.BusinessException;
 import com.tcrm.admin.shared.ErrorCode;
 import com.tcrm.admin.shared.TenantScope;
+import com.tcrm.admin.shared.TransactionalEvents;
 import com.tcrm.admin.shared.api.UnreleasedCommissionApi;
 import com.tcrm.admin.system.api.ExternalAuditApi;
 import java.time.Duration;
@@ -25,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -44,6 +48,7 @@ public class IdleKolCleanupService {
   private final ExternalAuditApi audit;
   private final AuditSanitizer sanitizer;
   private final TransactionTemplate tx;
+  private final ApplicationEventPublisher events;
 
   public IdleKolCleanupService(
       KolCleanupApi cleanup,
@@ -54,7 +59,9 @@ public class IdleKolCleanupService {
       CurrentUserContext current,
       ExternalAuditApi audit,
       AuditSanitizer sanitizer,
+      ApplicationEventPublisher events,
       TransactionTemplate tx) {
+    this.events = events;
     this.cleanup = cleanup;
     this.items = items;
     this.cleanupItems = cleanupItems;
@@ -90,7 +97,11 @@ public class IdleKolCleanupService {
     return cleaned;
   }
 
-  /** Days until the same idle threshold used by the scheduled cleanup, scoped to visible KOLs. */
+  /**
+   * Days until the same idle threshold used by the scheduled cleanup, scoped to visible KOLs. Only
+   * KOLs with current mappings ({@code valid_to IS NULL}) are present in the returned map; a KOL
+   * with no current mapping is omitted rather than reported as 0 or full days (ADR-043).
+   */
   public Map<Long, Integer> remainingDays(List<Long> ids) {
     if (ids == null || ids.isEmpty() || ids.size() > 100) {
       return Map.of();
@@ -103,20 +114,17 @@ public class IdleKolCleanupService {
         cleanup.listPromotingWithLastPromotingAt(wanted).stream()
             .filter(kol -> !user.ownScope() || user.id().equals(kol.bdUserId()))
             .toList();
-    Map<Long, Instant> lastPay = lastPayByKol(promoting.stream().map(PromotingKolDTO::id).toList());
+    List<Long> promotingIds = promoting.stream().map(PromotingKolDTO::id).toList();
+    Map<Long, Instant> lastPay = lastPayByKol(promotingIds);
+    Map<Long, Instant> latestMapping = items.latestCurrentMappingTimeByKol(promotingIds);
     Instant now = Instant.now();
     Map<Long, Integer> result = new HashMap<>();
     for (PromotingKolDTO kol : promoting) {
-      Instant idleSince = lastPay.get(kol.id());
-      if (idleSince == null) {
-        idleSince = kol.lastPromotingAt();
-      }
-      if (idleSince == null) {
-        idleSince = kol.fallbackIdleAt();
-      }
-      if (idleSince == null || kol.autoCleanupDays() == null) {
+      Instant latestMappingAt = latestMapping.get(kol.id());
+      if (latestMappingAt == null || kol.autoCleanupDays() == null) {
         continue;
       }
+      Instant idleSince = idleSince(lastPay.get(kol.id()), kol, latestMappingAt);
       long seconds =
           Duration.between(now, idleSince.plus(kol.autoCleanupDays(), ChronoUnit.DAYS))
               .getSeconds();
@@ -125,66 +133,87 @@ public class IdleKolCleanupService {
     return result;
   }
 
+  /** Separate explicit account operation. Never schedules a Weidian deletion. */
+  public void deleteCreator(long kolId, String code) {
+    if (current.user().role() != Role.SUPER_ADMIN) {
+      throw new BusinessException(ErrorCode.AUTH_FORBIDDEN);
+    }
+    tx.executeWithoutResult(
+        status -> {
+          CleanupKolSnapshot snap =
+              cleanup
+                  .lockKol(kolId)
+                  .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
+          if (!snap.kolCode().equals(code)) {
+            throw new BusinessException(ErrorCode.KOL_DELETE_CODE_MISMATCH);
+          }
+          if (positions.hasUnreleasedCommission(kolId)) {
+            throw new BusinessException(ErrorCode.KOL_CLEANUP_COMMISSION_UNRELEASED);
+          }
+          if (positions.hasInFlightFunds(kolId)) {
+            throw new BusinessException(ErrorCode.KOL_DELETE_IN_FLIGHT_FUNDS);
+          }
+          if (items.hasOpenMappings(kolId)) {
+            throw new BusinessException(ErrorCode.KOL_DELETE_ACTIVE_LINKS);
+          }
+          if (!cleanup.softDeleteLockedKol(kolId)) {
+            throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
+          }
+        });
+  }
+
   /** Manual cleanup for one KOL (task 29). Same effect as auto; reason required. */
   public void cleanupManual(long kolId, String reason) {
     AccountDTO user = current.user();
     String cleanedReason = requireReason(reason);
     Instant now = Instant.now();
-    boolean ok =
-        Boolean.TRUE.equals(
-            tx.execute(
-                status -> {
-                  Optional<CleanupKolSnapshot> locked = cleanup.lockKol(kolId);
-                  if (locked.isEmpty()) {
-                    throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
-                  }
-                  CleanupKolSnapshot snap = locked.get();
-                  if (user.ownScope() && !user.id().equals(snap.bdUserId())) {
-                    throw new BusinessException(ErrorCode.AUTH_FORBIDDEN);
-                  }
-                  if (positions.hasUnreleasedCommission(kolId)) {
-                    throw new BusinessException(ErrorCode.KOL_CLEANUP_COMMISSION_UNRELEASED);
-                  }
-                  cleanupItems.createPendingItems(
-                      snap.id(),
-                      snap.kolCode(),
-                      snap.bdUserId(),
-                      "MANUAL",
-                      cleanedReason,
-                      now,
-                      user.id());
-                  items.closeCurrentMappingsForKol(snap.id(), now, user.id());
-                  return cleanup.softDeleteLockedKol(snap.id());
-                }));
-    if (ok) {
-      cleanupItems.enqueueDeletesForKol(kolId);
-      audit.recordTenantWriteOperation(
-          user.tenantId(),
-          user.id(),
-          "KOL",
-          "Manual KOL cleanup",
-          "POST",
-          "/admin-api/kol/kols/" + kolId + "/cleanup",
-          sanitizer.sanitize(Map.of("kolId", kolId)));
-    }
+    tx.executeWithoutResult(
+        status -> {
+          Optional<CleanupKolSnapshot> locked = cleanup.lockKol(kolId);
+          if (locked.isEmpty()) {
+            throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
+          }
+          CleanupKolSnapshot snap = locked.get();
+          if (user.ownScope() && !user.id().equals(snap.bdUserId())) {
+            throw new BusinessException(ErrorCode.AUTH_FORBIDDEN);
+          }
+          if (positions.hasUnreleasedCommission(kolId)) {
+            throw new BusinessException(ErrorCode.KOL_CLEANUP_COMMISSION_UNRELEASED);
+          }
+          cleanupItems.createPendingItems(
+              snap.id(), snap.kolCode(), snap.bdUserId(), "MANUAL", cleanedReason, now, user.id());
+          if (!closeLinks(snap.id(), now, user.id())) {
+            // Roll back the pending detail rows inserted above so a 0-close never leaves orphans.
+            throw new BusinessException(ErrorCode.KOL_CLEANUP_NO_LINKS);
+          }
+        });
+    cleanupItems.enqueueDeletesForKol(kolId);
+    audit.recordTenantWriteOperation(
+        user.tenantId(),
+        user.id(),
+        "KOL",
+        "Manual KOL cleanup",
+        "POST",
+        "/admin-api/kol/kols/" + kolId + "/cleanup",
+        sanitizer.sanitize(Map.of("kolId", kolId)));
   }
 
   /** Package-visible for unit tests: same per-KOL idle rule as scheduled execution. */
   List<IdleKol> findIdle(Instant now) {
     List<PromotingKolDTO> promoting = cleanup.listPromotingWithLastPromotingAt();
-    Map<Long, Instant> lastPay = lastPayByKol(promoting.stream().map(PromotingKolDTO::id).toList());
+    List<Long> promotingIds = promoting.stream().map(PromotingKolDTO::id).toList();
+    Map<Long, Instant> lastPay = lastPayByKol(promotingIds);
+    Map<Long, Instant> latestMapping = items.latestCurrentMappingTimeByKol(promotingIds);
     List<IdleKol> out = new ArrayList<>();
     for (PromotingKolDTO kol : promoting) {
-      if (kol.autoCleanupDays() == null) {
+      Instant latestMappingAt = latestMapping.get(kol.id());
+      if (latestMappingAt == null || kol.autoCleanupDays() == null) {
         continue;
       }
       Instant cutoff = now.minus(kol.autoCleanupDays(), ChronoUnit.DAYS);
       Instant lastOrder = lastPay.get(kol.id());
-      Instant idleSince = lastOrder != null ? lastOrder : kol.lastPromotingAt();
-      if (idleSince == null) {
-        idleSince = kol.fallbackIdleAt();
-      }
-      if (idleSince != null && idleSince.isBefore(cutoff)) {
+      Instant idleSince = idleSince(lastOrder, kol, latestMappingAt);
+      if (idleSince.isBefore(cutoff)) {
         out.add(
             new IdleKol(kol.id(), kol.kolCode(), kol.name(), kol.bdUserId(), lastOrder, idleSince));
       }
@@ -195,38 +224,83 @@ public class IdleKolCleanupService {
   private boolean cleanOne(
       IdleKol candidate, Instant now, String trigger, String reason, Long actorId) {
     Long kolId = candidate.id();
-    Boolean deleted =
-        tx.execute(
-            status -> {
-              Optional<CleanupKolSnapshot> locked = cleanup.lockPromotingKol(kolId);
-              if (locked.isEmpty()) {
-                return false;
-              }
-              CleanupKolSnapshot snap = locked.get();
-              Integer days = snap.autoCleanupDays();
-              if (days == null) {
-                return false;
-              }
-              Instant cutoff = now.minus(days, ChronoUnit.DAYS);
-              Instant lastOrder = lastPayByKol(List.of(kolId)).get(kolId);
-              Instant idleSince = lastOrder != null ? lastOrder : candidate.idleSince();
-              if (idleSince == null || !idleSince.isBefore(cutoff)) {
-                return false;
-              }
-              if (positions.hasUnreleasedCommission(kolId)) {
-                LOG.info("idle cleanup skipped: KOL {} still has unreleased commission", kolId);
-                return false;
-              }
-              cleanupItems.createPendingItems(
-                  snap.id(), snap.kolCode(), snap.bdUserId(), trigger, reason, now, actorId);
-              items.closeCurrentMappingsForKol(kolId, now, actorId);
-              return cleanup.softDeleteLockedKol(kolId);
-            });
-    if (Boolean.TRUE.equals(deleted)) {
+    Boolean closed;
+    try {
+      closed =
+          tx.execute(
+              status -> {
+                Optional<CleanupKolSnapshot> locked = cleanup.lockPromotingKol(kolId);
+                if (locked.isEmpty()) {
+                  return false;
+                }
+                CleanupKolSnapshot snap = locked.get();
+                Integer days = snap.autoCleanupDays();
+                if (days == null) {
+                  return false;
+                }
+                List<PromotingKolDTO> fresh =
+                    cleanup.listPromotingWithLastPromotingAt(List.of(kolId));
+                if (fresh.isEmpty()) {
+                  return false;
+                }
+                Map<Long, Instant> latestMap = items.latestCurrentMappingTimeByKol(List.of(kolId));
+                Instant latestMappingAt = latestMap.get(kolId);
+                if (latestMappingAt == null) {
+                  return false;
+                }
+                Instant lastOrder = lastPayByKol(List.of(kolId)).get(kolId);
+                Instant idleSince = idleSince(lastOrder, fresh.get(0), latestMappingAt);
+                Instant cutoff = now.minus(days, ChronoUnit.DAYS);
+                if (!idleSince.isBefore(cutoff)) {
+                  return false;
+                }
+                if (positions.hasUnreleasedCommission(kolId)) {
+                  LOG.info("idle cleanup skipped: KOL {} still has unreleased commission", kolId);
+                  return false;
+                }
+                cleanupItems.createPendingItems(
+                    snap.id(), snap.kolCode(), snap.bdUserId(), trigger, reason, now, actorId);
+                if (!closeLinks(kolId, now, actorId)) {
+                  throw new BusinessException(ErrorCode.KOL_CLEANUP_NO_LINKS);
+                }
+                return true;
+              });
+    } catch (BusinessException e) {
+      if (e.getErrorCode() == ErrorCode.KOL_CLEANUP_NO_LINKS) {
+        return false;
+      }
+      throw e;
+    }
+    if (Boolean.TRUE.equals(closed)) {
       cleanupItems.enqueueDeletesForKol(kolId);
       return true;
     }
     return false;
+  }
+
+  /**
+   * Idle baseline (ADR-043): the first non-null of {@code lastOrderAt}, {@code lastPromotingAt},
+   * {@code fallbackIdleAt}, then later of that base and {@code latestMappingAt}; a newer mapping
+   * only delays cleanup.
+   */
+  private static Instant idleSince(
+      Instant lastOrderAt, PromotingKolDTO kol, Instant latestMappingAt) {
+    Instant base = lastOrderAt != null ? lastOrderAt : kol.lastPromotingAt();
+    if (base == null) {
+      base = kol.fallbackIdleAt();
+    }
+    if (base == null || base.isBefore(latestMappingAt)) {
+      return latestMappingAt;
+    }
+    return base;
+  }
+
+  private boolean closeLinks(Long kolId, Instant now, Long actorId) {
+    if (items.closeCurrentMappingsForKol(kolId, now, actorId) == 0) {
+      return false;
+    }
+    TransactionalEvents.publish(events, new KolMappingsChangedEvent(kolId));
+    return true;
   }
 
   private Map<Long, Instant> lastPayByKol(List<Long> kolIds) {

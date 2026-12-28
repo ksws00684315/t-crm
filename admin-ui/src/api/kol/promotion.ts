@@ -73,3 +73,7 @@ export function updateAutoCleanup(id: string, days: number | null): Promise<null
 export function cleanupKol(id: string, reason: string) {
   return http.request<null>({ method: "post", url: `/kol/kols/${id}/cleanup`, data: { reason } });
 }
+
+export function deleteCreator(id: string, kolCode: string) {
+  return http.request<null>({ method: "post", url: `/kol/kols/${id}/delete`, data: { kolCode } });
+}

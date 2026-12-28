@@ -12,6 +12,7 @@ final class ProductLinkMessages {
   static final String TOKEN_EXPIRED = "复制令牌已过期";
   static final String TOKEN_QUOTA = "复制令牌额度已用尽";
   static final String KOL_DISABLED = "达人账号已停用";
+  static final String KOL_DELETED = "达人不存在或已删除";
   static final String TARGET_MISSING = "没有可用的目标店铺";
   static final String TARGET_NOT_FOUND = "指定的目标店铺不存在";
   static final String COPY_CAPACITY_EXCEEDED = "复制数量超过可用店铺容量";

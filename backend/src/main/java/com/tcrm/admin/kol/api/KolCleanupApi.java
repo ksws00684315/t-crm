@@ -45,7 +45,7 @@ public interface KolCleanupApi {
    */
   boolean softDeleteLockedKol(long kolId);
 
-  /** Snapshot used while cleaning (before soft-delete). */
+  /** Snapshot used for link cleanup or separate account deletion. */
   record CleanupKolSnapshot(
       long id, String kolCode, String name, Long bdUserId, Integer autoCleanupDays) {}
 }

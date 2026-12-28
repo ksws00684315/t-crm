@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as bdApi from "@/api/system/bd-user";
 import * as bdTransferApi from "@/api/kol/bd-transfer";
 import * as kolApi from "@/api/kol/kol";
+import * as promotionApi from "@/api/kol/promotion";
 import type { KolVO, Role } from "@/api/types";
 import RowActions, { type RowAction } from "@/components/RowActions.vue";
 import { i18n } from "@/locales";
@@ -123,10 +124,12 @@ const BD = ["kol:view", "kol:edit", "kol:register-link"];
 
 describe("creator list page (task 32 §2.2)", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     document.body.innerHTML = "";
     localStorage.removeItem("tcrm.admin.table.kol");
     localStorage.removeItem("tcrm.admin.locale");
     vi.mocked(bdTransferApi.createBdTransfer).mockReset();
+    vi.mocked(promotionApi.deleteCreator).mockReset();
     setActivePinia(createPinia());
   });
 
@@ -350,6 +353,7 @@ describe("creator list page (task 32 §2.2)", () => {
     expect(disabled("action-commission")).toEqual([false, true]);
     expect(menuDisabled("action-cleanup", "1")).toBe(false);
     expect(menuDisabled("action-cleanup", "2")).toBe(true);
+    expect(rowButtons("action-delete-creator-1")).toHaveLength(0);
     expect(menuDisabled("action-freeze", "1")).toBe(false);
     expect(menuDisabled("action-freeze", "2")).toBe(true);
     wrapper.unmount();
@@ -552,6 +556,7 @@ describe("creator list page (task 32 §2.2)", () => {
     await flushPromises();
     expect(document.body.textContent).toContain("清理配置");
     expect(document.body.textContent).toContain("立即清理");
+    expect(document.body.textContent).toContain("保留达人档案、历史业绩和合作记录");
     wrapper.unmount();
   });
 
@@ -559,6 +564,129 @@ describe("creator list page (task 32 §2.2)", () => {
     signIn("SUPER_ADMIN", "ALL", SUPER);
     const wrapper = await mountPage("1", [{ ...row, autoCleanupDays: null }]);
     expect(element(`action-cleanup-${row.id}`).text()).toContain("清理配置");
+    wrapper.unmount();
+  });
+
+  it("shows the settings label instead of a countdown when remaining days are omitted", async () => {
+    signIn("SUPER_ADMIN", "ALL", SUPER);
+    const wrapper = await mountPage();
+    vi.mocked(kolApi.getCleanupRemaining).mockResolvedValue({});
+    wrapper.getComponent({ name: "ListSearch" }).vm.$emit("search");
+    await flushPromises();
+    expect(element(`action-cleanup-${row.id}`).text()).toBe("清理配置");
+    wrapper.unmount();
+  });
+});
+
+describe("creator archive delete action (ADR-043)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+    localStorage.removeItem("tcrm.admin.table.kol");
+    localStorage.removeItem("tcrm.admin.locale");
+    vi.mocked(promotionApi.deleteCreator).mockReset();
+    setActivePinia(createPinia());
+    i18n.global.locale.value = "zh-CN";
+  });
+
+  it("renders the delete button for super admins only", async () => {
+    signIn("SUPER_ADMIN", "ALL", SUPER);
+    const wrapper = await mountPage();
+    expect(element(`action-delete-creator-${row.id}`).text()).toContain("删除达人");
+    wrapper.unmount();
+
+    signIn("STAFF", "OWN", BD);
+    const staffWrapper = await mountPage("1", [{ ...row, bdUserId: "1" }]);
+    expect(rowButtons(`action-delete-creator-${row.id}`)).toHaveLength(0);
+    staffWrapper.unmount();
+  });
+
+  it("validates the exact code in a danger prompt and skips the API on cancel or mismatch", async () => {
+    signIn("SUPER_ADMIN", "ALL", SUPER);
+    const prompt = vi.spyOn(ElMessageBox, "prompt").mockRejectedValue("cancel");
+    const wrapper = await mountPage();
+
+    await element(`action-delete-creator-${row.id}`).trigger("click");
+    await flushPromises();
+
+    expect(prompt).toHaveBeenCalledTimes(1);
+    const options = prompt.mock.calls[0][2] as unknown as {
+      inputValidator: (value: string) => boolean | string;
+      confirmButtonClass?: string;
+    };
+    expect(options.inputValidator(row.kolCode)).toBe(true);
+    expect(typeof options.inputValidator("WRONG-CODE")).toBe("string");
+    expect(options.confirmButtonClass).toContain("el-button--danger");
+    expect(promotionApi.deleteCreator).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("deletes with the exact code, shows success and reloads the list", async () => {
+    signIn("SUPER_ADMIN", "ALL", SUPER);
+    vi.spyOn(ElMessageBox, "prompt").mockResolvedValue({
+      value: row.kolCode,
+      action: "confirm"
+    } as never);
+    vi.mocked(promotionApi.deleteCreator).mockResolvedValue(null);
+    const success = vi.spyOn(ElMessage, "success").mockImplementation(() => ({}) as never);
+    const wrapper = await mountPage();
+    const callsBefore = vi.mocked(kolApi.listKols).mock.calls.length;
+
+    await element(`action-delete-creator-${row.id}`).trigger("click");
+    await flushPromises();
+
+    expect(promotionApi.deleteCreator).toHaveBeenCalledTimes(1);
+    expect(promotionApi.deleteCreator).toHaveBeenCalledWith(row.id, row.kolCode);
+    expect(success).toHaveBeenCalledWith("达人档案已删除");
+    expect(vi.mocked(kolApi.listKols).mock.calls.length).toBeGreaterThan(callsBefore);
+    wrapper.unmount();
+  });
+
+  it("shows an error and no success message when the delete API fails", async () => {
+    signIn("SUPER_ADMIN", "ALL", SUPER);
+    vi.spyOn(ElMessageBox, "prompt").mockResolvedValue({
+      value: row.kolCode,
+      action: "confirm"
+    } as never);
+    vi.mocked(promotionApi.deleteCreator).mockRejectedValue(new Error("boom"));
+    const success = vi.spyOn(ElMessage, "success").mockImplementation(() => ({}) as never);
+    const error = vi.spyOn(ElMessage, "error").mockImplementation(() => ({}) as never);
+    const wrapper = await mountPage();
+
+    await element(`action-delete-creator-${row.id}`).trigger("click");
+    await flushPromises();
+
+    expect(promotionApi.deleteCreator).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("submits only once when delete is triggered repeatedly while in flight", async () => {
+    signIn("SUPER_ADMIN", "ALL", SUPER);
+    vi.spyOn(ElMessageBox, "prompt").mockResolvedValue({
+      value: row.kolCode,
+      action: "confirm"
+    } as never);
+    let release!: () => void;
+    vi.mocked(promotionApi.deleteCreator).mockImplementation(
+      () =>
+        new Promise<null>(resolve => {
+          release = () => resolve(null);
+        })
+    );
+    vi.spyOn(ElMessage, "success").mockImplementation(() => ({}) as never);
+    const wrapper = await mountPage();
+    const button = element(`action-delete-creator-${row.id}`);
+
+    void button.trigger("click");
+    void button.trigger("click");
+    await flushPromises();
+
+    expect(promotionApi.deleteCreator).toHaveBeenCalledTimes(1);
+    release();
+    await flushPromises();
+    expect(promotionApi.deleteCreator).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
 });

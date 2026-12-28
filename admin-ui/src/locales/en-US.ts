@@ -1167,8 +1167,13 @@ const enUS: MessageSchema = {
     KOL_REGISTER_CODE_INVALID: "The registration link is invalid or has expired.",
     KOL_REGISTER_TOO_FREQUENT: "Too many registration attempts. Please try again later.",
     KOL_MULTIPLE_PRIMARY: "At most one social account can be the primary one.",
+    KOL_DELETE_ACTIVE_LINKS: "Resolve active product links before deleting this creator",
+    KOL_DELETE_CODE_MISMATCH: "Creator code does not match; enter the exact creator code",
+    KOL_DELETE_IN_FLIGHT_FUNDS:
+      "This creator still has in-flight withdrawals or unfinished prepay applications",
     KOL_CLEANUP_COMMISSION_UNRELEASED:
       "This creator still has unreleased commission; wait until it is released before cleaning up.",
+    KOL_CLEANUP_NO_LINKS: "This creator has no current product links to clean up",
     KOL_REVIEW_ALREADY_DONE: "This creator has already been reviewed.",
     KOL_REVIEW_REQUIRED: "Review this creator before saving promotion settings.",
     KOL_NOT_ACTIVATED: "This creator has not activated the account yet; send the invitation first.",
@@ -2161,9 +2166,16 @@ const enUS: MessageSchema = {
     daysUnit: "days (1–365)",
     saved: "Cleanup settings saved",
     immediate: "Clean up now",
-    immediateTitle: "Clean up creator now",
+    scopeHint:
+      "Automatic and immediate cleanup unlink and delete linked Weidian products. Creator profiles, past sales and collaboration history are retained.",
+    immediateTitle: "Clean up product links now",
     immediateConfirm:
-      "This deletes the creator's linked Weidian product links and cannot be undone. Clean up {code} ({name}) now?",
+      "Permanently delete all linked Weidian products for {code} ({name})? The creator profile, past sales and collaboration history will remain.",
+    deleteCreator: "Delete creator",
+    deleteHint:
+      "This removes the profile and disables login. Weidian products are not deleted. Enter the creator code {code} for {name} to confirm.",
+    codeMismatch: "Enter the exact creator code",
+    deleted: "Creator deleted",
     reason: "Reason",
     reasonPlaceholder: "Cleanup reason (required, up to 200 characters)",
     reasonRequired: "Reason is required, up to 200 characters",
@@ -3003,6 +3015,7 @@ const enUS: MessageSchema = {
       "Update post template": "Update post template",
       "Reset post template": "Reset post template",
       "Self register": "Creator self-register",
+      "Delete creator": "Delete creator",
       "Manual KOL cleanup": "Manual creator cleanup",
       "Supplement order commission rate": "Supplement order commission rate",
       OTHER: "Other"

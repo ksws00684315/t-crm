@@ -63,6 +63,13 @@ class LinkIndexServiceTest {
   }
 
   @SuppressWarnings("unchecked")
+  private Map<String, String> replacedFields(String kolCode) {
+    ArgumentCaptor<Map<String, String>> fields = ArgumentCaptor.forClass(Map.class);
+    verify(store).replace(eq(kolCode), fields.capture());
+    return fields.getValue();
+  }
+
+  @SuppressWarnings("unchecked")
   private Map<String, String> itemFieldsWritten() {
     ArgumentCaptor<Map<String, String>> fields = ArgumentCaptor.forClass(Map.class);
     verify(store).putItemFields(fields.capture());
@@ -126,14 +133,14 @@ class LinkIndexServiceTest {
 
     assertThat(service.refreshKol(11L)).isEqualTo(2);
 
-    Map<String, String> fields = fieldsWritten("KOL0002");
+    Map<String, String> fields = replacedFields("KOL0002");
     assertThat(fields).containsOnlyKeys("P1", "P2");
     assertThat(fields.values()).allSatisfy(v -> assertThat(v).contains("\"status\":0"));
     assertThat(itemFieldsWritten()).containsOnlyKeys("91", "92");
   }
 
   @Test
-  void shouldDropKolHistoryInItemBuckets_thenRewriteCurrent_whenRefreshingKol() {
+  void shouldDropItemHistoryAndRewriteCurrent_whenRefreshingKol() {
     when(kols.listByIds(List.of(10L))).thenReturn(List.of(ALICE));
     when(items.listCurrentLinksByKol(10L)).thenReturn(List.of(link(5L, 10L, "P1", "9002")));
     when(items.listItemIdsByKol(10L)).thenReturn(List.of("9001", "9002", "9003"));
@@ -141,7 +148,58 @@ class LinkIndexServiceTest {
     service.refreshKol(10L);
 
     verify(store).removeItemFields(List.of("9001", "9002", "9003"));
+    verify(store, never()).putAll(anyString(), anyMap());
+    assertThat(replacedFields("KOL0001")).containsOnlyKeys("P1");
     assertThat(itemFieldsWritten()).containsOnlyKeys("9002");
+  }
+
+  @Test
+  void shouldRemoveOldProductFieldFromHash_whenAllMappingsClosedOnRefresh() {
+    InMemoryLinkIndexStore memory = new InMemoryLinkIndexStore();
+    LinkIndexService live = new LinkIndexService(items, kols, memory, locks);
+    when(kols.listByIds(List.of(10L))).thenReturn(List.of(ALICE));
+    when(items.listCurrentLinksByKol(10L))
+        .thenReturn(List.of(link(1L, 10L, "P1", "91"), link(2L, 10L, "P2", "92")))
+        .thenReturn(List.of(link(2L, 10L, "P2", "92")))
+        .thenReturn(List.of());
+    when(items.listItemIdsByKol(10L)).thenReturn(List.of("91", "92"));
+
+    live.refreshKol(10L);
+    assertThat(memory.linkHashes.get("KOL0001")).containsOnlyKeys("P1", "P2");
+
+    live.refreshKol(10L);
+    assertThat(memory.linkHashes.get("KOL0001")).containsOnlyKeys("P2");
+    assertThat(memory.itemHash).containsOnlyKeys("92");
+
+    assertThat(live.refreshKol(10L)).isZero();
+    assertThat(memory.linkHashes).doesNotContainKey("KOL0001");
+    assertThat(memory.itemHash).isEmpty();
+  }
+
+  @Test
+  void shouldDeleteLinkHashAndItemFields_whenKolSoftDeletedOnRefresh() {
+    when(kols.listByIds(List.of(10L))).thenReturn(List.of());
+    when(kols.listByIdsIncludingDeleted(List.of(10L))).thenReturn(List.of(ALICE));
+    when(items.listItemIdsByKol(10L)).thenReturn(List.of("91", "92"));
+
+    assertThat(service.refreshKol(10L)).isZero();
+
+    verify(store).removeItemFields(List.of("91", "92"));
+    verify(store).replace("KOL0001", Map.of());
+    verify(store, never()).putAll(anyString(), anyMap());
+    verify(store, never()).putItemFields(anyMap());
+  }
+
+  @Test
+  void shouldRemoveItemHistoryFields_whenKolUnknownWithHistory() {
+    when(kols.listByIds(List.of(99L))).thenReturn(List.of());
+    when(kols.listByIdsIncludingDeleted(List.of(99L))).thenReturn(List.of());
+    when(items.listItemIdsByKol(99L)).thenReturn(List.of("77"));
+
+    assertThat(service.refreshKol(99L)).isZero();
+
+    verify(store).removeItemFields(List.of("77"));
+    verify(store, never()).replace(anyString(), anyMap());
   }
 
   @Test
@@ -228,5 +286,41 @@ class LinkIndexServiceTest {
     assertThatThrownBy(service::rebuildAll).isInstanceOf(IllegalStateException.class);
     assertThat(Thread.currentThread().isInterrupted()).isTrue();
     Thread.interrupted();
+  }
+
+  /** In-memory subset of the Redis hashes to prove full replacement semantics of refreshKol. */
+  private static final class InMemoryLinkIndexStore extends LinkIndexStore {
+    final Map<String, Map<String, String>> linkHashes = new java.util.HashMap<>();
+    final Map<String, String> itemHash = new java.util.HashMap<>();
+
+    InMemoryLinkIndexStore() {
+      super(null);
+    }
+
+    @Override
+    public void putAll(String kolCode, Map<String, String> fields) {
+      linkHashes.computeIfAbsent(kolCode, k -> new java.util.HashMap<>()).putAll(fields);
+    }
+
+    @Override
+    public void replace(String kolCode, Map<String, String> fields) {
+      if (fields.isEmpty()) {
+        linkHashes.remove(kolCode);
+      } else {
+        linkHashes.put(kolCode, new java.util.HashMap<>(fields));
+      }
+    }
+
+    @Override
+    public void putItemFields(Map<String, String> itemFields) {
+      itemHash.putAll(itemFields);
+    }
+
+    @Override
+    public void removeItemFields(java.util.Collection<String> weidianItemIds) {
+      for (String id : weidianItemIds) {
+        itemHash.remove(id);
+      }
+    }
   }
 }

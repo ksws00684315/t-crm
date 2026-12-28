@@ -1,0 +1,367 @@
+{
+  "auditFunction": "window.auditTableAlignment() (scripts/table-align-audit.js)",
+  "totalRuns": 36,
+  "nonEmptyRuns": 0,
+  "results": [
+    {
+      "key": "s1-sa-1280x800-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-sa-1280x800-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-sa-1440x900-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-sa-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-sa-2560x1000-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 2560,
+        "height": 1000
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-sa-2560x1000-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 2560,
+        "height": 1000
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-staff-1280x800-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-staff-1280x800-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-staff-1440x900-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-staff-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-super-1280x800-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-super-1280x800-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-super-1440x900-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-super-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-super-2560x1000-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 2560,
+        "height": 1000
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s1-super-2560x1000-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 2560,
+        "height": 1000
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s2-idle-abc-1440x900-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s2-idle-abc-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s3-cleanup-b-after-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s3-cleanup-dialog-open-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 2560,
+        "height": 1201
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-empty-1280x800-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-empty-1280x800-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-empty-1440x900-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-empty-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-list-fail-1280x800-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-list-fail-1280x800-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-list-fail-1440x900-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-list-fail-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-long-1280x800-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-long-1280x800-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-long-1440x900-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-long-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-rem-fail-1280x800-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-rem-fail-1280x800-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-rem-fail-1440x900-en",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    },
+    {
+      "key": "s6-rem-fail-1440x900-zh",
+      "pageUrl": "http://127.0.0.1:19396/kol/kols",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "problemCount": 0,
+      "problems": []
+    }
+  ]
+}

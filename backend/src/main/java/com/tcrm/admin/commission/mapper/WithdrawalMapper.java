@@ -729,6 +729,17 @@ public interface WithdrawalMapper {
       """)
   List<OccupationRow> listOccupationsByKol(@Param("kolId") long kolId);
 
+  /** Non-terminal withdrawal applications (PENDING_REVIEW / PENDING_PAYMENT) of a creator. */
+  @Select(
+      """
+      SELECT EXISTS (
+        SELECT 1 FROM crm_commission_withdrawal
+        WHERE kol_id = #{kolId}
+          AND status IN ('PENDING_REVIEW', 'PENDING_PAYMENT')
+      )
+      """)
+  boolean existsInFlightByKol(@Param("kolId") long kolId);
+
   /** One persisted order-level snapshot row (13.04: 每单一行). */
   record OrderSnapshotRow(
       long id,

@@ -414,4 +414,15 @@ public interface PrepayMapper {
       """)
   List<KolLedgerRow> listLedger(
       @Param("kolId") long kolId, @Param("limit") int limit, @Param("offset") long offset);
+
+  /** Unfinished prepay applications (not PAID, REJECTED or CANCELLED) of a creator. */
+  @Select(
+      """
+      SELECT EXISTS (
+        SELECT 1 FROM crm_prepay
+        WHERE kol_id = #{kolId}
+          AND status IN ('WAITING_DETAILS', 'PENDING_OPERATIONS_REVIEW', 'PENDING_FINANCE_REVIEW', 'APPROVED')
+      )
+      """)
+  boolean existsInFlightByKol(@Param("kolId") long kolId);
 }

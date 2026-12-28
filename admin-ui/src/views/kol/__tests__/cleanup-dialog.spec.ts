@@ -131,6 +131,9 @@ describe("per-creator cleanup config dialog (task 32 §2.2)", () => {
     // The confirm copy spells out the unrecoverable Weidian link deletion (04.01).
     const message = prompt.mock.calls[0][0];
     expect(typeof message === "string" ? message : String(message)).toContain("无法恢复");
+    expect(typeof message === "string" ? message : String(message)).toContain(
+      "达人档案、历史业绩和合作记录将保留"
+    );
     expect(promotionApi.cleanupKol).toHaveBeenCalledWith(kol.id, "stop cooperating");
     expect(success).toHaveBeenCalledWith("已提交清理");
     wrapper.unmount();

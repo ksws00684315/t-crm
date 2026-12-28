@@ -4,6 +4,7 @@ import com.tcrm.admin.shared.PageResult;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -13,6 +14,24 @@ import java.util.Set;
  * the {@code *CurrentLink*} methods.
  */
 public interface KolItemApi {
+  /**
+   * True when the KOL has at least one open mapping ({@code valid_to IS NULL}) in {@code
+   * crm_kol_item}, even if its original product or shop was soft-deleted. Unlike the {@code
+   * *CurrentLink*} methods, no product or shop join/filter is applied; this matches the rows that
+   * {@link #closeCurrentMappingsForKol} closes. Unknown IDs return false.
+   */
+  boolean hasOpenMappings(Long kolId);
+
+  /**
+   * Returns the latest creation time ({@code MAX(create_time)}) among each requested KOL's current
+   * mappings ({@code valid_to IS NULL}, regardless of whether the original product or shop was
+   * soft-deleted — the same rows {@link #closeCurrentMappingsForKol} closes). KOLs without any
+   * current mapping have no entry in the returned map. An empty collection returns an empty map
+   * without querying. Used by idle cleanup so a freshly created mapping restarts the idle clock and
+   * KOLs with no current mapping never auto-clean.
+   */
+  Map<Long, Instant> latestCurrentMappingTimeByKol(Collection<Long> kolIds);
+
   /**
    * Returns all current mappings of the KOL (at most about 20,000) in no particular order.
    *

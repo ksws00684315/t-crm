@@ -12,15 +12,18 @@ import com.tcrm.admin.WeidianTestProperties;
 import com.tcrm.admin.kol.model.KolDO;
 import com.tcrm.admin.kol.service.KolWriter;
 import com.tcrm.admin.link.service.LinkIndexSyncJob;
+import com.tcrm.admin.product.api.KolCleanupItemApi;
 import com.tcrm.admin.product.api.KolItemApi;
 import com.tcrm.admin.security.api.KolAccountStore;
 import com.tcrm.admin.shared.TenantScope;
 import java.io.ByteArrayOutputStream;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.poi.common.usermodel.HyperlinkType;
 import org.apache.poi.ss.usermodel.CreationHelper;
 import org.apache.poi.ss.usermodel.Hyperlink;
@@ -102,6 +105,7 @@ class PromoSheetIT {
   private final KolAccountStore accounts;
   private final BCryptPasswordEncoder passwords;
   private final KolItemApi items;
+  private final KolCleanupItemApi cleanupItems;
 
   @Autowired
   PromoSheetIT(
@@ -113,7 +117,8 @@ class PromoSheetIT {
       KolWriter kolWriter,
       KolAccountStore accounts,
       BCryptPasswordEncoder passwords,
-      KolItemApi items) {
+      KolItemApi items,
+      KolCleanupItemApi cleanupItems) {
     this.mvc = mvc;
     this.jdbc = jdbc;
     this.json = json;
@@ -123,6 +128,7 @@ class PromoSheetIT {
     this.accounts = accounts;
     this.passwords = passwords;
     this.items = items;
+    this.cleanupItems = cleanupItems;
   }
 
   private String adminToken;
@@ -602,6 +608,45 @@ class PromoSheetIT {
             Integer.class,
             kolA);
     assertThat(closedWithoutProduct).isEqualTo(1);
+  }
+
+  @Test
+  void shouldCreatePendingItemsForOpenMappingsWithDeletedProductAndCloseAllTogether() {
+    long kolA = seed()[0];
+    insertMapping(kolA, 99L, "6666666666", "IMPORT");
+    insertMapping(kolA, null, "7777777777", "SHEET_UPLOAD");
+    // Soft-delete the original product of 6666666666 so listCurrentLinksByKol would skip it,
+    // while closeCurrentByKol still closes all 3 open rows (seeded one + these two).
+    jdbc.update("UPDATE crm_product SET is_deleted = true WHERE id = 99");
+    jdbc.update(
+        "UPDATE crm_kol_item SET create_time = ? WHERE kol_id = ? AND weidian_item_id = ?",
+        Timestamp.from(Instant.parse("2026-12-01T00:00:00Z")),
+        kolA,
+        "6666666666");
+
+    assertThat(
+            TenantScope.callCompany(1L, () -> items.latestCurrentMappingTimeByKol(List.of(kolA))))
+        .containsKey(kolA);
+    AtomicReference<List<Long>> created = new AtomicReference<>();
+    TenantScope.runCompany(
+        1L,
+        () ->
+            created.set(
+                cleanupItems.createPendingItems(
+                    kolA, "KOL-AAA001", null, "MANUAL", "test", Instant.now(), null)));
+    assertThat(created.get()).hasSize(3);
+    Integer details =
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM crm_kol_cleanup_item WHERE kol_id = ? AND status = 'PENDING'",
+            Integer.class,
+            kolA);
+    assertThat(details).isEqualTo(3);
+
+    TenantScope.runCompany(1L, () -> items.closeCurrentMappingsForKol(kolA, Instant.now(), null));
+    assertThat(TenantScope.callCompany(1L, () -> items.hasOpenMappings(kolA))).isFalse();
+    assertThat(
+            TenantScope.callCompany(1L, () -> items.latestCurrentMappingTimeByKol(List.of(kolA))))
+        .doesNotContainKey(kolA);
   }
 
   private String kolLogin(String email, String password) throws Exception {
