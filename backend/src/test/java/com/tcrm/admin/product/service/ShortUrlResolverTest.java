@@ -274,11 +274,11 @@ class ShortUrlResolverTest {
   }
 
   @Test
-  void shouldDefaultToTheThirtyFiveScriptDomains() {
+  void shouldDefaultToTheThirtySixScriptDomains() {
     List<String> defaults =
         ShortUrlResolver.parseAllowedHosts(
             SystemConfigDefinition.SHORT_URL_ALLOWED_HOSTS.fallback());
-    assertThat(defaults).hasSize(35);
+    assertThat(defaults).hasSize(36);
     assertThat(defaults)
         .contains(
             "cnfans.com",
@@ -287,6 +287,7 @@ class ShortUrlResolverTest {
             "weidian.com",
             "uidbuy.com",
             "ossbuy.com",
+            "kinggobuy.com",
             "ossbuy.allapp.link",
             "vdian.com",
             "youshop10.com",
